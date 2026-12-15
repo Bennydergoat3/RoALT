@@ -31,7 +31,26 @@ export function AutoControl() {
         />
       );
     case "select":
-      return <Select value={value as string} onChange={put} options={c.options.map((o) => ({ value: o.value, label: say(o.label), lang: o.lang }))} aria-label={label} aria-describedby={describedBy} />;
+      return (
+        <Select
+          value={value as string}
+          onChange={put}
+          options={c.options.map((o) => ({
+            value: o.value,
+            label:
+              o.label === "settings.languageWindows"
+                ? ctx.caps.os === "macos"
+                  ? t("settings.languageMacos")
+                  : ctx.caps.os === "linux"
+                    ? t("settings.languageLinux")
+                    : say(o.label)
+                : say(o.label),
+            lang: o.lang,
+          }))}
+          aria-label={label}
+          aria-describedby={describedBy}
+        />
+      );
     case "number": {
       const k = c.scale ?? 1;
       return (

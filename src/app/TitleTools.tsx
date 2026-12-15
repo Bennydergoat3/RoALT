@@ -1,4 +1,5 @@
 import type { VaultMode } from "../api";
+import { usePlatformOs } from "./platform";
 import { t } from "../i18n";
 import { IconButton } from "../ui/Button";
 import { Icon } from "../ui/Icon";
@@ -16,6 +17,7 @@ export function TitleTools({ dark, onRefresh, onToggleTheme, sideTabs, onToggleT
   onLock?: () => void;
   vaultMode?: VaultMode;
 }) {
+  const os = usePlatformOs();
   return (
     <div className="title-tools">
       <RemoteBadge />
@@ -35,7 +37,7 @@ export function TitleTools({ dark, onRefresh, onToggleTheme, sideTabs, onToggleT
         <IconButton icon="lock" label={t("ui.lockVault")} shortcut="Ctrl+L" onClick={onLock} />
       ) : (
         vaultMode === "dpapi" && (
-          <span className="vault-glyph" role="img" aria-label={t("app.vaultUnlockedDpapi")} data-tip={t("app.encrypted")}>
+          <span className="vault-glyph" role="img" aria-label={t(os === "macos" ? "app.vaultUnlockedKeychain" : os === "linux" ? "app.vaultUnlockedLinux" : "app.vaultUnlockedDpapi")} data-tip={t("app.encrypted")}>
             <Icon name="shield" />
           </span>
         )

@@ -2,9 +2,12 @@ use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
+#[cfg(not(target_os = "linux"))]
 use tauri::image::Image;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
-use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::tray::TrayIconBuilder;
+#[cfg(not(target_os = "macos"))]
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconEvent};
 use tauri::window::{ProgressBarState, ProgressBarStatus};
 use tauri::{AppHandle, Emitter, Manager, Wry};
 
@@ -50,13 +53,21 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let mut tray = TrayIconBuilder::with_id(TRAY)
         .tooltip(tooltip(&view))
         .menu(&menu(app, &view)?)
-        .show_menu_on_left_click(false)
+        .show_menu_on_left_click(cfg!(target_os = "macos"))
         .on_menu_event(|app, e| on_menu(app, e.id().as_ref()))
         .on_tray_icon_event(|tray, e| {
+            #[cfg(not(target_os = "macos"))]
             if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e {
                 show_main(tray.app_handle());
             }
+            #[cfg(target_os = "macos")]
+            let _ = (tray, e);
         });
+    #[cfg(target_os = "macos")]
+    {
+        tray = tray.icon(Image::new_owned(macos_tray_rgba(36), 36, 36)).icon_as_template(true);
+    }
+    #[cfg(not(target_os = "macos"))]
     if let Some(icon) = app.default_window_icon() {
         tray = tray.icon(icon.clone());
     }
@@ -144,12 +155,45 @@ fn trouble(flagged: &[i64], list: &[Instance]) -> usize {
 }
 
 fn badge(app: &AppHandle, on: bool) {
-    let Some(w) = app.get_webview_window("main") else { return };
-    if let Err(e) = w.set_overlay_icon(on.then(|| Image::new_owned(badge_rgba(16), 16, 16))) {
-        log::debug!("could not set the taskbar badge: {e}");
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        let _ = (app, on);
+    }
+    #[cfg(any(windows, target_os = "macos"))]
+    {
+        let Some(w) = app.get_webview_window("main") else { return };
+        #[cfg(windows)]
+        if let Err(e) = w.set_overlay_icon(on.then(|| Image::new_owned(badge_rgba(16), 16, 16))) {
+            log::debug!("could not set the taskbar badge: {e}");
+        }
+        #[cfg(target_os = "macos")]
+        if let Err(e) = w.set_badge_label(on.then(|| "!".to_owned())) {
+            log::debug!("could not set the dock badge: {e}");
+        }
     }
 }
 
+#[cfg(target_os = "macos")]
+fn macos_tray_rgba(size: u32) -> Vec<u8> {
+    // Crisp monochrome cube outline for the macOS menu bar template icon (alpha mask in black).
+    let mut px = vec![0u8; (size * size * 4) as usize];
+    let pad = (size / 6).max(2);
+    let thick = (size / 12).max(2);
+    let max = size - pad;
+    for y in pad..max {
+        for x in pad..max {
+            let edge = x < pad + thick || x >= max - thick || y < pad + thick || y >= max - thick;
+            let inner = x >= size / 2 - thick / 2 && x <= size / 2 + thick / 2 && y >= size / 2 - thick / 2 && y <= size / 2 + thick / 2;
+            if edge || inner {
+                let i = ((y * size + x) * 4) as usize;
+                px[i + 3] = 255;
+            }
+        }
+    }
+    px
+}
+
+#[cfg(any(windows, test))]
 fn badge_rgba(size: u32) -> Vec<u8> {
     let r = size as f32 / 2.0;
     (0..size * size)
@@ -213,8 +257,15 @@ fn menu(app: &AppHandle, v: &View) -> tauri::Result<Menu<Wry>> {
         favourites.append(&MenuItem::new(app, tr!("Unlock RoALT to launch"), false, None::<&str>)?)?;
     } else {
         for (id, name) in &v.favourites {
-            // A single `&` would mark a shortcut key in a Windows menu.
-            favourites.append(&item(&format!("fav:{id}"), &name.replace('&', "&&"), true)?)?;
+            // Escape platform menu mnemonic chars: `&` on Windows, `_` on GTK/Linux.
+            let label = if cfg!(windows) {
+                name.replace('&', "&&")
+            } else if cfg!(target_os = "linux") {
+                name.replace('_', "__")
+            } else {
+                name.clone()
+            };
+            favourites.append(&item(&format!("fav:{id}"), &label, true)?)?;
         }
     }
     let running = v.running > 0;

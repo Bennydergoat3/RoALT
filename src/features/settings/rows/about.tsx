@@ -1,14 +1,14 @@
-import { useState } from "react";
-import { replayOnboarding } from "../../onboarding/qa";
+import { useEffect, useState } from "react";
+import { replayOnboarding } from "../../onboarding/replay";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { api, type CopyState } from "../../../api";
-import { qk, useExtras } from "../../../data";
+import { api, events, type CopyState } from "../../../api";
+import { qk, useExtras, useQaStatus } from "../../../data";
 import { fmtDate, fmtList, fmtNum, t } from "../../../i18n";
 import { Skeleton } from "../../../ui/Bits";
 import { Button } from "../../../ui/Button";
-import { Switch } from "../../../ui/controls";
+import { Segmented, Switch } from "../../../ui/controls";
 import { Dialog } from "../../../ui/Dialog";
 import { ago } from "../../accounts/shared";
 import { DonateDialog } from "../../donate/DonateDialog";
@@ -17,6 +17,7 @@ import { ActionButton } from "../kit/ActionButton";
 import { useRow } from "../kit/rowError";
 import { SettingRow } from "../kit/SettingRow";
 import { unhideUpdate } from "../UpdateBanner";
+import { BackToStable } from "../../qa/BackToStable";
 
 const RELEASES = "https://github.com/inspectsoftware/RoALT/releases";
 
@@ -51,6 +52,67 @@ export function SelfUpdateRow() {
   return (
     <SettingRow id="selfUpdate">
       <SelfUpdate />
+    </SettingRow>
+  );
+}
+
+function ReleaseChannel() {
+  const row = useRow();
+  const qc = useQueryClient();
+  const status = useQaStatus().data;
+  const [waiting, setWaiting] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const [switching, setSwitching] = useState(false);
+  const { setError } = row;
+  useEffect(() => {
+    const failed = events.onQaFailed((message) => {
+      setWaiting(false);
+      setSwitching(false);
+      setError(message);
+    });
+    const started = events.onQaSwitching(() => setSwitching(true));
+    return () => {
+      void failed.then((un) => un());
+      void started.then((un) => un());
+    };
+  }, [setError]);
+  const userId = status?.user?.id;
+  useEffect(() => setWaiting(false), [userId]);
+  if (!status) return null;
+  const qa = !!status.user || status.build;
+  async function pick(channel: "stable" | "qa") {
+    if ((channel === "qa") === qa || !status) return;
+    row.setError(null);
+    try {
+      if (status.build) return setAsking(true);
+      if (channel === "stable") return void qc.setQueryData(qk.qa, await api.qaSignOut());
+      setWaiting(true);
+      await api.qaSignIn();
+    } catch (e) {
+      setWaiting(false);
+      row.fail(e);
+    }
+  }
+  return (
+    <>
+      {waiting && !qa && <span className="text-fg-3">{t("qa.lock.waiting")}</span>}
+      {switching && <span className="text-fg-3">{t("qa.switching")}</span>}
+      <Segmented
+        label={t("settings.releaseChannel")}
+        value={qa ? "qa" : "stable"}
+        options={[{ value: "stable", label: t("settings.channel.stable") }, { value: "qa", label: t("settings.channel.qa") }]}
+        onChange={(c) => void pick(c)}
+      />
+      <BackToStable status={status} open={asking} onClose={() => setAsking(false)} />
+    </>
+  );
+}
+
+export function ReleaseChannelRow() {
+  const user = useQaStatus().data?.user;
+  return (
+    <SettingRow id="releaseChannel" detail={user ? <span data-private>{t("settings.channel.signedIn", { name: user.name })}</span> : undefined}>
+      <ReleaseChannel />
     </SettingRow>
   );
 }

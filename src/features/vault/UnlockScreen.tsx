@@ -36,7 +36,7 @@ export function UnlockScreen({ status, reason }: { status: VaultStatus; reason: 
       setOpen(true);
       animate(card.current, { opacity: 0, scale: 0.97 }, { ...TWEEN.exit, delay: LIFT_MS / 1000 });
       setTimeout(() => {
-        qc.setQueryData<VaultStatus>(qk.vault, { ...status, locked: false });
+        qc.setQueryData<VaultStatus>(qk.vault, { ...status, locked: false, needsMasterSetup: false });
         qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== qk.background[0] });
       }, LIFT_MS + DUR.exit);
     },
@@ -57,12 +57,14 @@ export function UnlockScreen({ status, reason }: { status: VaultStatus; reason: 
           <div className="relative">
             <AnimatePresence mode="popLayout" initial={false}>
               <motion.div
-                key={recovering ? "recover" : "unlock"}
+                key={status.needsMasterSetup ? "setup" : recovering ? "recover" : "unlock"}
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1, transition: { ...TWEEN.fade, delay: DUR.exit / 1000 } }}
                 exit={{ opacity: 0, transition: TWEEN.exit }}
               >
-                {recovering ? (
+                {status.needsMasterSetup ? (
+                  <SetupMasterForm {...events} />
+                ) : recovering ? (
                   <RecoverForm {...events} onBack={toggle} />
                 ) : (
                   <UnlockForm {...events} lead={lead} hasRecovery={status.hasRecovery} onForgot={toggle} />
@@ -74,6 +76,56 @@ export function UnlockScreen({ status, reason }: { status: VaultStatus; reason: 
         <p className="vault-local">{t("vault.local")}</p>
       </div>
     </main>
+  );
+}
+
+function SetupMasterForm({ onFail, onFixed, onOpen }: Card) {
+  const form = useRef<HTMLFormElement>(null);
+  const pw = useNewPassword();
+  const [problem, setProblem] = useState<{ at: Slot; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => form.current?.querySelector<HTMLElement>("[data-autofocus]")?.focus(), []);
+
+  const fail = (at: Slot, text: string) => {
+    setProblem({ at, text });
+    onFail();
+    refocus(form.current);
+  };
+  const edit = (at: Slot, set: (v: string) => void) => (v: string) => {
+    set(v);
+    if (problem?.at === at || (at === "next" && problem?.at === "confirm")) {
+      setProblem(null);
+      onFixed();
+    }
+  };
+  const errorAt = (at: Slot) => (problem?.at === at ? problem.text : undefined);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (busy) return;
+    const bad = pw.check();
+    if (bad) return fail(...bad);
+    setBusy(true);
+    setProblem(null);
+    onFixed();
+    try {
+      await api.vaultSetMode("master", undefined, pw.nw);
+      onOpen();
+    } catch (err) {
+      setBusy(false);
+      fail("form", friendly(asError(err)));
+    }
+  }
+
+  return (
+    <form ref={form} onSubmit={submit} className="flex flex-col gap-4">
+      <Head title={t("vault.setupMaster.title")} text={t("vault.setupMaster.text")} />
+      {pw.fields({ edit, errorAt, withKey: true, autoFocus: true })}
+      {problem?.at === "form" && <p role="alert" className="alert">{problem.text}</p>}
+      <Button type="submit" variant="primary" block busy={busy}>
+        <Swap k={busy ? "busy" : "idle"}>{busy ? t("vault.working") : t("vault.setupMaster.submit")}</Swap>
+      </Button>
+    </form>
   );
 }
 

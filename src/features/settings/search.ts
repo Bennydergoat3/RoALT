@@ -1,5 +1,6 @@
 import { t, type Key } from "../../i18n";
 import { VIEW_NAME } from "../../app/navigation";
+import { WINDOWS_CAPS } from "../../app/platform";
 import { fold } from "../../app/palette";
 import { AREAS } from "./areas";
 import { dyn, ENTRIES, entry, paragraphs, type Ctx, type Entry, type Place } from "./registry";
@@ -37,7 +38,7 @@ function rowFor(e: Entry, ctx: Ctx): Entry | null {
 }
 
 if (import.meta.env.DEV) {
-  const windows = { vault: { mode: "dpapi" } } as Ctx;
+  const windows = { vault: { mode: "dpapi" }, caps: WINDOWS_CAPS } as Ctx;
   console.assert(rowFor(entry("masterPassword"), windows) === entry("encryption"), "search: a hidden row shows as its fallback");
   console.assert(rowFor(entry("antiAfkEvery"), windows) === entry("antiAfk"), "search: a child shows as its parent's row");
 }

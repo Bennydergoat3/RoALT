@@ -36,6 +36,12 @@
     gap: 2px;
     padding-inline-end: 6px;
   }
+  .titlebar[data-os="macos"] .titlebar-start {
+    padding-inline-start: 78px;
+  }
+  .titlebar[data-os="macos"] .title-tools {
+    padding-inline-end: 12px;
+  }
   .title-sep {
     width: 1px;
     height: 20px;

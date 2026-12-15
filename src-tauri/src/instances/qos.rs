@@ -1,14 +1,22 @@
 // Setting a QoS policy and reading it back both need admin rights: `apply` runs a fixed script elevated, and
 // whether it is in force is judged by boot time (an ActiveStore policy is gone after a restart).
 
+#[cfg(windows)]
 use std::os::windows::ffi::OsStrExt;
+#[cfg(windows)]
 use std::time::Duration;
 
+#[cfg(windows)]
 use windows::Win32::Foundation::{ERROR_CANCELLED, WAIT_OBJECT_0};
+#[cfg(windows)]
 use windows::Win32::System::SystemInformation::GetTickCount64;
+#[cfg(windows)]
 use windows::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
+#[cfg(windows)]
 use windows::Win32::UI::Shell::{SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW};
+#[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::SW_HIDE;
+#[cfg(windows)]
 use windows::core::{Owned, PCWSTR, w};
 
 use crate::error::{AppError, Result};
@@ -16,6 +24,7 @@ use crate::error::{AppError, Result};
 const POLICY: &str = "RoALT-Roblox";
 pub const MIN_KBPS: u32 = 64;
 pub const MAX_KBPS: u32 = 10_000_000;
+#[cfg(windows)]
 const TIMEOUT: Duration = Duration::from_secs(60);
 
 pub fn script(kbps: u32) -> Result<String> {
@@ -34,6 +43,7 @@ pub fn script(kbps: u32) -> Result<String> {
     ))
 }
 
+#[cfg(windows)]
 pub fn apply(kbps: u32) -> Result<()> {
     run_elevated(
         &script(kbps)?,
@@ -47,12 +57,19 @@ pub fn apply(kbps: u32) -> Result<()> {
     Ok(())
 }
 
+#[cfg(not(windows))]
+pub fn apply(_kbps: u32) -> Result<()> {
+    Err(AppError::Invalid("Bandwidth limit is not supported on this operating system.".into()))
+}
+
+#[cfg(windows)]
 pub struct Refusals {
     pub declined: String,
     pub late: String,
     pub refused: fn(u32) -> String,
 }
 
+#[cfg(windows)]
 pub fn run_elevated(script: &str, refusals: Refusals) -> Result<()> {
     let exe = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
     let exe = std::path::Path::new(&exe).join(r"System32\WindowsPowerShell\v1.0\powershell.exe");
@@ -95,9 +112,37 @@ pub fn run_elevated(script: &str, refusals: Refusals) -> Result<()> {
     Ok(())
 }
 
+#[cfg(windows)]
 pub fn boot_ms(now_ms: i64) -> i64 {
     // SAFETY: no arguments; reads the tick count.
     now_ms - unsafe { GetTickCount64() } as i64
+}
+
+#[cfg(target_os = "macos")]
+pub fn boot_ms(now_ms: i64) -> i64 {
+    let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    // SAFETY: writes one local timespec.
+    if unsafe { libc::clock_gettime(libc::CLOCK_UPTIME_RAW, &mut ts) } == 0 {
+        let up_ms = ts.tv_sec.saturating_mul(1000) + ts.tv_nsec / 1_000_000;
+        return now_ms - up_ms;
+    }
+    now_ms
+}
+
+#[cfg(target_os = "linux")]
+pub fn boot_ms(now_ms: i64) -> i64 {
+    let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    // SAFETY: writes one local timespec.
+    if unsafe { libc::clock_gettime(libc::CLOCK_BOOTTIME, &mut ts) } == 0 {
+        let up_ms = ts.tv_sec.saturating_mul(1000) + ts.tv_nsec / 1_000_000;
+        return now_ms - up_ms;
+    }
+    now_ms
+}
+
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+pub fn boot_ms(now_ms: i64) -> i64 {
+    now_ms
 }
 
 // The two readings of the boot time differ by a few ms.

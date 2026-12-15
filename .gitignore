@@ -21,3 +21,8 @@ installers/
 /docs/memory-test.md
 /docs/research/*
 !/docs/research/fixtures/
+
+.dev.vars
+*.jwk
+*.pem
+*.dpapi

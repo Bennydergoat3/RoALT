@@ -539,5 +539,16 @@
   "Every account it was given fit.": "Semua akun yang diberikan muat.",
   "Find my limit stopped early. Alts that ran with MAIN smooth: {n}.": "Cari batasku berhenti lebih awal. Alt yang berjalan dengan MAIN tetap mulus: {n}.",
   "Find my limit is done. Alts that ran with MAIN smooth: {n}.": "Cari batasku selesai. Alt yang berjalan dengan MAIN tetap mulus: {n}.",
-  "{agent} used {action}": "{agent} memakai {action}"
+  "{agent} used {action}": "{agent} memakai {action}",
+  "Your QA sign-in ended. Sign in again.": "Login QA kamu berakhir. Masuk lagi.",
+  "This Roblox account isn't QA in RoALT Community.": "Akun Roblox ini bukan QA di RoALT Community.",
+  "Roblox didn't accept the sign-in. Try again.": "Roblox tidak menerima login. Coba lagi.",
+  "Too many sign-in attempts. Try again in a few minutes.": "Terlalu banyak percobaan login. Coba lagi dalam beberapa menit.",
+  "This QA build was withdrawn.": "Build QA ini sudah ditarik.",
+  "The downloaded QA build didn't match what the QA server listed.": "Build QA yang diunduh tidak cocok dengan yang dicantumkan server QA.",
+  "RoALT's QA server can't be reached. Try again later.": "Server QA RoALT tidak bisa dihubungi. Coba lagi nanti.",
+  "Sign-in was cancelled.": "Login dibatalkan.",
+  "This QA build is locked. Sign in with Roblox, or go back to stable.": "Build QA ini terkunci. Masuk dengan Roblox, atau kembali ke versi stabil.",
+  "This data was made by a QA build, and stable RoALT can't open it. Keep it and wait for the next stable release, or start fresh.": "Data ini dibuat oleh build QA, dan RoALT stabil tidak bisa membukanya. Simpan dan tunggu rilis stabil berikutnya, atau mulai dari awal.",
+  "RoALT couldn't finish putting back your data from before QA: {why}\n\nRestart RoALT to try again.": "RoALT tidak bisa menyelesaikan pemulihan datamu dari sebelum QA: {why}\n\nMulai ulang RoALT untuk mencoba lagi."
 }

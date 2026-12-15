@@ -1,10 +1,17 @@
+#[cfg(windows)]
 use std::collections::HashMap;
-use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex};
+#[cfg(windows)]
+use std::sync::{LazyLock, MutexGuard};
 use std::time::{Duration, Instant};
 
+#[cfg(windows)]
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, POINT, RECT, WPARAM};
+#[cfg(windows)]
 use windows::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
+#[cfg(windows)]
 use windows::Win32::Graphics::Gdi::ClientToScreen;
+#[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{
     GWL_EXSTYLE, GWL_STYLE, GetClientRect, GetForegroundWindow, GetWindowLongPtrW, GetWindowPlacement, GetWindowRect, GetWindowTextW, HWND_TOP, IsIconic, IsZoomed, LWA_ALPHA,
     SWP_ASYNCWINDOWPOS, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_SHOWMAXIMIZED, SW_SHOWMINIMIZED, SW_SHOWMINNOACTIVE,
@@ -13,8 +20,31 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WS_THICKFRAME,
 };
 
-use super::{afk, process};
+#[cfg(windows)]
+use super::afk;
+use super::process;
+#[cfg(windows)]
 use crate::error::{AppError, Result};
+
+#[cfg(target_os = "macos")]
+#[path = "window_mac.rs"]
+mod mac;
+#[cfg(target_os = "macos")]
+pub(crate) use mac::{mac_main_window, window_bounds};
+#[cfg(target_os = "macos")]
+pub(super) use mac::{activate_pid, hide};
+#[cfg(target_os = "macos")]
+pub use mac::{default_frame, frame_of, micro, place, recover, retitle, retitled, show, sweep, tile, unhide};
+
+#[cfg(target_os = "linux")]
+#[path = "window_linux.rs"]
+mod linux;
+#[cfg(target_os = "linux")]
+pub(crate) use linux::{can_enumerate, linux_foreground_pid, linux_main_window, pid_for_wid, window_bounds};
+#[cfg(target_os = "linux")]
+pub(super) use linux::{activate_pid, hide};
+#[cfg(target_os = "linux")]
+pub use linux::{default_frame, frame_of, micro, place, recover, retitle, retitled, show, sweep, tile, unhide};
 
 pub struct Thumb {
     pub width: u32,
@@ -88,45 +118,60 @@ pub fn preview(pid: Option<u32>, max_w: Option<u32>, remote: bool) -> Preview {
     Preview { status: status_of(Some(iconic), shot.is_some(), super::capture::unsupported(hwnd, remote)), hidden: iconic, shot }
 }
 
+#[cfg(windows)]
 const GHOST: u32 = WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0;
+#[cfg(windows)]
 const OLD_PARK_LEFT: i32 = -15_000;
+#[cfg(windows)]
 const OLD_PARK_BACK: (i32, i32) = (100, 100);
 const RESTORE_TRIES: u32 = 3;
 const RESTORE_GAP: Duration = Duration::from_millis(30);
 const RESTORE_WAITS: u32 = 66;
+#[cfg(windows)]
 const MOST_FIXING: usize = 4;
 const SHOW_ALL_WAIT: Duration = Duration::from_secs(3);
 
 // Restoring from minimized grows a client to Roblox's minimum.
+#[cfg(windows)]
 static TINY: Mutex<Vec<TinyClient>> = Mutex::new(Vec::new());
 
+#[cfg(windows)]
 struct TinyClient {
     pid: u32,
     size: (u32, u32),
 }
 
+#[cfg(windows)]
 static TINY_TRIED: LazyLock<Mutex<HashMap<u32, Instant>>> = LazyLock::new(Mutex::default);
+#[cfg(windows)]
 const TINY_RETRY: Duration = Duration::from_secs(60);
+#[cfg(windows)]
 static TINY_FIXING: Mutex<Vec<isize>> = Mutex::new(Vec::new());
+#[cfg(windows)]
 static RESIZING: Mutex<Vec<isize>> = Mutex::new(Vec::new());
 const RESIZE_WAITS: u32 = 100;
 const RESIZE_GAP: Duration = Duration::from_millis(20);
 pub(super) const UNHIDE_TIME: Duration =
     RESTORE_GAP.saturating_mul(RESTORE_TRIES + RESTORE_WAITS).saturating_add(RESIZE_GAP.saturating_mul(RESIZE_WAITS));
+#[cfg(windows)]
 const MIN_CLIENT_SIZE: u32 = 16;
 
+#[cfg(windows)]
 fn sane_client_size((w, h): (u32, u32)) -> bool {
     w >= MIN_CLIENT_SIZE && h >= MIN_CLIENT_SIZE
 }
 
+#[cfg(windows)]
 fn size_set_now(pid: u32) {
     TINY_TRIED.lock().unwrap_or_else(|e| e.into_inner()).insert(pid, Instant::now());
 }
 
+#[cfg(windows)]
 fn tiny() -> MutexGuard<'static, Vec<TinyClient>> {
     TINY.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+#[cfg(windows)]
 fn set_tiny(pid: u32, size: Option<(u32, u32)>) {
     size_set_now(pid);
     let mut t = tiny();
@@ -136,11 +181,13 @@ fn set_tiny(pid: u32, size: Option<(u32, u32)>) {
     }
 }
 
+#[cfg(windows)]
 fn has_ghost_bits(hwnd: HWND) -> bool {
     // SAFETY: reads one window's style; no message reaches the client.
     unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32 & GHOST == GHOST }
 }
 
+#[cfg(windows)]
 fn opaque(hwnd: HWND) {
     // SAFETY: a window-manager call on a top-level layered window.
     if let Err(e) = unsafe { SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA) } {
@@ -148,16 +195,19 @@ fn opaque(hwnd: HWND) {
     }
 }
 
+#[cfg(windows)]
 fn clear_ghost(hwnd: HWND) {
     // SAFETY: changes one top-level window's extended style.
     unsafe { SetWindowLongPtrW(hwnd, GWL_EXSTYLE, (GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32 & !GHOST) as isize) };
 }
 
+#[cfg(windows)]
 pub(super) fn hide(hwnd: HWND) {
     // SAFETY: a window-manager call on a top-level window; posted.
     let _ = unsafe { ShowWindowAsync(hwnd, SW_SHOWMINNOACTIVE) };
 }
 
+#[cfg(windows)]
 fn un_iconify(hwnd: HWND) {
     for n in 0..RESTORE_TRIES + RESTORE_WAITS {
         // SAFETY: reads one window's state, and a window-manager call on it; posted.
@@ -173,6 +223,7 @@ fn un_iconify(hwnd: HWND) {
     }
 }
 
+#[cfg(windows)]
 pub fn user_sized(pid: u32, hwnd: HWND) {
     // SAFETY: reads one window's state.
     if unsafe { IsIconic(hwnd).as_bool() || IsZoomed(hwnd).as_bool() } {
@@ -185,6 +236,7 @@ pub fn user_sized(pid: u32, hwnd: HWND) {
     }
 }
 
+#[cfg(windows)]
 fn back_to_tiny(pid: u32, hwnd: HWND) {
     let Some(size) = tiny().iter().find(|e| e.pid == pid).map(|e| e.size).filter(|&s| sane_client_size(s)) else { return };
     // SAFETY: reads one window's state.
@@ -196,6 +248,7 @@ fn back_to_tiny(pid: u32, hwnd: HWND) {
     free_resize(hwnd, (0, 0, size.0 as i32 + fw, size.1 as i32 + fh), true);
 }
 
+#[cfg(windows)]
 fn keep_tiny(pid: u32, hwnd: HWND, recent: bool) {
     let Some(size) = tiny().iter().find(|e| e.pid == pid).map(|e| e.size).filter(|&s| sane_client_size(s)) else { return };
     let h = hwnd.0 as isize;
@@ -225,6 +278,7 @@ fn keep_tiny(pid: u32, hwnd: HWND, recent: bool) {
     });
 }
 
+#[cfg(windows)]
 pub fn sweep(clients: &[(u32, Option<(u32, u32)>)]) {
     {
         let recent: Vec<u32> = TINY_TRIED.lock().unwrap_or_else(|e| e.into_inner()).iter().filter(|(_, at)| at.elapsed() < TINY_RETRY).map(|(p, _)| *p).collect();
@@ -248,12 +302,15 @@ pub fn sweep(clients: &[(u32, Option<(u32, u32)>)]) {
     }
 }
 
+#[cfg(windows)]
 static ORIGINAL: LazyLock<Mutex<HashMap<u32, Vec<u16>>>> = LazyLock::new(Mutex::default);
 
+#[cfg(windows)]
 pub fn retitled() -> bool {
     !ORIGINAL.lock().unwrap_or_else(|e| e.into_inner()).is_empty()
 }
 
+#[cfg(windows)]
 pub fn retitle(want: &[(u32, Option<String>)]) {
     let mut original = ORIGINAL.lock().unwrap_or_else(|e| e.into_inner());
     original.retain(|pid, _| want.iter().any(|w| w.0 == *pid));
@@ -287,6 +344,7 @@ pub fn retitle(want: &[(u32, Option<String>)]) {
     }
 }
 
+#[cfg(windows)]
 pub fn unhide(pid: u32, hwnd: HWND) {
     // SAFETY: reads one window's state.
     if !unsafe { IsIconic(hwnd) }.as_bool() {
@@ -326,11 +384,13 @@ pub fn show_all(pids: &[u32], what: Show) {
     });
 }
 
+#[cfg(windows)]
 pub fn recover() {
     let pids: Vec<u32> = process::roblox_processes().into_iter().map(|p| p.pid).collect();
     all_at_once(pids, Duration::ZERO, recover_one);
 }
 
+#[cfg(windows)]
 fn recover_one(pid: u32) {
     let Some((hwnd, iconic)) = process::main_window(pid) else { return };
     if has_ghost_bits(hwnd) {
@@ -361,11 +421,13 @@ fn recover_one(pid: u32) {
     }
 }
 
+#[cfg(windows)]
 fn back_from_park(r: RECT) -> RECT {
     let (x, y) = OLD_PARK_BACK;
     RECT { left: x, top: y, right: x + r.right - r.left, bottom: y + r.bottom - r.top }
 }
 
+#[cfg(windows)]
 pub fn show(pid: u32, what: Show) -> Result<()> {
     let (hwnd, _) = process::main_window(pid).ok_or_else(|| AppError::Invalid(tr!("That client has no window yet.")))?;
     match what {
@@ -425,8 +487,10 @@ pub fn cycle(order: &[u32], forward: bool) {
     *restored = was_min.then_some(pid);
 }
 
+#[cfg(windows)]
 static SAVED: Mutex<Vec<(String, u32, WINDOWPLACEMENT)>> = Mutex::new(Vec::new());
 
+#[cfg(windows)]
 fn saved() -> MutexGuard<'static, Vec<(String, u32, WINDOWPLACEMENT)>> {
     SAVED.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -444,6 +508,7 @@ pub fn hide_on_launch(pid: u32) {
 const LAUNCH_PICTURE_WAIT: Duration = Duration::from_secs(2);
 const LAUNCH_PICTURE_W: u32 = 480;
 
+#[cfg(windows)]
 fn window_to_change(pid: u32) -> Result<HWND> {
     let (hwnd, _) = process::main_window(pid).ok_or_else(|| AppError::Invalid(tr!("That client has no window yet.")))?;
     if process::hung(pid) {
@@ -453,24 +518,29 @@ fn window_to_change(pid: u32) -> Result<HWND> {
 }
 
 // Windows enforces WM_GETMINMAXINFO only with a sizing frame or without WS_POPUP.
+#[cfg(windows)]
 fn borderless(style: u32) -> u32 {
     (style & !(WS_CAPTION | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX).0) | WS_POPUP.0
 }
 
+#[cfg(windows)]
 pub fn drag_style(style: u32) -> u32 {
     (style & !WS_THICKFRAME.0) | WS_POPUP.0
 }
 
+#[cfg(windows)]
 pub fn style_of(hwnd: HWND) -> isize {
     // SAFETY: reads one window's style.
     unsafe { GetWindowLongPtrW(hwnd, GWL_STYLE) }
 }
 
+#[cfg(windows)]
 pub fn set_style(hwnd: HWND, style: isize) {
     // SAFETY: changes one top-level window's style; it answers with a message, as to a theme change.
     unsafe { SetWindowLongPtrW(hwnd, GWL_STYLE, style) };
 }
 
+#[cfg(windows)]
 pub fn free_resize(hwnd: HWND, (x, y, w, h): (i32, i32, i32, i32), keep_place: bool) {
     super::resize::mark_small(hwnd);
     let id = hwnd.0 as isize;
@@ -509,6 +579,7 @@ pub fn free_resize(hwnd: HWND, (x, y, w, h): (i32, i32, i32, i32), keep_place: b
     RESIZING.lock().unwrap_or_else(|e| e.into_inner()).retain(|b| *b != id);
 }
 
+#[cfg(windows)]
 pub fn micro(id: &str, pid: u32, on: bool, size: (u32, u32)) -> Result<(u32, u32)> {
     let hwnd = window_to_change(pid)?;
     size_set_now(pid);
@@ -549,6 +620,7 @@ pub fn micro(id: &str, pid: u32, on: bool, size: (u32, u32)) -> Result<(u32, u32
     client_size(hwnd).ok_or_else(|| AppError::Invalid(tr!("That client's window has closed.")))
 }
 
+#[cfg(windows)]
 pub fn tile(clients: &[(String, u32)], area: Rect, micro: Option<(u32, u32)>) -> Vec<(String, Option<Small>)> {
     let wins: Vec<(&str, u32, HWND)> = clients
         .iter()
@@ -601,10 +673,12 @@ pub fn slot_rect(layout: crate::model::WindowLayout, slot: usize, n: usize, area
     }
 }
 
+#[cfg(windows)]
 pub fn frame_of(pid: u32) -> Option<(i32, i32)> {
     process::main_window(pid).filter(|w| !w.1).and_then(|(hwnd, _)| frame(hwnd))
 }
 
+#[cfg(windows)]
 pub fn default_frame() -> (i32, i32) {
     use windows::Win32::UI::HiDpi::{AdjustWindowRectExForDpi, GetDpiForSystem};
     use windows::Win32::UI::WindowsAndMessaging::WINDOW_EX_STYLE;
@@ -616,6 +690,7 @@ pub fn default_frame() -> (i32, i32) {
     }
 }
 
+#[cfg(windows)]
 pub fn place(id: &str, pid: u32, rect: (i32, i32, i32, i32), small: Option<(u32, u32)>) -> Result<()> {
     let hwnd = window_to_change(pid)?;
     size_set_now(pid);
@@ -655,11 +730,13 @@ pub fn grid(n: usize, area: (i32, i32, i32, i32), cell: Option<(i32, i32)>) -> V
         .collect()
 }
 
+#[cfg(windows)]
 pub fn restore_cmd(show_cmd: u32, to_maximized: bool) -> u32 {
     let max = SW_SHOWMAXIMIZED.0 as u32;
     if show_cmd == max || (show_cmd == SW_SHOWMINIMIZED.0 as u32 && to_maximized) { max } else { SW_SHOWNOACTIVATE.0 as u32 }
 }
 
+#[cfg(windows)]
 fn remember(id: &str, pid: u32, hwnd: HWND) {
     let mut s = saved();
     if s.iter().any(|(i, p, _)| i == id && *p == pid) {
@@ -673,6 +750,7 @@ fn remember(id: &str, pid: u32, hwnd: HWND) {
     }
 }
 
+#[cfg(windows)]
 fn normal(hwnd: HWND) {
     // SAFETY: reads one top-level window's state.
     if unsafe { IsIconic(hwnd).as_bool() } {
@@ -690,6 +768,7 @@ fn normal(hwnd: HWND) {
     }
 }
 
+#[cfg(windows)]
 fn frame(hwnd: HWND) -> Option<(i32, i32)> {
     // SAFETY: reads one window's state and rectangles into locals.
     if unsafe { IsIconic(hwnd).as_bool() } {
@@ -707,12 +786,14 @@ fn frame(hwnd: HWND) -> Option<(i32, i32)> {
     ((0..=128).contains(&fw) && (0..=128).contains(&fh)).then_some((fw, fh))
 }
 
+#[cfg(windows)]
 fn frame_or_default(hwnd: HWND) -> (i32, i32) {
     frame(hwnd).unwrap_or_else(|| {
         if (style_of(hwnd) as u32) & WS_CAPTION.0 != 0 { default_frame() } else { (0, 0) }
     })
 }
 
+#[cfg(windows)]
 pub fn client_in_frame(hwnd: HWND) -> Option<(RECT, RECT)> {
     let (mut client, mut frame, mut origin) = (RECT::default(), RECT::default(), POINT::default());
     // SAFETY: reads one window's state, rectangles and a point into locals of the sizes given.
@@ -728,6 +809,7 @@ pub fn client_in_frame(hwnd: HWND) -> Option<(RECT, RECT)> {
     (client.right > client.left && client.bottom > client.top).then_some((client, frame))
 }
 
+#[cfg(windows)]
 fn client_size(hwnd: HWND) -> Option<(u32, u32)> {
     let mut r = RECT::default();
     // SAFETY: reads one window's client size into a local.
@@ -754,6 +836,7 @@ mod tests {
         assert_eq!(next_in_cycle(&[7], Some(7), false), Some(7));
     }
 
+    #[cfg(windows)]
     unsafe extern "system" fn insists(hwnd: HWND, msg: u32, w: windows::Win32::Foundation::WPARAM, l: windows::Win32::Foundation::LPARAM) -> windows::Win32::Foundation::LRESULT {
         use windows::Win32::UI::WindowsAndMessaging::{DefWindowProcW, MINMAXINFO, WM_GETMINMAXINFO};
         if msg == WM_GETMINMAXINFO {
@@ -765,6 +848,7 @@ mod tests {
         unsafe { DefWindowProcW(hwnd, msg, w, l) }
     }
 
+    #[cfg(windows)]
     fn moved_size(toggle: bool, size_loop: bool, start: (i32, i32)) -> (i32, i32) {
         use windows::Win32::Foundation::{LPARAM, WPARAM};
         use windows::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, PostMessageW, RegisterClassW, SC_MOVE, SC_SIZE, SendMessageW, WINDOW_EX_STYLE, WM_KEYDOWN, WM_SYSCOMMAND, WNDCLASSW, WS_VISIBLE};
@@ -803,6 +887,7 @@ mod tests {
         }
     }
 
+    #[cfg(windows)]
     #[test]
     fn a_size_just_set_is_left_alone() {
         const PID: u32 = 4_000_000_001;
@@ -812,6 +897,7 @@ mod tests {
         TINY_TRIED.lock().unwrap().remove(&PID);
     }
 
+    #[cfg(windows)]
     #[test]
     #[ignore = "opens a window: run on a desktop of its own"]
     fn move_loop_keeps_the_size_with_the_drag_style() {
@@ -819,6 +905,7 @@ mod tests {
         assert_eq!(moved_size(true, false, (200, 150)), (200, 150));
     }
 
+    #[cfg(windows)]
     #[test]
     #[ignore = "opens a window: run on a desktop of its own"]
     fn size_loop_goes_below_the_minimum_with_the_drag_style() {
@@ -828,6 +915,7 @@ mod tests {
         println!("big, drag style: {:?}", moved_size(true, true, (900, 700)));
     }
 
+    #[cfg(windows)]
     #[test]
     fn goes_below_the_windows_minimum_and_keeps_its_frame() {
         use windows::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, RegisterClassW, WINDOW_EX_STYLE, WNDCLASSW};
@@ -873,12 +961,14 @@ mod tests {
         assert!(all_at_once(Vec::<u64>::new(), Duration::ZERO, slow), "nothing to do");
     }
 
+    #[cfg(windows)]
     #[test]
     fn a_parked_window_comes_back_the_same_size() {
         let r = back_from_park(RECT { left: -30_000, top: 40, right: -29_200, bottom: 640 });
         assert_eq!((r.left, r.top, r.right, r.bottom), (100, 100, 900, 700));
     }
 
+    #[cfg(windows)]
     #[test]
     fn the_sweep_keeps_a_tiny_size_of_its_own_and_forgets_the_rest() {
         set_tiny(4_000_001, Some((100, 80)));
@@ -964,6 +1054,7 @@ mod tests {
         assert_eq!(grid(2, (0, 0, 100, 100), Some((300, 300))), [(0, 0, 300, 300), (0, 0, 300, 300)]);
     }
 
+    #[cfg(windows)]
     #[test]
     fn placements_come_back_without_the_focus() {
         let (min, max, normal) = (SW_SHOWMINIMIZED.0 as u32, SW_SHOWMAXIMIZED.0 as u32, 1);
@@ -974,6 +1065,7 @@ mod tests {
         assert_eq!(restore_cmd(normal, false), quiet);
     }
 
+    #[cfg(windows)]
     #[test]
     fn collapsed_tiny_sizes_are_rejected() {
         const PID: u32 = 4_000_000_099;

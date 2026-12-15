@@ -19,14 +19,23 @@ fn ensure_root() -> std::io::Result<PathBuf> {
     Ok(root)
 }
 
+#[cfg(windows)]
 pub fn is_ours(path: &Path) -> bool {
     inside(path, &root())
 }
 
 fn inside(path: &Path, dir: &Path) -> bool {
-    let (p, d) = (path.to_string_lossy().to_lowercase().replace('/', "\\"), dir.to_string_lossy().to_lowercase().replace('/', "\\"));
-    let d = d.trim_end_matches('\\');
-    p == d || p.strip_prefix(d).is_some_and(|rest| rest.starts_with('\\'))
+    let norm = |p: &Path| {
+        let s = p.to_string_lossy().replace('\\', "/");
+        if cfg!(windows) || cfg!(target_os = "macos") {
+            s.to_lowercase()
+        } else {
+            s
+        }
+    };
+    let (p, d) = (norm(path), norm(dir));
+    let d = d.trim_end_matches('/');
+    p == d || p.strip_prefix(d).is_some_and(|rest| rest.starts_with('/'))
 }
 
 #[cfg(test)]
@@ -35,7 +44,12 @@ mod tests {
     fn inside() {
         use std::path::Path;
         let d = Path::new(r"C:\Users\a\AppData\Local\RoALT\mods");
-        assert!(super::inside(Path::new(r"c:\users\A\appdata\local\roalt\MODS\runtime\x\RobloxPlayerBeta.exe"), d));
+        if cfg!(windows) || cfg!(target_os = "macos") {
+            assert!(super::inside(Path::new(r"c:\users\A\appdata\local\roalt\MODS\runtime\x\RobloxPlayerBeta.exe"), d));
+        } else {
+            assert!(super::inside(Path::new(r"C:\Users\a\AppData\Local\RoALT\mods\runtime\x\RobloxPlayerBeta.exe"), d));
+            assert!(!super::inside(Path::new(r"c:\users\A\appdata\local\roalt\MODS\runtime\x\RobloxPlayerBeta.exe"), d));
+        }
         assert!(!super::inside(Path::new(r"C:\Users\a\AppData\Local\RoALT\mods-old\x.exe"), d));
         assert!(!super::inside(Path::new(r"C:\Users\a\AppData\Local\Roblox\Versions\v\RobloxPlayerBeta.exe"), d));
     }

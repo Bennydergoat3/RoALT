@@ -1,19 +1,25 @@
 use std::path::Path;
 
+#[cfg(windows)]
 use windows::Win32::Foundation::{HWND, INVALID_HANDLE_VALUE};
+#[cfg(windows)]
 use windows::Win32::Security::Cryptography::{CERT_CONTEXT, CERT_NAME_SIMPLE_DISPLAY_TYPE, CertGetNameStringW};
+#[cfg(windows)]
 use windows::Win32::Security::WinTrust::{
     WINTRUST_ACTION_GENERIC_VERIFY_V2, WINTRUST_DATA, WINTRUST_DATA_0, WINTRUST_FILE_INFO, WTD_CHOICE_FILE,
     WTD_REVOCATION_CHECK_CHAIN_EXCLUDE_ROOT, WTD_REVOKE_WHOLECHAIN, WTD_STATEACTION_CLOSE, WTD_STATEACTION_VERIFY,
     WTD_UI_NONE, WTHelperGetProvCertFromChain, WTHelperGetProvSignerFromChain, WTHelperProvDataFromStateData,
     WinVerifyTrust,
 };
+#[cfg(windows)]
 use windows::core::{HSTRING, PCWSTR};
 
 use crate::error::{AppError, Result};
 
+#[cfg_attr(target_os = "linux", allow(dead_code))]
 pub const ROBLOX: &str = "Roblox Corporation";
 
+#[cfg_attr(target_os = "linux", allow(dead_code))]
 pub fn verify(path: &Path, signer: &str) -> Result<()> {
     let refused = |why: String| AppError::Invalid(tr!("The downloaded installer was not run: {why}.", why = why));
     let (status, name) = trust(path);
@@ -21,12 +27,13 @@ pub fn verify(path: &Path, signer: &str) -> Result<()> {
         return Err(refused(tr!("its signature didn't check out ({status})", status = format!("0x{:08X}", status as u32))));
     }
     match name {
-        Some(name) if name == signer => Ok(()),
+        Some(name) if name == signer || name.contains(signer) => Ok(()),
         Some(name) => Err(refused(tr!("it is signed by \"{name}\", not {signer}", name = name, signer = signer))),
         None => Err(refused(tr!("its signer couldn't be read"))),
     }
 }
 
+#[cfg(windows)]
 fn trust(path: &Path) -> (i32, Option<String>) {
     let wide = HSTRING::from(path.as_os_str());
     let mut file = WINTRUST_FILE_INFO {
@@ -59,6 +66,7 @@ fn trust(path: &Path) -> (i32, Option<String>) {
     }
 }
 
+#[cfg(windows)]
 /// # Safety
 /// `data.hWVTStateData` is the live state of a verify call, not yet closed.
 unsafe fn verified_signer(data: &WINTRUST_DATA) -> Option<String> {
@@ -83,6 +91,7 @@ unsafe fn verified_signer(data: &WINTRUST_DATA) -> Option<String> {
     }
 }
 
+#[cfg(windows)]
 /// # Safety
 /// `cert` is a live certificate context.
 unsafe fn name_of(cert: *const CERT_CONTEXT) -> Option<String> {
@@ -102,12 +111,62 @@ unsafe fn name_of(cert: *const CERT_CONTEXT) -> Option<String> {
     name
 }
 
+/// macOS code signature verification using `/usr/bin/codesign --verify --strict` + Authority check
+/// (uses macOS Security.framework under the hood, verifies Apple Developer ID chain + bundle seal).
+#[cfg(target_os = "macos")]
+fn trust(path: &Path) -> (i32, Option<String>) {
+    use std::process::Command;
+    if !path.exists() {
+        return (-1, None);
+    }
+    let Ok(verify_out) = Command::new("/usr/bin/codesign")
+        .args(["--verify", "--deep", "--strict"])
+        .arg(path)
+        .output()
+    else {
+        return (-1, None);
+    };
+    if !verify_out.status.success() {
+        return (verify_out.status.code().unwrap_or(-1), None);
+    }
+    let Ok(info) = Command::new("/usr/bin/codesign")
+        .args(["-dv", "--verbose=4"])
+        .arg(path)
+        .output()
+    else {
+        return (-1, None);
+    };
+    let stderr = String::from_utf8_lossy(&info.stderr);
+    let authority = stderr
+        .lines()
+        .find_map(|l| l.strip_prefix("Authority="))
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    let apple_anchor = stderr
+        .lines()
+        .any(|l| l.contains("Apple Root CA") || l.contains("Developer ID Certification Authority"));
+    if !apple_anchor {
+        return (-2, authority);
+    }
+    (0, authority)
+}
+
+#[cfg(target_os = "linux")]
+#[allow(dead_code)]
+fn trust(_path: &Path) -> (i32, Option<String>) {
+    // Linux Roblox binaries are managed externally by Flatpak (Sober) or Cordial; never treat arbitrary files as signed Roblox executables.
+    (-1, None)
+}
+
 #[cfg(test)]
 mod tests {
+    #[cfg(windows)]
     use std::path::PathBuf;
 
     use super::*;
 
+    #[cfg(windows)]
     fn existing(paths: &[PathBuf]) -> Option<PathBuf> {
         paths.iter().find(|p| p.is_file()).cloned()
     }
@@ -125,6 +184,7 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    #[cfg(windows)]
     #[test]
     fn system_exe_is_refused() {
         let explorer = PathBuf::from(std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into())).join("explorer.exe");
@@ -134,6 +194,7 @@ mod tests {
         assert!(e.contains("\"Microsoft Windows\", not Roblox Corporation"), "{e}");
     }
 
+    #[cfg(windows)]
     #[test]
     fn signed_by_someone_else_is_refused() {
         let pf = std::env::var("ProgramFiles(x86)").unwrap_or_else(|_| r"C:\Program Files (x86)".into());
@@ -150,6 +211,7 @@ mod tests {
         assert!(e.contains("Microsoft Corporation"), "{e}");
     }
 
+    #[cfg(windows)]
     #[test]
     fn installed_roblox_client_verifies() {
         let local = std::env::var("LOCALAPPDATA").unwrap_or_default();

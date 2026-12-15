@@ -556,5 +556,16 @@
   "Every account it was given fit.": "Kumasya lahat ng account na ibinigay rito.",
   "Find my limit stopped early. Alts that ran with MAIN smooth: {n}.": "Maagang huminto ang Hanapin ang limit ko. Mga alt na tumakbo habang maayos ang MAIN: {n}.",
   "Find my limit is done. Alts that ran with MAIN smooth: {n}.": "Tapos na ang Hanapin ang limit ko. Mga alt na tumakbo habang maayos ang MAIN: {n}.",
-  "{agent} used {action}": "Ginamit ng {agent} ang {action}"
+  "{agent} used {action}": "Ginamit ng {agent} ang {action}",
+  "Your QA sign-in ended. Sign in again.": "Natapos ang QA sign-in mo. Mag-sign in ulit.",
+  "This Roblox account isn't QA in RoALT Community.": "Hindi QA sa RoALT Community ang Roblox account na ito.",
+  "Roblox didn't accept the sign-in. Try again.": "Hindi tinanggap ng Roblox ang sign-in. Subukan ulit.",
+  "Too many sign-in attempts. Try again in a few minutes.": "Masyadong maraming pagsubok mag-sign in. Subukan ulit pagkalipas ng ilang minuto.",
+  "This QA build was withdrawn.": "Binawi ang QA build na ito.",
+  "The downloaded QA build didn't match what the QA server listed.": "Hindi tugma ang na-download na QA build sa nakalista sa QA server.",
+  "RoALT's QA server can't be reached. Try again later.": "Hindi maabot ang QA server ng RoALT. Subukan ulit mamaya.",
+  "Sign-in was cancelled.": "Kinansela ang sign-in.",
+  "This QA build is locked. Sign in with Roblox, or go back to stable.": "Naka-lock ang QA build na ito. Mag-sign in gamit ang Roblox, o bumalik sa stable.",
+  "This data was made by a QA build, and stable RoALT can't open it. Keep it and wait for the next stable release, or start fresh.": "Gawa ng QA build ang data na ito, at hindi ito mabuksan ng stable na RoALT. Itabi ito at hintayin ang susunod na stable release, o magsimula ulit.",
+  "RoALT couldn't finish putting back your data from before QA: {why}\n\nRestart RoALT to try again.": "Hindi natapos ng RoALT ang pagbabalik ng data mo bago ang QA: {why}\n\nI-restart ang RoALT para subukan ulit."
 }

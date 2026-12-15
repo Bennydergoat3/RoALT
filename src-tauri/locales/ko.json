@@ -539,5 +539,16 @@
   "Every account it was given fit.": "받은 계정이 모두 들어갔어요.",
   "Find my limit stopped early. Alts that ran with MAIN smooth: {n}.": "내 한계 찾기가 일찍 멈췄어요. MAIN이 부드러운 채로 돌아간 부계정: {n}.",
   "Find my limit is done. Alts that ran with MAIN smooth: {n}.": "내 한계 찾기가 끝났어요. MAIN이 부드러운 채로 돌아간 부계정: {n}.",
-  "{agent} used {action}": "{agent}이(가) {action}을(를) 사용했어요"
+  "{agent} used {action}": "{agent}이(가) {action}을(를) 사용했어요",
+  "Your QA sign-in ended. Sign in again.": "QA 로그인이 만료되었습니다. 다시 로그인하세요.",
+  "This Roblox account isn't QA in RoALT Community.": "이 Roblox 계정은 RoALT Community의 QA가 아닙니다.",
+  "Roblox didn't accept the sign-in. Try again.": "Roblox가 로그인을 받아들이지 않았습니다. 다시 시도하세요.",
+  "Too many sign-in attempts. Try again in a few minutes.": "로그인 시도가 너무 많습니다. 몇 분 후 다시 시도하세요.",
+  "This QA build was withdrawn.": "이 QA 빌드는 철회되었습니다.",
+  "The downloaded QA build didn't match what the QA server listed.": "다운로드한 QA 빌드가 QA 서버에 등록된 것과 일치하지 않습니다.",
+  "RoALT's QA server can't be reached. Try again later.": "RoALT QA 서버에 연결할 수 없습니다. 나중에 다시 시도하세요.",
+  "Sign-in was cancelled.": "로그인이 취소되었습니다.",
+  "This QA build is locked. Sign in with Roblox, or go back to stable.": "이 QA 빌드는 잠겨 있습니다. Roblox로 로그인하거나 안정 버전으로 돌아가세요.",
+  "This data was made by a QA build, and stable RoALT can't open it. Keep it and wait for the next stable release, or start fresh.": "이 데이터는 QA 빌드가 만들었기 때문에 안정 버전 RoALT에서 열 수 없습니다. 데이터를 유지하고 다음 안정 버전을 기다리거나 새로 시작하세요.",
+  "RoALT couldn't finish putting back your data from before QA: {why}\n\nRestart RoALT to try again.": "RoALT가 QA 이전 데이터를 끝까지 되돌리지 못했습니다: {why}\n\n다시 시도하려면 RoALT를 재시작하세요."
 }

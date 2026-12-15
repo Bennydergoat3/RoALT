@@ -80,5 +80,11 @@ pub fn fill(template: &str, value: impl std::fmt::Display) -> String {
     template.replacen("{}", &value.to_string(), 1)
 }
 
+#[cfg(windows)]
 pub const CLIENT_VERSION: &str = "https://clientsettingscdn.roblox.com/v2/client-version/WindowsPlayer";
+#[cfg(target_os = "macos")]
+pub const CLIENT_VERSION: &str = "https://clientsettingscdn.roblox.com/v2/client-version/MacPlayer";
+#[cfg(target_os = "linux")]
+pub const CLIENT_VERSION: &str = "https://clientsettingscdn.roblox.com/v2/client-version/WindowsPlayer";
+#[cfg_attr(target_os = "linux", allow(dead_code))]
 pub const SETUP: &str = "https://setup.rbxcdn.com/";

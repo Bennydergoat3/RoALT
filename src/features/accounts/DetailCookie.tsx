@@ -1,6 +1,7 @@
 import { useEffect, useReducer, useState } from "react";
 import { useIsPresent } from "motion/react";
 import { api, asError, type AccountSummary, type VaultMode } from "../../api";
+import { usePlatformCaps } from "../../data";
 import { t } from "../../i18n";
 import { Button } from "../../ui/Button";
 import { ConfirmDialog } from "../../ui/Dialog";
@@ -13,6 +14,7 @@ const REVEAL_MS = 20_000;
 type Kind = "reveal" | "copy";
 
 export function DetailCookie({ account: a, vaultMode, clipboardSeconds, label }: { account: AccountSummary; vaultMode: VaultMode; clipboardSeconds: number; label?: string }) {
+  const caps = usePlatformCaps();
   const [cookie, setCookie] = useState<{ value: string; until: number } | null>(null);
   const [ask, setAsk] = useState<Kind | null>(null);
   const [mainAsk, setMainAsk] = useState<Kind | null>(null);
@@ -95,7 +97,9 @@ export function DetailCookie({ account: a, vaultMode, clipboardSeconds, label }:
           ? t("accounts.detail.cookieHides", { count: left })
           : vaultMode === "master"
             ? t("accounts.detail.cookieAskMaster")
-            : t("accounts.detail.cookieAskHello")}
+            : caps.osBiometric
+              ? t("accounts.detail.cookieAskHello")
+              : t("accounts.detail.cookieNoBiometric")}
       </p>
       {error && (
         <p role="alert" className="alert">

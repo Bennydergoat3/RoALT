@@ -1,6 +1,6 @@
 import { signal } from "../../ui/signal";
 
-export const QA = import.meta.env.VITE_ROALT_QA === "1";
+export const REPLAY_BUILD = import.meta.env.VITE_ROALT_ONBOARDING === "1";
 
 const KEY = "roalt.onboarding";
 
@@ -19,8 +19,8 @@ export function markSeenThisRun() {
   }
 }
 
-export function opensOnItsOwn(qa: boolean, onboarded: boolean, accounts: number, seen: boolean) {
-  return qa ? !seen : !onboarded && accounts === 0;
+export function opensOnItsOwn(replay: boolean, onboarded: boolean, accounts: number, seen: boolean) {
+  return replay ? !seen : !onboarded && accounts === 0;
 }
 
 const replay = signal();

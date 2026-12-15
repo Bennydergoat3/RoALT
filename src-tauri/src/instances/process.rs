@@ -1,6 +1,28 @@
 // Handles stay short-lived and limited: Roblox's anti-cheat has flagged long-held full handles. Not sysinfo:
 // it opens every process with PROCESS_VM_READ and keeps those handles.
 
+pub const UNREAD_START: u64 = 0;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProcInfo {
+    pub pid: u32,
+    pub start_time: u64,
+}
+
+#[cfg(target_os = "macos")]
+#[path = "process_mac.rs"]
+mod mac;
+#[cfg(target_os = "macos")]
+pub use mac::*;
+
+#[cfg(target_os = "linux")]
+#[path = "process_linux.rs"]
+mod linux;
+#[cfg(target_os = "linux")]
+pub use linux::*;
+
+#[cfg(windows)]
+mod win {
 use std::collections::HashMap;
 use std::ops::ControlFlow;
 use std::sync::Mutex;
@@ -22,7 +44,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{BOOL, Owned};
 
-use super::multi::UnicodeString;
+use super::ProcInfo;
+use super::super::multi::UnicodeString;
 use crate::error::{AppError, Result};
 
 const CLIENT_EXE: &str = "RobloxPlayerBeta.exe";
@@ -33,18 +56,10 @@ const PROCESS_COMMAND_LINE_INFORMATION: u32 = 60;
 
 #[link(name = "ntdll")]
 unsafe extern "system" {
-    pub(super) fn NtQueryInformationProcess(process: HANDLE, class: u32, info: *mut std::ffi::c_void, len: u32, ret_len: *mut u32) -> i32;
+    pub(crate) fn NtQueryInformationProcess(process: HANDLE, class: u32, info: *mut std::ffi::c_void, len: u32, ret_len: *mut u32) -> i32;
 }
 // 1601-01-01 (FILETIME's epoch) to 1970-01-01, in 100 ns ticks.
 const UNIX_EPOCH_TICKS: u64 = 116_444_736_000_000_000;
-
-pub const UNREAD_START: u64 = 0;
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ProcInfo {
-    pub pid: u32,
-    pub start_time: u64,
-}
 
 pub fn roblox_processes() -> Vec<ProcInfo> {
     named(CLIENT_EXE)
@@ -369,7 +384,7 @@ pub fn foreground_pid() -> Option<u32> {
     (pid != 0).then_some(pid)
 }
 
-pub(super) fn open(pid: u32, rights: PROCESS_ACCESS_RIGHTS) -> Option<Owned<HANDLE>> {
+pub(crate) fn open(pid: u32, rights: PROCESS_ACCESS_RIGHTS) -> Option<Owned<HANDLE>> {
     // SAFETY: on success the handle is ours; Owned closes it on drop.
     match unsafe { OpenProcess(rights, false, pid) } {
         // SAFETY: as above.
@@ -385,7 +400,7 @@ pub(super) fn open(pid: u32, rights: PROCESS_ACCESS_RIGHTS) -> Option<Owned<HAND
     }
 }
 
-pub(super) fn started(h: HANDLE) -> Option<u64> {
+pub(crate) fn started(h: HANDLE) -> Option<u64> {
     let (mut created, mut exited, mut kernel, mut user) =
         (FILETIME::default(), FILETIME::default(), FILETIME::default(), FILETIME::default());
     // SAFETY: `h` is live with PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE; the out pointers are locals.
@@ -559,3 +574,7 @@ mod tests {
         let _ = installer_running();
     }
 }
+}
+
+#[cfg(windows)]
+pub use win::*;

@@ -1,4 +1,5 @@
 import { useEffect, useRef, type CSSProperties } from "react";
+import { formatShortcut } from "../app/platform";
 import { prefersReducedMotion } from "./motion";
 
 export function TooltipHost() {
@@ -33,7 +34,7 @@ export function TooltipHost() {
       tip.style.setProperty("position-anchor", lent ? "--tip" : own);
       tip.dataset.side = el.dataset.tipSide ?? "bottom";
       text.textContent = el.dataset.tip;
-      kbd.textContent = el.dataset.tipKbd ?? "";
+      kbd.textContent = el.dataset.tipKbd ? formatShortcut(el.dataset.tipKbd) : "";
       kbd.hidden = !el.dataset.tipKbd;
       if (!open()) tip.showPopover();
       flow();

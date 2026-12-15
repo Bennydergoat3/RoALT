@@ -539,5 +539,16 @@
   "Every account it was given fit.": "给它的账号全都放得下。",
   "Find my limit stopped early. Alts that ran with MAIN smooth: {n}.": "“找出我的上限”提前停止了。MAIN 保持流畅时运行的小号：{n}。",
   "Find my limit is done. Alts that ran with MAIN smooth: {n}.": "“找出我的上限”已完成。MAIN 保持流畅时运行的小号：{n}。",
-  "{agent} used {action}": "{agent} 使用了 {action}"
+  "{agent} used {action}": "{agent} 使用了 {action}",
+  "Your QA sign-in ended. Sign in again.": "你的 QA 登录已失效。请重新登录。",
+  "This Roblox account isn't QA in RoALT Community.": "此 Roblox 账号不是 RoALT Community 的 QA。",
+  "Roblox didn't accept the sign-in. Try again.": "Roblox 没有接受此次登录。请重试。",
+  "Too many sign-in attempts. Try again in a few minutes.": "登录尝试次数过多。请几分钟后重试。",
+  "This QA build was withdrawn.": "此 QA 版本已撤回。",
+  "The downloaded QA build didn't match what the QA server listed.": "下载的 QA 版本与 QA 服务器列出的不一致。",
+  "RoALT's QA server can't be reached. Try again later.": "无法连接 RoALT 的 QA 服务器。请稍后重试。",
+  "Sign-in was cancelled.": "登录已取消。",
+  "This QA build is locked. Sign in with Roblox, or go back to stable.": "此 QA 版本已锁定。请使用 Roblox 登录，或返回稳定版。",
+  "This data was made by a QA build, and stable RoALT can't open it. Keep it and wait for the next stable release, or start fresh.": "此数据由 QA 版本创建，稳定版 RoALT 无法打开。保留数据并等待下一个稳定版，或者重新开始。",
+  "RoALT couldn't finish putting back your data from before QA: {why}\n\nRestart RoALT to try again.": "RoALT 未能完成恢复你加入 QA 之前的数据：{why}\n\n请重启 RoALT 再试一次。"
 }

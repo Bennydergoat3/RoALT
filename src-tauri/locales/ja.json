@@ -539,5 +539,16 @@
   "Every account it was given fit.": "渡されたアカウントはすべて収まりました。",
   "Find my limit stopped early. Alts that ran with MAIN smooth: {n}.": "上限を探すが途中で止まりました。MAIN が滑らかなまま動いたサブ垢: {n}。",
   "Find my limit is done. Alts that ran with MAIN smooth: {n}.": "上限を探すが完了しました。MAIN が滑らかなまま動いたサブ垢: {n}。",
-  "{agent} used {action}": "{agent} が {action} を使いました"
+  "{agent} used {action}": "{agent} が {action} を使いました",
+  "Your QA sign-in ended. Sign in again.": "QAのサインインが切れました。もう一度サインインしてください。",
+  "This Roblox account isn't QA in RoALT Community.": "このRobloxアカウントはRoALT CommunityのQAではありません。",
+  "Roblox didn't accept the sign-in. Try again.": "Robloxがサインインを受け付けませんでした。もう一度お試しください。",
+  "Too many sign-in attempts. Try again in a few minutes.": "サインインの試行が多すぎます。数分後にもう一度お試しください。",
+  "This QA build was withdrawn.": "このQAビルドは取り下げられました。",
+  "The downloaded QA build didn't match what the QA server listed.": "ダウンロードしたQAビルドがQAサーバーの情報と一致しません。",
+  "RoALT's QA server can't be reached. Try again later.": "RoALTのQAサーバーに接続できません。後でもう一度お試しください。",
+  "Sign-in was cancelled.": "サインインはキャンセルされました。",
+  "This QA build is locked. Sign in with Roblox, or go back to stable.": "このQAビルドはロックされています。Robloxでサインインするか、安定版に戻してください。",
+  "This data was made by a QA build, and stable RoALT can't open it. Keep it and wait for the next stable release, or start fresh.": "このデータはQAビルドで作られたため、安定版のRoALTでは開けません。データを残して次の安定版を待つか、最初からやり直してください。",
+  "RoALT couldn't finish putting back your data from before QA: {why}\n\nRestart RoALT to try again.": "RoALTはQA参加前のデータを元に戻しきれませんでした：{why}\n\nもう一度試すにはRoALTを再起動してください。"
 }

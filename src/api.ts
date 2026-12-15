@@ -13,6 +13,7 @@ import type { AccountPatch } from "./bindings/AccountPatch";
 import type { AccountPresence } from "./bindings/AccountPresence";
 import type { AccountSummary } from "./bindings/AccountSummary";
 import type { AppUpdate } from "./bindings/AppUpdate";
+import type { QaStatus } from "./bindings/QaStatus";
 import type { BandwidthStatus } from "./bindings/BandwidthStatus";
 import type { BulkProgress } from "./bindings/BulkProgress";
 import type { BulkRequest } from "./bindings/BulkRequest";
@@ -93,6 +94,9 @@ import type { RobuxTransaction } from "./bindings/RobuxTransaction";
 import type { UserRef } from "./bindings/UserRef";
 import type { VaultMode } from "./bindings/VaultMode";
 import type { VaultStatus } from "./bindings/VaultStatus";
+import type { MacPermissions } from "./bindings/MacPermissions";
+import type { PlatformCaps } from "./bindings/PlatformCaps";
+import type { PlatformOs } from "./bindings/PlatformOs";
 import type { RemoteDevice } from "./bindings/RemoteDevice";
 import type { RemotePairPending } from "./bindings/RemotePairPending";
 import type { RemotePairSession } from "./bindings/RemotePairSession";
@@ -105,8 +109,9 @@ export type {
   Favourite, JoinCandidate, LaunchInfo, LaunchTarget, ParsedInput, UserRef,
   ActivityEvent, BandwidthStatus, ClientMetrics, FrameTiming, OwnUsage, Crash, Insight, DiscordStatus, Instance, MultiInstanceStatus, BulkProgress, BulkRequest, ServerOrder, ServerPage, GameInfo, PrivateServerPage, RobloxClient, RobloxLauncher,
   AccountPatch, AccountSummary, ConflictPolicy, ErrorPayload, Group,
-  ImportReport, InstallProgress, Settings, SettingsPatch, VaultMode, VaultStatus,
+  ImportReport, InstallProgress, MacPermissions, PlatformCaps, PlatformOs, Settings, SettingsPatch, VaultMode, VaultStatus,
   RemoteDevice, RemotePairPending, RemotePairSession, RemoteRole, RemoteState,
+  QaStatus,
 };
 export type { AccountStatus } from "./bindings/AccountStatus";
 export type { McpAccess } from "./bindings/McpAccess";
@@ -367,6 +372,10 @@ export const api = {
   selfUpdateStatus: () => invoke<AppUpdate>("self_update_status"),
   selfUpdateCheck: () => invoke<AppUpdate>("self_update_check"),
   selfUpdateInstall: () => invoke<void>("self_update_install"),
+  qaStatus: (check = false) => invoke<QaStatus>("qa_status", { check }),
+  qaSignIn: () => invoke<void>("qa_sign_in"),
+  qaSignOut: () => invoke<QaStatus>("qa_sign_out"),
+  qaBackToStable: (startFresh: boolean) => invoke<void>("qa_back_to_stable", { startFresh }),
   dataDirInfo: () => invoke<DataDir>("data_dir_info"),
   dataDirOpen: () => invoke<void>("data_dir_open"),
   dataDirMove: (path: string) => invoke<void>("data_dir_move", { path }),
@@ -390,6 +399,11 @@ export const api = {
 
   settingsGet: () => invoke<Settings>("settings_get"),
   settingsSet: (patch: SettingsPatch) => invoke<Settings>("settings_set", { patch }),
+
+  platformCaps: () => invoke<PlatformCaps>("platform_caps"),
+  macosPermissions: () => invoke<MacPermissions>("macos_permissions"),
+  macosRequestPermission: (kind: "screenRecording" | "accessibility") =>
+    invoke<MacPermissions>("macos_request_permission", { kind }),
 
   remoteStatus: () => invoke<RemoteStatus>("remote_status"),
   remotePairStart: () => invoke<RemotePairSession>("remote_pair_start"),
@@ -418,6 +432,9 @@ export const events = {
   onBulkProgress: (f: (p: BulkProgress) => void): Promise<UnlistenFn> => listen<BulkProgress>("bulk://progress", (e) => f(e.payload)),
   onRobloxClient: (f: (c: RobloxClient) => void): Promise<UnlistenFn> => listen<RobloxClient>("roblox://client", (e) => f(e.payload)),
   onAppUpdate: (f: (u: AppUpdate) => void): Promise<UnlistenFn> => listen<AppUpdate>("app://update", (e) => f(e.payload)),
+  onQa: (f: (q: QaStatus) => void): Promise<UnlistenFn> => listen<QaStatus>("app://qa", (e) => f(e.payload)),
+  onQaFailed: (f: (message: string) => void): Promise<UnlistenFn> => listen<string>("app://qa-failed", (e) => f(e.payload)),
+  onQaSwitching: (f: () => void): Promise<UnlistenFn> => listen("app://qa-switching", f),
   onRobloxInstall: (f: (p: InstallProgress) => void): Promise<UnlistenFn> => listen<InstallProgress>("roblox://install", (e) => f(e.payload)),
   onNetwork: (f: (n: NetworkStatus) => void): Promise<UnlistenFn> => listen<NetworkStatus>("app://network", (e) => f(e.payload)),
   onRemoteChanged: (f: () => void): Promise<UnlistenFn> => listen("remote://changed", f),

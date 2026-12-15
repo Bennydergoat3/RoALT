@@ -56,30 +56,34 @@ function BackgroundLimits() {
   const put = (patch: Partial<Limits>) => void write({ adaptive: { ...a, background: { ...a.background, ...patch } } });
   return (
     <div className="perf-bg">
-      <div className="perf-bg-item">
-        <span className="perf-bg-label">{t("launch.limits.cpu")}</span>
-        <Segmented
-          mono
-          label={t("settings.adaptiveBgCpu")}
-          value={a.background.cpuCap ?? 0}
-          options={[0, 50, 25, 10, 5].map((c) => ({ value: c, label: c ? t("settings.percent", { n: c }) : t("common.off") }))}
-          onChange={(c) => put({ cpuCap: c || null })}
-        />
-      </div>
+      {ctx.caps.cpuHardCap && (
+        <div className="perf-bg-item">
+          <span className="perf-bg-label">{t("launch.limits.cpu")}</span>
+          <Segmented
+            mono
+            label={t("settings.adaptiveBgCpu")}
+            value={a.background.cpuCap ?? 0}
+            options={[0, 50, 25, 10, 5].map((c) => ({ value: c, label: c ? t("settings.percent", { n: c }) : t("common.off") }))}
+            onChange={(c) => put({ cpuCap: c || null })}
+          />
+        </div>
+      )}
       <label className="perf-bg-item">
         <span className="perf-bg-label">{t("launch.limits.eco")}</span>
         <Switch label={t("settings.adaptiveBgEco")} checked={a.background.eco} onChange={(eco) => put({ eco })} />
       </label>
-      <div className="perf-bg-item">
-        <span className="perf-bg-label">{t("launch.limits.trimEvery")}</span>
-        <Segmented
-          mono
-          label={t("settings.adaptiveBgTrim")}
-          value={a.background.trimEveryMin ?? -1}
-          options={[-1, 0, 5, 15, 30, 60].map((m) => ({ value: m, label: m < 0 ? t("common.default") : m ? t("settings.minutesShort", { n: m }) : t("common.off") }))}
-          onChange={(m) => put({ trimEveryMin: m < 0 ? null : m })}
-        />
-      </div>
+      {ctx.caps.memoryTrim && (
+        <div className="perf-bg-item">
+          <span className="perf-bg-label">{t("launch.limits.trimEvery")}</span>
+          <Segmented
+            mono
+            label={t("settings.adaptiveBgTrim")}
+            value={a.background.trimEveryMin ?? -1}
+            options={[-1, 0, 5, 15, 30, 60].map((m) => ({ value: m, label: m < 0 ? t("common.default") : m ? t("settings.minutesShort", { n: m }) : t("common.off") }))}
+            onChange={(m) => put({ trimEveryMin: m < 0 ? null : m })}
+          />
+        </div>
+      )}
     </div>
   );
 }

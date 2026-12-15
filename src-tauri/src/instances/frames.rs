@@ -1,10 +1,17 @@
+#[cfg(windows)]
 use std::collections::{HashMap, VecDeque};
+#[cfg(windows)]
 use std::sync::atomic::{AtomicUsize, Ordering};
+#[cfg(windows)]
 use std::sync::{LazyLock, Mutex, MutexGuard, OnceLock};
+#[cfg(windows)]
 use std::time::{Duration, Instant};
 
+#[cfg(windows)]
 use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS, ERROR_SUCCESS, WIN32_ERROR};
+#[cfg(windows)]
 use windows::Win32::Security::{CheckTokenMembership, CreateWellKnownSid, PSID, SECURITY_MAX_SID_SIZE, WELL_KNOWN_SID_TYPE, WinBuiltinAdministratorsSid, WinBuiltinPerfLoggingUsersSid};
+#[cfg(windows)]
 use windows::Win32::System::Diagnostics::Etw::{
     CONTROLTRACE_HANDLE, CloseTrace, ControlTraceW, ENABLE_TRACE_PARAMETERS, ENABLE_TRACE_PARAMETERS_VERSION_2, EVENT_CONTROL_CODE_ENABLE_PROVIDER,
     EVENT_ENABLE_PROPERTY_IGNORE_KEYWORD_0, EVENT_FILTER_DESCRIPTOR, EVENT_FILTER_EVENT_ID, EVENT_FILTER_TYPE_EVENT_ID, EVENT_HEADER_FLAG_32_BIT_HEADER, EVENT_RECORD,
@@ -12,23 +19,37 @@ use windows::Win32::System::Diagnostics::Etw::{
     OpenTraceW, PROCESS_TRACE_MODE_EVENT_RECORD, PROCESS_TRACE_MODE_RAW_TIMESTAMP, PROCESS_TRACE_MODE_REAL_TIME, ProcessTrace, StartTraceW, TRACE_LEVEL_INFORMATION,
     WNODE_FLAG_TRACED_GUID,
 };
+#[cfg(windows)]
 use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
+#[cfg(windows)]
 use windows::core::{BOOL, GUID, PCWSTR, PWSTR, w};
 
+#[cfg(windows)]
 use super::qos::{Refusals, run_elevated};
 use crate::error::{AppError, Result};
 use crate::model::FrameTiming;
 
+#[cfg(windows)]
 const NAME: PCWSTR = w!("RoALT-FrameTiming");
+#[cfg(windows)]
 const DXGI: GUID = GUID::from_u128(0xCA11C036_0102_4A2D_A6AD_F03CFED5D3C9);
+#[cfg(windows)]
 const PRESENT_START: u16 = 42;
+#[cfg(windows)]
 const KEYWORDS: u64 = 0x8000_0000_0000_0002;
+#[cfg(windows)]
 const PRESENT_TEST: u32 = 1;
+#[cfg(windows)]
 const WINDOW_S: i64 = 20;
+#[cfg(any(windows, test))]
 const MIN_FRAMES: usize = 200;
+#[cfg(any(windows, test))]
 const HITCH_TIMES: f64 = 2.5;
+#[cfg(any(windows, test))]
 const HITCH_MIN_MS: f64 = 50.0;
+#[cfg(windows)]
 const RETRY: Duration = Duration::from_secs(60);
+#[cfg(any(windows, test))]
 const PERF_LOG_USERS: &str = "S-1-5-32-559";
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -48,12 +69,14 @@ pub struct Block {
     pub hitches: u32,
 }
 
+#[cfg(any(windows, test))]
 pub struct Presents {
     stamps: Vec<i64>,
     now: i64,
     freq: i64,
 }
 
+#[cfg(any(windows, test))]
 impl Presents {
     /// The span of `len_s` seconds that ends `end_s_ago` seconds before this copy was taken.
     pub fn block(&self, end_s_ago: i64, len_s: i64) -> Block {
@@ -62,14 +85,17 @@ impl Presents {
     }
 }
 
+#[cfg(windows)]
 #[derive(Default)]
 struct Rings {
     watch: Vec<u32>,
     by_pid: HashMap<u32, VecDeque<i64>>,
 }
 
+#[cfg(windows)]
 static RINGS: LazyLock<Mutex<Rings>> = LazyLock::new(Default::default);
 
+#[cfg(windows)]
 enum Session {
     Off,
     On(CONTROLTRACE_HANDLE),
@@ -77,6 +103,7 @@ enum Session {
     Failed,
 }
 
+#[cfg(windows)]
 struct State {
     session: Session,
     tried: Option<Instant>,
@@ -84,13 +111,17 @@ struct State {
     closing: bool,
 }
 
+#[cfg(windows)]
 static STATE: Mutex<State> = Mutex::new(State { session: Session::Off, tried: None, allowed: false, closing: false });
+#[cfg(windows)]
 static READERS: AtomicUsize = AtomicUsize::new(0);
 
+#[cfg(windows)]
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+#[cfg(windows)]
 pub fn sync(on: bool, pids: &[u32]) {
     {
         let mut r = lock(&RINGS);
@@ -126,6 +157,7 @@ pub fn sync(on: bool, pids: &[u32]) {
     }
 }
 
+#[cfg(windows)]
 pub fn stop() {
     let mut st = lock(&STATE);
     st.closing = true;
@@ -135,6 +167,7 @@ pub fn stop() {
     }
 }
 
+#[cfg(windows)]
 pub fn status() -> FrameTiming {
     let st = lock(&STATE);
     let needs = if st.allowed { FrameTiming::SignOut } else { FrameTiming::NeedsAccess };
@@ -147,26 +180,31 @@ pub fn status() -> FrameTiming {
     }
 }
 
+#[cfg(windows)]
 pub fn stats(pid: u32) -> Option<Fps> {
     let (now, freq) = (qpc()?, freq()?);
     let stamps: Vec<i64> = lock(&RINGS).by_pid.get(&pid)?.iter().copied().filter(|&t| now - t <= WINDOW_S * freq).collect();
     summary(&stamps, freq)
 }
 
+#[cfg(windows)]
 pub fn presents(pid: u32) -> Option<Presents> {
     let (now, freq) = (qpc()?, freq()?);
     let stamps = lock(&RINGS).by_pid.get(&pid)?.iter().copied().collect();
     Some(Presents { stamps, now, freq })
 }
 
+#[cfg(windows)]
 pub fn block(pid: u32, end_s_ago: i64, len_s: i64) -> Option<Block> {
     presents(pid).map(|p| p.block(end_s_ago, len_s))
 }
 
+#[cfg(windows)]
 pub fn ever_presented(pid: u32) -> bool {
     lock(&RINGS).by_pid.contains_key(&pid)
 }
 
+#[cfg(windows)]
 pub fn allow() -> Result<()> {
     let var = |k| std::env::var(k).unwrap_or_default();
     let script = script(&member(&var("USERDOMAIN"), &var("USERNAME"))?);
@@ -183,6 +221,38 @@ pub fn allow() -> Result<()> {
     Ok(())
 }
 
+#[cfg(not(windows))]
+pub fn sync(_on: bool, _pids: &[u32]) {}
+
+#[cfg(not(windows))]
+pub fn stop() {}
+
+#[cfg(not(windows))]
+pub fn status() -> FrameTiming {
+    FrameTiming::Idle
+}
+
+#[cfg(not(windows))]
+pub fn stats(_pid: u32) -> Option<Fps> {
+    None
+}
+
+#[cfg(not(windows))]
+pub fn block(_pid: u32, _end_s_ago: i64, _len_s: i64) -> Option<Block> {
+    None
+}
+
+#[cfg(not(windows))]
+pub fn ever_presented(_pid: u32) -> bool {
+    false
+}
+
+#[cfg(not(windows))]
+pub fn allow() -> Result<()> {
+    Err(AppError::Invalid("Frame timing is not supported on this operating system.".into()))
+}
+
+#[cfg(any(windows, test))]
 fn member(domain: &str, user: &str) -> Result<String> {
     let plain = |s: &str| s.chars().count() <= 256 && s.starts_with(char::is_alphanumeric) && s.chars().all(|c| c.is_alphanumeric() || matches!(c, ' ' | '.' | '_' | '-'));
     if !plain(domain) || !plain(user) {
@@ -191,6 +261,7 @@ fn member(domain: &str, user: &str) -> Result<String> {
     Ok(format!(r"{domain}\{user}"))
 }
 
+#[cfg(any(windows, test))]
 fn script(member: &str) -> String {
     format!(
         "$ErrorActionPreference = 'Stop'; try {{ Add-LocalGroupMember -SID '{PERF_LOG_USERS}' -Member '{member}' }} \
@@ -198,6 +269,7 @@ fn script(member: &str) -> String {
     )
 }
 
+#[cfg(any(windows, test))]
 fn summary(stamps: &[i64], freq: i64) -> Option<Fps> {
     let mut ms: Vec<f64> = stamps.windows(2).map(|w| (w[1] - w[0]) as f64 * 1000.0 / freq as f64).collect();
     if ms.len() < MIN_FRAMES {
@@ -209,6 +281,7 @@ fn summary(stamps: &[i64], freq: i64) -> Option<Fps> {
     (avg.is_finite() && p99 > 0.0).then(|| Fps { avg, low: 1000.0 / p99 })
 }
 
+#[cfg(any(windows, test))]
 fn block_of(stamps: &[i64], from: i64, to: i64, freq: i64) -> Block {
     let inside = |t: i64| t > from && t <= to;
     let frames = stamps.iter().filter(|&&t| inside(t)).count() as u32;
@@ -229,6 +302,7 @@ fn block_of(stamps: &[i64], from: i64, to: i64, freq: i64) -> Block {
     }
 }
 
+#[cfg(windows)]
 fn qpc() -> Option<i64> {
     let mut n = 0;
     // SAFETY: writes one i64 to a local.
@@ -236,6 +310,7 @@ fn qpc() -> Option<i64> {
     Some(n)
 }
 
+#[cfg(windows)]
 fn freq() -> Option<i64> {
     static FREQ: OnceLock<Option<i64>> = OnceLock::new();
     *FREQ.get_or_init(|| {
@@ -247,11 +322,13 @@ fn freq() -> Option<i64> {
 }
 
 // Token groups are fixed at sign-in, so the answer holds for the whole run.
+#[cfg(windows)]
 fn can_trace() -> bool {
     static CAN: OnceLock<bool> = OnceLock::new();
     *CAN.get_or_init(|| member_of(WinBuiltinPerfLoggingUsersSid) || member_of(WinBuiltinAdministratorsSid))
 }
 
+#[cfg(windows)]
 fn member_of(kind: WELL_KNOWN_SID_TYPE) -> bool {
     let mut sid = [0u32; SECURITY_MAX_SID_SIZE as usize / 4];
     let mut size = SECURITY_MAX_SID_SIZE;
@@ -261,12 +338,14 @@ fn member_of(kind: WELL_KNOWN_SID_TYPE) -> bool {
     unsafe { CreateWellKnownSid(kind, None, Some(psid), &mut size).is_ok() && CheckTokenMembership(None, psid, &mut is).is_ok() && is.as_bool() }
 }
 
+#[cfg(windows)]
 #[repr(C)]
 struct Props {
     p: EVENT_TRACE_PROPERTIES,
     name: [u16; 64],
 }
 
+#[cfg(windows)]
 fn props() -> Props {
     let mut p = Props { p: EVENT_TRACE_PROPERTIES::default(), name: [0; 64] };
     p.p.Wnode.BufferSize = size_of::<Props>() as u32;
@@ -281,12 +360,14 @@ fn props() -> Props {
     p
 }
 
+#[cfg(windows)]
 fn control_stop(h: CONTROLTRACE_HANDLE, name: PCWSTR) -> WIN32_ERROR {
     let mut p = props();
     // SAFETY: `p` is a full properties buffer with room for the name ETW writes back.
     unsafe { ControlTraceW(h, name, (&raw mut p).cast(), EVENT_TRACE_CONTROL_STOP) }
 }
 
+#[cfg(windows)]
 fn end(h: CONTROLTRACE_HANDLE) {
     match control_stop(h, PCWSTR::null()) {
         ERROR_SUCCESS => log::info!("frame timing: stopped"),
@@ -294,6 +375,7 @@ fn end(h: CONTROLTRACE_HANDLE) {
     }
 }
 
+#[cfg(windows)]
 fn start() -> Session {
     let begin = |h: &mut CONTROLTRACE_HANDLE| {
         let mut p = props();
@@ -331,6 +413,7 @@ fn start() -> Session {
     }
 }
 
+#[cfg(windows)]
 fn enable(h: CONTROLTRACE_HANDLE) -> windows::core::Result<()> {
     let ids = EVENT_FILTER_EVENT_ID { FilterIn: true, Reserved: 0, Count: 1, Events: [PRESENT_START] };
     let mut filter = EVENT_FILTER_DESCRIPTOR { Ptr: &raw const ids as u64, Size: size_of_val(&ids) as u32, Type: EVENT_FILTER_TYPE_EVENT_ID };
@@ -345,6 +428,7 @@ fn enable(h: CONTROLTRACE_HANDLE) -> windows::core::Result<()> {
     unsafe { EnableTraceEx2(h, &DXGI, EVENT_CONTROL_CODE_ENABLE_PROVIDER.0, TRACE_LEVEL_INFORMATION as u8, KEYWORDS, 0, 0, Some(&params)) }.ok()
 }
 
+#[cfg(windows)]
 fn consume() -> windows::core::Result<()> {
     let mut name: Vec<u16> = "RoALT-FrameTiming".encode_utf16().chain([0]).collect();
     let mut log = EVENT_TRACE_LOGFILEW {
@@ -380,6 +464,7 @@ fn consume() -> windows::core::Result<()> {
         })
 }
 
+#[cfg(windows)]
 unsafe extern "system" fn on_event(e: *mut EVENT_RECORD) {
     // SAFETY: ETW passes a valid record that lives for the whole callback.
     let e = unsafe { &*e };
@@ -399,6 +484,7 @@ unsafe extern "system" fn on_event(e: *mut EVENT_RECORD) {
     }
 }
 
+#[cfg(windows)]
 fn tested(e: &EVENT_RECORD) -> bool {
     let pointer = if u32::from(e.EventHeader.Flags) & EVENT_HEADER_FLAG_32_BIT_HEADER != 0 { 4 } else { 8 };
     if e.UserData.is_null() || usize::from(e.UserDataLength) < pointer + 4 {

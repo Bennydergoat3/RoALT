@@ -3,6 +3,23 @@
 What changed in each RoALT release. Patch releases between these list their commits on
 [GitHub Releases](https://github.com/inspectsoftware/RoALT/releases).
 
+## 1.8.0 (2026-12-15)
+
+### New
+
+- **QA channel.** Members of the QA team in the RoALT Community group get test builds before
+  release. Settings › About › Release channel shows **Stable** and **QA** only to them; picking QA
+  asks for a Roblox sign-in, saves a copy of your data, installs the newest QA build and restarts
+  into it. QA builds show an amber strip and a watermark with your name, have a **Report bug**
+  link, and lock without a valid QA sign-in. **Back to stable** installs the latest stable
+  release and puts back your data from before QA when stable can't open the QA build's data.
+  Nobody else sees the option, and RoALT contacts the QA service only after a tester signs in.
+
+### Under the hood
+
+- Groundwork for macOS and Linux versions. Nothing changes on Windows, and no Mac or Linux
+  downloads are published yet.
+
 ## 1.7.0 (2026-12-09)
 
 ### New

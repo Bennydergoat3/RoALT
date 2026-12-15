@@ -112,6 +112,7 @@ fn args_for(s: &App, account_id: i64) -> Result<Vec<String>> {
 }
 
 pub async fn launch(s: &App, account_id: i64, target: &LaunchTarget, fps_cap: Option<u32>, pick: Option<TunerPick>) -> Result<LaunchInfo> {
+    crate::qa::guard(&s.db)?;
     let held = client_settings::LOCK.lock().await;
     let cookie = account_cookie(s, account_id)?;
     let (exe, production, self_updates) = update::launch_client(s).await?;
@@ -189,7 +190,25 @@ pub async fn launch(s: &App, account_id: i64, target: &LaunchTarget, fps_cap: Op
         }
     };
     let since = std::time::SystemTime::now();
+    #[cfg(not(target_os = "linux"))]
     let started = client::start(&exe, &uri::player_uri(&ticket, started_at, &place, production), &args);
+    #[cfg(target_os = "linux")]
+    let started = {
+        let acc = s.db.account(account_id)?;
+        let fresh_cookie = account_cookie(s, account_id)?;
+        let ctx = client::LinuxLaunch {
+            data_dir: &s.data_dir,
+            user_id: acc.user_id,
+            username: &acc.username,
+            cookie: &fresh_cookie,
+            browser_tracker_id,
+            multi_instance: global.multi_instance,
+            fps_cap: (fps > 0).then_some(fps),
+            fflags: &set,
+            join: &join,
+        };
+        client::start_with(&exe, &uri::player_uri(&ticket, started_at, &place, production), &args, &ctx)
+    };
     match &started {
         Ok((pid, pid_start)) if waiting => {
             // A bootstrapper exits by design; only the log tells.

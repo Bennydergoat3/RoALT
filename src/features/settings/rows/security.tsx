@@ -1,14 +1,14 @@
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, type SecurityEvent, type SecurityEventKind } from "../../../api";
-import { qk, useAccounts, useNetwork, useSecurityEvents } from "../../../data";
+import { qk, useAccounts, useMacPermissions, useNetwork, useSecurityEvents } from "../../../data";
 import { fmtDate, t } from "../../../i18n";
 import { Skeleton } from "../../../ui/Bits";
 import { Button } from "../../../ui/Button";
 import { Segmented, Switch } from "../../../ui/controls";
 import { ConfirmDialog, Dialog } from "../../../ui/Dialog";
 import { Swap } from "../../../ui/motion";
-import { StatusDot, type Tone } from "../../../ui/Status";
+import { StatusDot, StatusPill, type Tone } from "../../../ui/Status";
 import { accountName, ago } from "../../accounts/shared";
 import { PasswordDialog } from "../../vault/PasswordDialog";
 import { VaultFlowDialog, type VaultFlow } from "../../vault/VaultFlowDialog";
@@ -25,7 +25,23 @@ function EncryptionControl() {
       <Segmented
         label={t("settings.encryption")}
         value={row.ctx.vault.mode}
-        options={[{ value: "dpapi", label: t("settings.encryptionDpapi") }, { value: "master", label: t("settings.masterPassword") }]}
+        options={[
+          ...(row.ctx.caps.osKeyring || row.ctx.vault.mode === "dpapi"
+            ? [
+                {
+                  value: "dpapi" as const,
+                  label: t(
+                    row.ctx.caps.os === "macos"
+                      ? "settings.encryptionKeychain"
+                      : row.ctx.caps.os === "linux"
+                        ? "settings.encryptionLinux"
+                        : "settings.encryptionDpapi",
+                  ),
+                },
+              ]
+            : []),
+          { value: "master" as const, label: t("settings.masterPassword") },
+        ]}
         onChange={(m) => {
           row.setResult(null);
           if (m === "master") setFlow("setMaster");
@@ -159,6 +175,49 @@ export function PublicNetworkRow() {
       <PublicSwitch />
     </SettingRow>
   );
+}
+
+function MacPermissionsList() {
+  const qc = useQueryClient();
+  const perms = useMacPermissions();
+  const [busy, setBusy] = useState<"screenRecording" | "accessibility" | null>(null);
+  const request = (kind: "screenRecording" | "accessibility") => {
+    setBusy(kind);
+    api
+      .macosRequestPermission(kind)
+      .then((next) => qc.setQueryData(qk.macPermissions, next))
+      .finally(() => setBusy(null));
+  };
+  const items = [
+    { kind: "screenRecording" as const, label: t("settings.macPermScreen"), granted: perms.data?.screenRecording ?? false },
+    { kind: "accessibility" as const, label: t("settings.macPermAccess"), granted: perms.data?.accessibility ?? false },
+  ];
+  return (
+    <ul className="flex flex-col gap-2 pt-2.5">
+      {items.map((item) => (
+        <li key={item.kind} className="set-line">
+          <span className="set-text min-w-0">
+            <StatusPill
+              tone={item.granted ? "ok" : "attention"}
+              label={item.label}
+              detail={t(item.granted ? "settings.macPermGranted" : "settings.macPermNeeded")}
+            />
+          </span>
+          <span className="set-control">
+            {!item.granted && (
+              <Button size="sm" busy={busy === item.kind} disabled={busy !== null} onClick={() => request(item.kind)}>
+                {t("settings.macPermOpen")}
+              </Button>
+            )}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function MacPermissionsRow() {
+  return <SettingRow id="macPermissions" below={<MacPermissionsList />} />;
 }
 
 const TONE: Partial<Record<SecurityEventKind, Tone>> = {

@@ -2,7 +2,7 @@ import { LANGUAGES, t, type Key } from "../../i18n";
 import { motionPreference } from "../../ui/motion";
 import { RANGES } from "../../ui/ranges";
 import type { View } from "../../app/navigation";
-import type { AntiAfk, DiscordEvents, DiscordRpc, Settings, VaultStatus } from "../../api";
+import type { AntiAfk, DiscordEvents, DiscordRpc, PlatformCaps, Settings, VaultStatus } from "../../api";
 import type { MemThrottle } from "../../bindings/MemThrottle";
 import type { RenderFlags } from "../../bindings/RenderFlags";
 import type { TunerSettings } from "../../bindings/TunerSettings";
@@ -18,7 +18,7 @@ export type Place =
   | { view: "discord"; group?: Key }
   | { view: Extract<View, "accounts" | "launch" | "dashboard" | "mods">; link: true };
 
-export type Ctx = { s: Settings; vault: VaultStatus; background: boolean; gpus: boolean };
+export type Ctx = { s: Settings; vault: VaultStatus; background: boolean; gpus: boolean; caps: PlatformCaps; qa: boolean };
 export type Dyn = Key | ((c: Ctx) => Key);
 export type Label = Key | { key: Key; params: Record<string, string | number> } | { text: string };
 
@@ -95,7 +95,7 @@ const SETTINGS_ENTRIES: readonly Entry[] = [
   },
   { id: "protectMain", place: launching, label: "settings.protectMain", more: "settings.protectMainHint", field: "protectMain", control: SWITCH, aliases: ["select all"] },
   {
-    id: "windowTitles", place: launching, label: "settings.windowTitles", hint: "settings.windowTitlesHint", more: "settings.windowTitlesMore", field: "windowTitles",
+    id: "windowTitles", place: launching, when: (c) => c.caps.os !== "macos", label: "settings.windowTitles", hint: "settings.windowTitlesHint", more: "settings.windowTitlesMore", field: "windowTitles",
     control: { kind: "segmented", options: [{ value: "off", label: "common.off" }, { value: "alias", label: "settings.windowTitlesAlias" }, { value: "username", label: "settings.windowTitlesUsername" }] },
     aliases: ["title", "taskbar", "alt tab", "obs", "rename", "window name"],
   },
@@ -181,9 +181,9 @@ const SETTINGS_ENTRIES: readonly Entry[] = [
   { id: "seasonal", place: appearance, label: "settings.seasonal", hint: "settings.seasonalHint", field: "seasonal", control: SWITCH, aliases: ["christmas", "winter", "snow", "holiday", "festive", "december"] },
 
   {
-    id: "encryption", place: security, label: "settings.encryption", field: "vault.mode", control: CUSTOM, aliases: ["dpapi", "aes", "password", "hello", "vault"],
-    hint: (c) => (master(c) ? "settings.encryptionHintMaster" : "settings.encryptionHintDpapi"),
-    more: (c) => (master(c) ? "settings.encryptionMoreMaster" : "settings.encryptionMoreDpapi"),
+    id: "encryption", place: security, label: "settings.encryption", field: "vault.mode", control: CUSTOM, aliases: ["dpapi", "keychain", "keyring", "secret service", "aes", "password", "hello", "touch id", "vault"],
+    hint: (c) => (master(c) ? "settings.encryptionHintMaster" : c.caps.os === "macos" ? "settings.encryptionHintKeychain" : c.caps.os === "linux" ? "settings.encryptionHintLinux" : "settings.encryptionHintDpapi"),
+    more: (c) => (master(c) ? "settings.encryptionMoreMaster" : c.caps.os === "macos" ? "settings.encryptionMoreKeychain" : c.caps.os === "linux" ? "settings.encryptionMoreLinux" : "settings.encryptionMoreDpapi"),
   },
   { id: "masterPassword", place: security, when: master, fallback: "encryption", label: "settings.masterPassword", hint: "settings.masterPasswordHint", control: ACTION, aliases: ["password", "change"] },
   {
@@ -198,8 +198,13 @@ const SETTINGS_ENTRIES: readonly Entry[] = [
   { id: "clipboard", place: security, label: "settings.clipboard", field: "clipboardClearSeconds", control: { kind: "number", min: 5, max: 300, unit: "settings.unit.seconds", short: "settings.unit.s" }, aliases: ["copy", "cookie"] },
   { id: "signInWatch", place: security, label: "settings.signInWatch", hint: "settings.signInWatchShort", more: "settings.signInWatchHint", field: "signInWatch", control: SWITCH, aliases: ["cookie", "sign in", "expired", "check", "validate"] },
   { id: "refreshSessions", place: security, when: (c) => c.s.signInWatch, fallback: "signInWatch", label: "settings.refreshSessions", hint: "settings.refreshSessionsShort", more: "settings.refreshSessionsHint", field: "refreshSessions", control: SWITCH, aliases: ["cookie", "session", "refresh", "rotate", "expire"] },
-  { id: "lockPurchases", place: security, label: "settings.lockPurchases", hint: "settings.lockPurchasesShort", more: "settings.lockPurchasesHint", field: "lockPurchases", control: SWITCH, aliases: ["robux", "buy", "spend", "purchase", "premium", "money"] },
-  { id: "publicNetworks", place: security, label: "settings.public", hint: "settings.publicShort", more: "settings.publicHint", field: "allowPublicNetworks", control: CUSTOM, aliases: ["wifi", "network", "cafe", "hotel"] },
+  {
+    id: "lockPurchases", place: security, label: "settings.lockPurchases", hint: "settings.lockPurchasesShort",
+    more: (c) => (c.caps.spendLockStrict ? "settings.lockPurchasesHint" : "settings.lockPurchasesHintMac"),
+    field: "lockPurchases", control: SWITCH, aliases: ["robux", "buy", "spend", "purchase", "premium", "money"],
+  },
+  { id: "publicNetworks", place: security, when: (c) => c.caps.os === "windows", label: "settings.public", hint: "settings.publicShort", more: "settings.publicHint", field: "allowPublicNetworks", control: CUSTOM, aliases: ["wifi", "network", "cafe", "hotel"] },
+  { id: "macPermissions", place: security, when: (c) => c.caps.os === "macos", label: "settings.macPermissions", hint: "settings.macPermissionsHint", control: CUSTOM, aliases: ["screen recording", "accessibility", "permissions", "privacy", "macos", "tcc"] },
   { id: "streamer", place: security, label: "settings.streamer", hint: "settings.streamerHint", more: "settings.streamerMore", field: "streamerMode", control: SWITCH, aliases: ["stream", "obs", "twitch", "youtube", "hide names", "privacy", "incognito"] },
   { id: "vaultActivity", place: security, label: "settings.vaultActivity", hint: "settings.vaultActivityHint", more: "settings.vaultActivityMore", control: ACTION, aliases: ["audit", "log", "history", "reveal", "failed", "unlock"] },
 
@@ -218,6 +223,7 @@ const SETTINGS_ENTRIES: readonly Entry[] = [
   { id: "browserData", place: data, label: "settings.browserData", hint: "settings.browserDataShort", more: "settings.browserDataHint", control: ACTION, aliases: ["captcha", "webview", "reset"] },
 
   { id: "selfUpdate", place: about, label: "settings.selfUpdate", more: "settings.selfUpdateHint", field: "selfUpdate", control: CUSTOM, aliases: ["update", "github", "version"] },
+  { id: "releaseChannel", place: about, when: (c) => c.qa, label: "settings.releaseChannel", more: "settings.releaseChannelHint", control: ACTION, aliases: ["qa", "beta", "test", "channel", "preview"] },
   { id: "onlineCount", place: about, label: "settings.onlineCount", more: "settings.onlineCountHint", field: "onlineCount", control: SWITCH, aliases: ["online", "users", "counter", "telemetry", "privacy"] },
   { id: "news", place: about, label: "settings.news", more: "settings.newsHint", field: "news", control: SWITCH, aliases: ["news", "devforum", "github", "newsroom", "privacy"] },
   { id: "showSponsor", place: about, label: "settings.showSponsor", more: "settings.showSponsorHint", field: "showSponsor", control: SWITCH, aliases: ["sponsor", "sponsored", "ads", "privacy"] },
@@ -245,7 +251,7 @@ const LINK_ENTRIES: readonly Entry[] = [
   { id: "launch.windowLayout", place: { view: "launch", link: true }, label: "launch.layout", hint: "launch.layoutHint", field: "windowLayout", control: LINK, aliases: ["tile", "fit", "tiny", "monitor", "spot", "remember"] },
   { id: "launch.fpsCap", place: { view: "launch", link: true }, label: "launch.fpsCap", hint: "launch.fpsHint", control: LINK, aliases: ["fps"] },
   { id: "client.antiAfk", place: { view: "dashboard", link: true }, label: "launch.limits.antiAfkClient", control: LINK, aliases: ["afk"] },
-  { id: "mods.on", place: { view: "mods", link: true }, label: "mods.useMods", hint: "mods.lead", control: LINK, aliases: ["mods", "modpack", "textures", "sounds", "sky", "cursor", "font", "bloxstrap"] },
+  { id: "mods.on", place: { view: "mods", link: true }, when: (c) => c.caps.mods, label: "mods.useMods", hint: "mods.lead", control: LINK, aliases: ["mods", "modpack", "textures", "sounds", "sky", "cursor", "font", "bloxstrap"] },
 ];
 
 const KEY_ENTRIES: readonly Entry[] = SHORTCUTS.map((s) => ({

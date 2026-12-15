@@ -3,7 +3,8 @@ import { createPortal } from "react-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { LoadFailed, toast, toastError } from "../ui/Toast";
 import { api, debugLog, events, type Favourite, type SameServer, type Settings, type VaultStatus } from "../api";
-import { prefetchView, qk, useAccounts, useGroups, useInstances, useSetSettings } from "../data";
+import { prefetchView, qk, useAccounts, useGroups, useInstances, usePlatformCaps, useSetSettings } from "../data";
+import { viewTransitionsDisabled } from "./platform";
 import { t } from "../i18n";
 import { AddAccountDialog, type Tab as AddTab } from "../features/accounts/AddAccountDialog";
 import { SignInAgainHost } from "../features/accounts/SignInAgainDialog";
@@ -20,7 +21,7 @@ import { jumpTo } from "../features/settings/jumpTo";
 import { SeasonSnow } from "../features/season/Snow";
 import { useSplashPhase } from "../features/splash/phase";
 import { Onboarding, useOnboardingOpen } from "../features/onboarding/Onboarding";
-import { markSeenThisRun, onReplay, opensOnItsOwn, QA, seenThisRun } from "../features/onboarding/qa";
+import { markSeenThisRun, onReplay, opensOnItsOwn, REPLAY_BUILD, seenThisRun } from "../features/onboarding/replay";
 import { Tour } from "../features/onboarding/Tour";
 import { overlayOpen } from "../ui/a11y";
 import { whenIdle } from "../ui/idle";
@@ -70,7 +71,7 @@ const LATER_FONTS: readonly (readonly [font: string, sample: string])[] = [
 const motionIsOff = () => motionPreference() === "off";
 
 function ViewStage({ still, children, ...pour }: ViewTransitionProps & { still: boolean }) {
-  return still ? children : <ViewTransition {...pour}>{children}</ViewTransition>;
+  return still || viewTransitionsDisabled() ? children : <ViewTransition {...pour}>{children}</ViewTransition>;
 }
 
 const WARM_VIEWS: readonly View[] = ["launch", "servers", "browse", "monitor", "mods", "discord", "crashes", "debug"];
@@ -90,10 +91,11 @@ class Quiet extends Component<{ children: ReactNode }, { failed: boolean }> {
   }
 }
 
-function WarmUp({ draw }: { draw: (v: View) => ReactNode }) {
-  const [at, setAt] = useState(() => (warmed ? WARM_VIEWS.length : -1));
+function WarmUp({ draw, mods }: { draw: (v: View) => ReactNode; mods: boolean }) {
+  const views = mods ? WARM_VIEWS : WARM_VIEWS.filter((v) => v !== "mods");
+  const [at, setAt] = useState(() => (warmed ? views.length : -1));
   useEffect(() => {
-    if (at >= WARM_VIEWS.length) {
+    if (at >= views.length) {
       warmed = true;
       return;
     }
@@ -104,8 +106,8 @@ function WarmUp({ draw }: { draw: (v: View) => ReactNode }) {
       live = false;
       stop();
     };
-  }, [at]);
-  const v = WARM_VIEWS[at];
+  }, [at, views.length]);
+  const v = views[at];
   return v ? (
     <Activity mode="hidden">
       <Quiet key={v}>
@@ -136,6 +138,7 @@ function readSameServer(): SameServer {
 
 export function Shell({ vault, settings, islandSlot, onLock }: { vault: VaultStatus; settings: Settings; islandSlot: HTMLElement | null; onLock?: () => void }) {
   const nav = usePanelWidth("nav", 228, 180, 320);
+  const caps = usePlatformCaps();
   const qc = useQueryClient();
   const accounts = useAccounts();
   const groups = useGroups();
@@ -165,11 +168,11 @@ export function Shell({ vault, settings, islandSlot, onLock }: { vault: VaultSta
   const [palette, setPalette] = useState(false);
   const phase = useSplashPhase();
   const setSettings = useSetSettings({ quiet: true });
-  const [onboarding, setOnboarding] = useOnboardingOpen(phase === "gone" && !!accounts.data, () => opensOnItsOwn(QA, settings.onboarded, accounts.data?.length ?? 0, seenThisRun()));
+  const [onboarding, setOnboarding] = useOnboardingOpen(phase === "gone" && !!accounts.data, () => opensOnItsOwn(REPLAY_BUILD, settings.onboarded, accounts.data?.length ?? 0, seenThisRun()));
   const [touring, setTouring] = useState(false);
   useEffect(() => onReplay(() => setOnboarding(true)), [setOnboarding]);
   useEffect(() => {
-    if (onboarding && QA) markSeenThisRun();
+    if (onboarding && REPLAY_BUILD) markSeenThisRun();
   }, [onboarding]);
   const focusNext = useRef<{ view: View; to: string } | null>(null);
   const wanted = useRef<View>(view);
@@ -364,12 +367,13 @@ export function Shell({ vault, settings, islandSlot, onLock }: { vault: VaultSta
       onSelect: () => (s === "servers" ? openServers() : s === "accounts" ? showAll() : go(v)),
     };
   };
+  const toolSections = caps.mods ? TOOL_SECTIONS : TOOL_SECTIONS.filter((s) => s !== "mods");
   const model: IslandModel = {
     label: t("app.sections"),
     main: MAIN_SECTIONS.map(leaf),
     mainOrder: { ids: sectionOrder, onOrder: setSectionOrder },
     groups: [
-      { id: "tools", icon: "tools", label: t("app.nav.moreTools"), children: TOOL_SECTIONS.map(leaf), order: { ids: sectionOrder, onOrder: setSectionOrder } },
+      { id: "tools", icon: "tools", label: t("app.nav.moreTools"), children: toolSections.map(leaf), order: { ids: sectionOrder, onOrder: setSectionOrder } },
     ],
     end: [
       {
@@ -477,7 +481,7 @@ export function Shell({ vault, settings, islandSlot, onLock }: { vault: VaultSta
         </ViewStage>
         </Suspense>
       </div>
-      <WarmUp draw={drawView} />
+      <WarmUp draw={drawView} mods={caps.mods} />
 
       <Onboarding
         open={onboarding}

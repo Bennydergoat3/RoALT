@@ -1,52 +1,92 @@
 // Roblox has no per-client frame cap that can be set without touching the client: a CPU cap is what lowers its load.
 
 use std::collections::HashMap;
+#[cfg(windows)]
 use std::mem::offset_of;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
+#[cfg(windows)]
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 static RELEASED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+#[cfg(windows)]
 use windows::Win32::Foundation::HANDLE;
+#[cfg(windows)]
 use windows::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, IsProcessInJob, JOB_OBJECT_CPU_RATE_CONTROL, JOB_OBJECT_CPU_RATE_CONTROL_ENABLE,
     JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP, JOBOBJECT_CPU_RATE_CONTROL_INFORMATION, JOBOBJECT_CPU_RATE_CONTROL_INFORMATION_0,
     JobObjectCpuRateControlInformation, SetInformationJobObject,
 };
+#[cfg(windows)]
 use windows::Win32::System::ProcessStatus::K32EmptyWorkingSet;
+#[cfg(windows)]
 use windows::Win32::System::SystemInformation::{
     CACHE_RELATIONSHIP, CacheUnified, CpuSetInformation, GROUP_AFFINITY, GetLogicalProcessorInformationEx, GetSystemCpuSetInformation, RelationCache,
     SYSTEM_CPU_SET_INFORMATION, SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX,
 };
+#[cfg(windows)]
 use windows::Win32::System::Threading::{
     ABOVE_NORMAL_PRIORITY_CLASS, BELOW_NORMAL_PRIORITY_CLASS, GetProcessAffinityMask, MEMORY_PRIORITY_INFORMATION, MEMORY_PRIORITY_NORMAL, MEMORY_PRIORITY_VERY_LOW, SetProcessAffinityMask, NORMAL_PRIORITY_CLASS,
     PROCESS_ACCESS_RIGHTS, PROCESS_POWER_THROTTLING_CURRENT_VERSION, PROCESS_POWER_THROTTLING_EXECUTION_SPEED, PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION,
     PROCESS_POWER_THROTTLING_STATE, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_INFORMATION, PROCESS_SET_QUOTA, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
     ProcessMemoryPriority, ProcessPowerThrottling, SetPriorityClass, SetProcessInformation,
 };
+#[cfg(windows)]
 use windows::core::{BOOL, Owned, PCWSTR};
 
+#[cfg(windows)]
 use super::process::{open, started};
-use crate::error::{AppError, Result};
+#[cfg(windows)]
+use crate::error::AppError;
+use crate::error::Result;
 use super::tuner::Levels;
 use crate::model::{Limits, Settings, TunerMode};
 
+#[cfg(target_os = "macos")]
+#[path = "limits_mac.rs"]
+mod mac;
+#[cfg(target_os = "macos")]
+use mac::{assign_job, set_affinity, set_tier, topology};
+#[cfg(target_os = "macos")]
+pub(crate) use mac::set_cap;
+#[cfg(target_os = "macos")]
+pub use mac::{reset_followed, trim};
+
+#[cfg(target_os = "linux")]
+#[path = "limits_linux.rs"]
+mod linux;
+#[cfg(target_os = "linux")]
+use linux::{assign_job, set_affinity, set_tier, topology};
+#[cfg(target_os = "linux")]
+pub(crate) use linux::set_cap;
+#[cfg(target_os = "linux")]
+pub use linux::{reset_followed, trim};
+
+#[cfg(windows)]
 #[link(name = "gdi32")]
 unsafe extern "system" {
     fn D3DKMTSetProcessSchedulingPriorityClass(process: HANDLE, priority: i32) -> i32;
     #[cfg(test)]
     fn D3DKMTGetProcessSchedulingPriorityClass(process: HANDLE, priority: *mut i32) -> i32;
 }
+#[cfg(windows)]
 const GPU_BELOW_NORMAL: i32 = 1;
+#[cfg(windows)]
 const GPU_NORMAL: i32 = 2;
+#[cfg(windows)]
 const GPU_ABOVE_NORMAL: i32 = 3;
 
+#[cfg(windows)]
 #[link(name = "ntdll")]
 unsafe extern "system" {
     fn NtSetInformationProcess(process: HANDLE, class: u32, info: *const std::ffi::c_void, len: u32) -> i32;
 }
+#[cfg(windows)]
 const PROCESS_IO_PRIORITY: u32 = 33;
+#[cfg(windows)]
 const IO_LOW: u32 = 1;
+#[cfg(windows)]
 const IO_NORMAL: u32 = 2;
 
 const FIRST_TRIM: Duration = Duration::from_secs(120);
@@ -74,11 +114,16 @@ fn memory_line(r: &super::metrics::Reading) -> String {
     format!("working set {} MB, private working set {} MB, commit {} MB", r.working_set >> 20, r.memory >> 20, r.private >> 20)
 }
 
+#[cfg(windows)]
 pub(crate) struct Job(Owned<HANDLE>);
+#[cfg(not(windows))]
+pub(crate) struct Job;
+
 // SAFETY: a job handle may be used from any thread; the Limiter's copy is only used under its lock, the Tuner lease's under the lease's.
 unsafe impl Send for Job {}
 
 impl Job {
+    #[cfg(windows)]
     fn duplicate(&self) -> Option<Job> {
         use windows::Win32::Foundation::{DUPLICATE_HANDLE_OPTIONS, DuplicateHandle};
         use windows::Win32::System::{SystemServices::JOB_OBJECT_SET_ATTRIBUTES, Threading::GetCurrentProcess};
@@ -88,6 +133,11 @@ impl Job {
             .inspect_err(|e| log::debug!("job handle not copied: {e}"))
             .ok()?;
         Some(Job(unsafe { Owned::new(copy) }))
+    }
+
+    #[cfg(not(windows))]
+    fn duplicate(&self) -> Option<Job> {
+        Some(Job)
     }
 }
 
@@ -148,14 +198,22 @@ impl Applied {
         if let Some(job) = &self.job {
             return set_cap(job, cap);
         }
-        let (pid, t0) = (self.pid, self.t0);
-        let h = client(pid, t0, PROCESS_SET_QUOTA | PROCESS_TERMINATE)?;
-        let job = new_job()?;
-        set_cap(&job, cap)?;
-        // SAFETY: both handles are live; the process handle closes on drop.
-        unsafe { AssignProcessToJobObject(*job.0, *h) }.map_err(|e| failed(pid, e))?;
-        self.job = Some(job);
-        Ok(())
+        #[cfg(windows)]
+        {
+            let (pid, t0) = (self.pid, self.t0);
+            let h = client(pid, t0, PROCESS_SET_QUOTA | PROCESS_TERMINATE)?;
+            let job = new_job()?;
+            set_cap(&job, cap)?;
+            // SAFETY: both handles are live; the process handle closes on drop.
+            unsafe { AssignProcessToJobObject(*job.0, *h) }.map_err(|e| failed(pid, e))?;
+            self.job = Some(job);
+            Ok(())
+        }
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        {
+            self.job = Some(assign_job(self.pid, self.t0, cap)?);
+            Ok(())
+        }
     }
 }
 
@@ -423,6 +481,7 @@ impl Limiter {
 
 // A cap can't be reset: Windows can't reach a process's job without the handle that went with the old
 // RoALT, and being in a job doesn't prove a cap (one taken off leaves its job behind).
+#[cfg(windows)]
 pub fn reset_followed(pid: u32, t0: u64) -> bool {
     if let Err(e) = set_tier(pid, t0, Tier::Normal).and_then(|()| set_affinity(pid, t0, None)) {
         log::warn!("could not reset the limits of client {pid}: {e}");
@@ -677,6 +736,7 @@ struct Lp {
     l3: u32,
 }
 
+#[cfg(windows)]
 fn topology() -> &'static Option<Vec<Lp>> {
     static TOPOLOGY: OnceLock<Option<Vec<Lp>>> = OnceLock::new();
     TOPOLOGY.get_or_init(|| {
@@ -717,6 +777,7 @@ fn topology() -> &'static Option<Vec<Lp>> {
     })
 }
 
+#[cfg(windows)]
 fn l3_caches() -> Vec<(u64, u32)> {
     let mut len = 0u32;
     let _ = unsafe { GetLogicalProcessorInformationEx(RelationCache, None, &mut len) };
@@ -901,10 +962,12 @@ fn without(lps: &[Lp], mask: u64) -> Vec<Lp> {
     lps.iter().filter(|l| mask >> l.index & 1 == 0).copied().collect()
 }
 
+#[cfg(any(windows, target_os = "linux", test))]
 pub fn clamp_affinity(mask: u64, system: u64) -> Option<u64> {
     Some(mask & system).filter(|&m| m != 0)
 }
 
+#[cfg(windows)]
 pub fn trim(pid: u32, t0: u64) -> Result<()> {
     let h = client(pid, t0, PROCESS_SET_QUOTA)?;
     // SAFETY: `h` is live with PROCESS_SET_QUOTA | PROCESS_QUERY_LIMITED_INFORMATION.
@@ -913,6 +976,7 @@ pub fn trim(pid: u32, t0: u64) -> Result<()> {
         .map_err(|e| AppError::Internal(tr!("Could not trim Roblox (process {pid}): {why}", pid = pid, why = e.message())))
 }
 
+#[cfg(windows)]
 fn set_affinity(pid: u32, t0: u64, mask: Option<u64>) -> Result<()> {
     let h = client(pid, t0, PROCESS_SET_INFORMATION)?;
     let (mut own, mut system) = (0usize, 0usize);
@@ -926,11 +990,13 @@ fn set_affinity(pid: u32, t0: u64, mask: Option<u64>) -> Result<()> {
     unsafe { SetProcessAffinityMask(*h, mask as usize) }.map_err(|e| failed(pid, e))
 }
 
+#[cfg(windows)]
 pub(crate) fn new_job() -> Result<Job> {
     // SAFETY: default security, no name; Owned closes the handle on drop.
     unsafe { CreateJobObjectW(None, PCWSTR::null()) }.map(|h| Job(unsafe { Owned::new(h) })).map_err(|e| AppError::Internal(e.message()))
 }
 
+#[cfg(windows)]
 pub(crate) fn set_cap(job: &Job, cap: Option<u8>) -> Result<()> {
     let info = JOBOBJECT_CPU_RATE_CONTROL_INFORMATION {
         ControlFlags: match cap {
@@ -971,6 +1037,7 @@ impl Tier {
 
 // A control mask of 0 is the documented way back to what the system manages; a control bit with its state bit
 // clear is the documented way to opt out of throttling (HighQoS).
+#[cfg(windows)]
 fn set_tier(pid: u32, t0: u64, tier: Tier) -> Result<()> {
     let h = client(pid, t0, PROCESS_SET_INFORMATION)?;
     let throttling = |control: u32, state: u32| {
@@ -1016,10 +1083,12 @@ fn set_tier(pid: u32, t0: u64, tier: Tier) -> Result<()> {
     Ok(())
 }
 
+#[cfg(windows)]
 fn set_io_priority(h: HANDLE, priority: u32) -> i32 {
     unsafe { NtSetInformationProcess(h, PROCESS_IO_PRIORITY, (&raw const priority).cast(), size_of::<u32>() as u32) }
 }
 
+#[cfg(windows)]
 fn client(pid: u32, t0: u64, rights: PROCESS_ACCESS_RIGHTS) -> Result<Owned<HANDLE>> {
     let h = open(pid, rights | PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE)
         .ok_or_else(|| AppError::Internal(tr!("Could not reach Roblox (process {pid}).", pid = pid)))?;
@@ -1029,33 +1098,45 @@ fn client(pid: u32, t0: u64, rights: PROCESS_ACCESS_RIGHTS) -> Result<Owned<HAND
     Ok(h)
 }
 
+#[cfg(windows)]
 fn failed(pid: u32, e: windows::core::Error) -> AppError {
     AppError::Internal(tr!("Could not limit Roblox (process {pid}): {why}", pid = pid, why = e.message()))
 }
 
 #[cfg(test)]
 mod tests {
+    #[cfg(windows)]
     use std::os::windows::process::CommandExt;
     use std::process::{Child, Command, Stdio};
 
+    #[cfg(windows)]
     use windows::Win32::Foundation::E_INVALIDARG;
+    #[cfg(windows)]
     use windows::Win32::System::Threading::{GetPriorityClass, GetProcessInformation, PROCESS_QUERY_INFORMATION};
 
     use super::*;
-    use crate::instances::process::{NtQueryInformationProcess, start_time};
+    #[cfg(windows)]
+    use crate::instances::process::NtQueryInformationProcess;
+    use crate::instances::process::start_time;
 
     fn ping() -> (Child, u32, u64) {
-        let root = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
-        let child = Command::new(std::path::Path::new(&root).join(r"System32\PING.EXE"))
-            .args(["-n", "30", "127.0.0.1"])
-            .stdout(Stdio::null())
-            .creation_flags(0x0800_0000)
-            .spawn()
-            .unwrap();
+        #[cfg(windows)]
+        let child = {
+            let root = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
+            Command::new(std::path::Path::new(&root).join(r"System32\PING.EXE"))
+                .args(["-n", "30", "127.0.0.1"])
+                .stdout(Stdio::null())
+                .creation_flags(0x0800_0000)
+                .spawn()
+                .unwrap()
+        };
+        #[cfg(not(windows))]
+        let child = Command::new("/bin/sleep").arg("30").stdout(Stdio::null()).spawn().unwrap();
         let (pid, t0) = (child.id(), start_time(child.id()).unwrap());
         (child, pid, t0)
     }
 
+    #[cfg(windows)]
     #[test]
     fn caps_and_frees_a_process() {
         let (mut child, pid, t0) = ping();
@@ -1083,6 +1164,7 @@ mod tests {
         child.wait().unwrap();
     }
 
+    #[cfg(windows)]
     fn system() -> u64 {
         let (mut own, mut system) = (0usize, 0usize);
         // SAFETY: the pseudo handle of this process; the out pointers are locals.
@@ -1090,6 +1172,7 @@ mod tests {
         system as u64
     }
 
+    #[cfg(windows)]
     fn affinity(pid: u32) -> u64 {
         let h = open(pid, PROCESS_QUERY_LIMITED_INFORMATION).unwrap();
         let (mut own, mut system) = (0usize, 0usize);
@@ -1099,6 +1182,7 @@ mod tests {
     }
 
     // Before Windows 11 these can't be read back, though they are still set.
+    #[cfg(windows)]
     fn throttling(pid: u32) -> Option<(u32, u32)> {
         let h = open(pid, PROCESS_QUERY_LIMITED_INFORMATION).unwrap();
         let mut s = PROCESS_POWER_THROTTLING_STATE { Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION, ControlMask: 0, StateMask: 0 };
@@ -1112,6 +1196,7 @@ mod tests {
         }
     }
 
+    #[cfg(windows)]
     fn io_priority(h: HANDLE) -> u32 {
         let mut priority = u32::MAX;
         let st = unsafe { NtQueryInformationProcess(h, PROCESS_IO_PRIORITY, (&raw mut priority).cast(), size_of::<u32>() as u32, std::ptr::null_mut()) };
@@ -1119,6 +1204,7 @@ mod tests {
         priority
     }
 
+    #[cfg(windows)]
     #[test]
     fn disk_priority_goes_low_and_back_to_normal() {
         let own = unsafe { windows::Win32::System::Threading::GetCurrentProcess() };
@@ -1128,6 +1214,7 @@ mod tests {
         assert_eq!(io_priority(own), IO_NORMAL);
     }
 
+    #[cfg(windows)]
     fn gpu_class(pid: u32) -> Option<i32> {
         let h = open(pid, PROCESS_SET_INFORMATION | PROCESS_QUERY_LIMITED_INFORMATION).unwrap();
         let mut class = -1;
@@ -1135,6 +1222,7 @@ mod tests {
         (st >= 0).then_some(class)
     }
 
+    #[cfg(windows)]
     #[test]
     fn efficiency_mode_holds_and_goes_back_to_the_system() {
         let (mut child, pid, t0) = ping();
@@ -1156,6 +1244,7 @@ mod tests {
         child.wait().unwrap();
     }
 
+    #[cfg(windows)]
     #[test]
     fn boost_raises_a_client_and_a_restart_puts_it_back() {
         let (mut child, pid, t0) = ping();
@@ -1183,6 +1272,7 @@ mod tests {
         child.wait().unwrap();
     }
 
+    #[cfg(windows)]
     #[test]
     fn a_followed_client_gets_its_efficiency_mode_and_cores_back() {
         let (mut child, pid, t0) = ping();
@@ -1299,6 +1389,7 @@ mod tests {
         assert_eq!(l.grown_trim(at(9000), busy, |_, _| panic!("no trim set")), None);
     }
 
+    #[cfg(windows)]
     #[test]
     fn a_refused_cap_keeps_the_other_limits_and_the_pin() {
         let (mut child, pid, t0) = ping();
@@ -1437,6 +1528,7 @@ mod tests {
         let n = std::thread::available_parallelism().map_or(1, |n| n.get());
         assert!(topology().as_ref().is_none_or(|t| t.len() <= n));
         assert!(efficiency_classes().len() <= 64);
+        #[cfg(windows)]
         assert!(l3_caches().iter().all(|&(mask, size)| mask != 0 && size > 0));
     }
 
@@ -1739,6 +1831,7 @@ mod tests {
         assert_eq!((shield_cap(8, 16), alt(&v, &[], true)), (4, Some(4)), "the load shield is tighter");
     }
 
+    #[cfg(windows)]
     #[test]
     fn the_lease_puts_base_caps_back_and_the_next_sync_reapplies() {
         use windows::Win32::System::JobObjects::QueryInformationJobObject;

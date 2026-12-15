@@ -556,5 +556,16 @@
   "Every account it was given fit.": "Verilen tüm hesaplar sığdı.",
   "Find my limit stopped early. Alts that ran with MAIN smooth: {n}.": "Sınırımı bul erken durdu. MAIN akıcıyken çalışan altlar: {n}.",
   "Find my limit is done. Alts that ran with MAIN smooth: {n}.": "Sınırımı bul bitti. MAIN akıcıyken çalışan altlar: {n}.",
-  "{agent} used {action}": "{agent}, {action} kullandı"
+  "{agent} used {action}": "{agent}, {action} kullandı",
+  "Your QA sign-in ended. Sign in again.": "QA oturumun sona erdi. Tekrar giriş yap.",
+  "This Roblox account isn't QA in RoALT Community.": "Bu Roblox hesabı RoALT Community'de QA değil.",
+  "Roblox didn't accept the sign-in. Try again.": "Roblox girişi kabul etmedi. Tekrar dene.",
+  "Too many sign-in attempts. Try again in a few minutes.": "Çok fazla giriş denemesi. Birkaç dakika sonra tekrar dene.",
+  "This QA build was withdrawn.": "Bu QA sürümü geri çekildi.",
+  "The downloaded QA build didn't match what the QA server listed.": "İndirilen QA sürümü, QA sunucusunun listelediğiyle eşleşmiyor.",
+  "RoALT's QA server can't be reached. Try again later.": "RoALT'ın QA sunucusuna ulaşılamıyor. Daha sonra tekrar dene.",
+  "Sign-in was cancelled.": "Giriş iptal edildi.",
+  "This QA build is locked. Sign in with Roblox, or go back to stable.": "Bu QA sürümü kilitli. Roblox ile giriş yap ya da kararlı sürüme dön.",
+  "This data was made by a QA build, and stable RoALT can't open it. Keep it and wait for the next stable release, or start fresh.": "Bu veriler bir QA sürümüyle oluşturuldu ve kararlı RoALT bunları açamıyor. Saklayıp sonraki kararlı sürümü bekle ya da sıfırdan başla.",
+  "RoALT couldn't finish putting back your data from before QA: {why}\n\nRestart RoALT to try again.": "RoALT, QA öncesi verilerini geri getirmeyi bitiremedi: {why}\n\nTekrar denemek için RoALT'ı yeniden başlat."
 }

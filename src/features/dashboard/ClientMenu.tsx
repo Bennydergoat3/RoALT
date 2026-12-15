@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { api, type AccountSummary, type Instance, type Limits, type WindowShow } from "../../api";
-import { useInstances, useSettings, useUpdateAccount } from "../../data";
+import { useInstances, usePlatformCaps, useSettings, useUpdateAccount } from "../../data";
 import { t } from "../../i18n";
 import { ContextMenu, MenuCheckItem, MenuItem, MenuLabel, MenuSeparator } from "../../ui/Popover";
 import { toast, toastError } from "../../ui/Toast";
@@ -25,6 +25,7 @@ export function ClientMenu({ at, account, onClose, afkOn, closing, onLimits, onC
   onCloseClient: (i: Instance, force: boolean) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const caps = usePlatformCaps();
   const settings = useSettings().data;
   const step = useLaunchStep();
   const update = useUpdateAccount();
@@ -65,23 +66,25 @@ export function ClientMenu({ at, account, onClose, afkOn, closing, onLimits, onC
           {server && <MenuItem icon="link" onSelect={() => copyRoaltLink(server)}>{t("share.copyLink")}</MenuItem>}
           {account && !account.main && <MenuItem icon="star" onSelect={() => update.mutate({ id: account.id, patch: { main: true } })}>{t("home.makeMain")}</MenuItem>}
           <MenuSeparator />
-          <MenuItem icon="refresh" onSelect={() => void trim()}>{t("dashboard.trimMemory")}</MenuItem>
-          <div role="group" aria-label={t("dashboard.cpuLimit")} className="home-menu-caps">
-            <span className="flex-1 min-w-0 truncate">{t("dashboard.cpuLimit")}</span>
-            {CAPS.map((c) => (
-              <button
-                key={c}
-                type="button"
-                role="menuitemradio"
-                aria-checked={(i.limits.cpuCap ?? 0) === c}
-                aria-label={c ? t("dashboard.cpuLimitPct", { pct: c }) : t("dashboard.noCpuLimit")}
-                className="seg"
-                onClick={() => (i.limits.cpuCap ?? 0) !== c && void limits({ cpuCap: c || null })}
-              >
-                {c || t("common.off")}
-              </button>
-            ))}
-          </div>
+          {caps.memoryTrim && <MenuItem icon="refresh" onSelect={() => void trim()}>{t("dashboard.trimMemory")}</MenuItem>}
+          {caps.cpuHardCap && (
+            <div role="group" aria-label={t("dashboard.cpuLimit")} className="home-menu-caps">
+              <span className="flex-1 min-w-0 truncate">{t("dashboard.cpuLimit")}</span>
+              {CAPS.map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={(i.limits.cpuCap ?? 0) === c}
+                  aria-label={c ? t("dashboard.cpuLimitPct", { pct: c }) : t("dashboard.noCpuLimit")}
+                  className="seg"
+                  onClick={() => (i.limits.cpuCap ?? 0) !== c && void limits({ cpuCap: c || null })}
+                >
+                  {c || t("common.off")}
+                </button>
+              ))}
+            </div>
+          )}
           <MenuCheckItem checked={i.limits.eco} onChange={(eco) => void limits({ eco })}>{t("dashboard.efficiencyMode")}</MenuCheckItem>
           <MenuCheckItem checked={i.antiAfk && !i.held} disabled={i.held} onChange={(on) => api.instanceSetAntiAfk(i.id, on).catch(toastError)}>
             {afkOn ? t("dashboard.antiAfk") : t("dashboard.antiAfkOff")}

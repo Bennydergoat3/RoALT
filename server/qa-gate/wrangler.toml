@@ -1,0 +1,25 @@
+name = "roalt-qa"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[observability]
+enabled = false
+
+[vars]
+GROUP_ID = "32843330"
+QA_ROLE_ID = "826666087"
+ALLOW_USER_IDS = "4864506063"
+REDIRECT_URI = "roalt://qa/callback"
+
+[[durable_objects.bindings]]
+name = "GATE"
+class_name = "Gate"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Gate"]
+
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "roalt-qa"

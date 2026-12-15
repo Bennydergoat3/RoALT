@@ -1,6 +1,7 @@
 import { useLayoutEffect, type RefObject } from "react";
-import type { Settings, VaultStatus } from "../../api";
+import type { QaStatus, Settings, VaultStatus } from "../../api";
 import { requestNavigation } from "../../app/navigation";
+import { getCachedCaps } from "../../app/platform";
 import { qk, queryClient } from "../../data";
 import { FOCUSABLE } from "../../ui/a11y";
 import { flash } from "../../ui/flash";
@@ -15,7 +16,7 @@ let drawRest: (() => void) | null = null;
 function snapshot(): Ctx | null {
   const s = queryClient.getQueryData<Settings>(qk.settings);
   const vault = queryClient.getQueryData<VaultStatus>(qk.vault);
-  return s && vault ? { s, vault, background: !!queryClient.getQueryData<{ url: string | null }>(qk.background)?.url, gpus: !!queryClient.getQueryData<unknown[]>(qk.gpuAdapters)?.length } : null;
+  return s && vault ? { s, vault, background: !!queryClient.getQueryData<{ url: string | null }>(qk.background)?.url, gpus: !!queryClient.getQueryData<unknown[]>(qk.gpuAdapters)?.length, caps: getCachedCaps(), qa: !!queryClient.getQueryData<QaStatus>(qk.qa)?.visible } : null;
 }
 
 export function requestJump(id: string) {

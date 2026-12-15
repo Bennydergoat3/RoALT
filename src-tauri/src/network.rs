@@ -3,16 +3,21 @@ use std::thread::sleep;
 use std::time::Duration;
 
 use tauri::{AppHandle, Emitter, Manager};
+#[cfg(windows)]
 use windows::Win32::Foundation::ERROR_BUFFER_OVERFLOW;
+#[cfg(windows)]
 use windows::Win32::NetworkManagement::IpHelper::{
     GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_DNS_SERVER, GAA_FLAG_SKIP_MULTICAST, GAA_FLAG_SKIP_UNICAST, GetAdaptersAddresses,
     GetBestInterface, IF_TYPE_PROP_VIRTUAL, IF_TYPE_TUNNEL, IP_ADAPTER_ADDRESSES_LH,
 };
+#[cfg(windows)]
 use windows::Win32::Networking::WinSock::AF_INET;
+#[cfg(windows)]
 use windows::Win32::Networking::NetworkListManager::{
     INetworkListManager, NLM_CONNECTIVITY, NLM_CONNECTIVITY_IPV4_INTERNET, NLM_CONNECTIVITY_IPV6_INTERNET,
     NLM_ENUM_NETWORK_CONNECTED, NLM_NETWORK_CATEGORY, NLM_NETWORK_CATEGORY_PUBLIC, NetworkListManager,
 };
+#[cfg(windows)]
 use windows::Win32::System::Com::{CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx};
 
 use crate::App;
@@ -41,16 +46,19 @@ impl Network {
     }
 }
 
+#[cfg(windows)]
 struct Seen {
     category: NLM_NETWORK_CATEGORY,
     connectivity: NLM_CONNECTIVITY,
 }
 
+#[cfg(windows)]
 fn public_of(nets: &[Seen]) -> bool {
     let internet = NLM_CONNECTIVITY_IPV4_INTERNET.0 | NLM_CONNECTIVITY_IPV6_INTERNET.0;
     nets.iter().any(|n| n.category == NLM_NETWORK_CATEGORY_PUBLIC && n.connectivity.0 & internet != 0)
 }
 
+#[cfg(windows)]
 pub fn scan() -> NetworkStatus {
     // COM as multithreaded on the main thread breaks the window's OleInitialize (RPC_E_CHANGED_MODE).
     let read = std::thread::spawn(networks).join().unwrap_or_else(|_| {
@@ -66,6 +74,12 @@ pub fn scan() -> NetworkStatus {
     }
 }
 
+#[cfg(not(windows))]
+pub fn scan() -> NetworkStatus {
+    NetworkStatus { public: false }
+}
+
+#[cfg(windows)]
 fn networks() -> windows::core::Result<Vec<Seen>> {
     // SAFETY: COM on this thread (S_FALSE is fine too); its objects are released on drop.
     unsafe {
@@ -141,20 +155,98 @@ fn enforce(app: &AppHandle, why: &str) {
     log::info!("public network: launches blocked{}", if lock { ", vault locked" } else { "" });
 }
 
+#[cfg(windows)]
 const VPN_WORDS: [&str; 6] = ["vpn", "tap-", "wintun", "wireguard", "nordlynx", "tunnel"];
 
 // PPPoE broadband dials as PPP too, so PPP is left out.
+#[cfg(windows)]
 fn vpn_like(if_type: u32, description: &str) -> bool {
     let description = description.to_lowercase();
     matches!(if_type, IF_TYPE_PROP_VIRTUAL | IF_TYPE_TUNNEL) || VPN_WORDS.iter().any(|w| description.contains(w))
 }
 
+#[cfg(windows)]
 pub fn vpn_on() -> bool {
     let on = internet_adapter().is_some_and(|(if_type, description)| vpn_like(if_type, &description));
     if on {
         log::info!("network: a VPN seems to carry internet traffic");
     }
     on
+}
+
+#[cfg(unix)]
+pub fn vpn_on() -> bool {
+    let on = unix_vpn_interface();
+    if on {
+        log::info!("network: a VPN tunnel interface seems active");
+    }
+    on
+}
+
+#[cfg(not(any(windows, unix)))]
+pub fn vpn_on() -> bool {
+    false
+}
+
+#[cfg(unix)]
+fn unix_vpn_interface() -> bool {
+    let mut head: *mut libc::ifaddrs = std::ptr::null_mut();
+    // SAFETY: allocates linked list of network interfaces; freed with `freeifaddrs` below.
+    if unsafe { libc::getifaddrs(&raw mut head) } != 0 || head.is_null() {
+        return false;
+    }
+    let mut found = false;
+    let mut cur = head;
+    while !cur.is_null() {
+        // SAFETY: `cur` walks a valid `getifaddrs` list until null.
+        let ifa = unsafe { &*cur };
+        cur = ifa.ifa_next;
+        let up = (ifa.ifa_flags as libc::c_int & (libc::IFF_UP | libc::IFF_RUNNING)) == (libc::IFF_UP | libc::IFF_RUNNING);
+        if !up || ifa.ifa_name.is_null() || ifa.ifa_addr.is_null() {
+            continue;
+        }
+        // SAFETY: `ifa_name` is a NUL-terminated C string while `head` is live.
+        let name = unsafe { std::ffi::CStr::from_ptr(ifa.ifa_name) }.to_string_lossy();
+        let is_tunnel = name.starts_with("utun")
+            || name.starts_with("ipsec")
+            || name.starts_with("ppp")
+            || name.starts_with("tun")
+            || name.starts_with("tap")
+            || name.starts_with("wg")
+            || name.starts_with("tailscale")
+            || name.starts_with("mullvad")
+            || name.starts_with("nordlynx")
+            || name.starts_with("proton");
+        if !is_tunnel {
+            continue;
+        }
+        // SAFETY: `ifa_addr` is non-null; check `sa_family` before casting.
+        let family = unsafe { (*ifa.ifa_addr).sa_family as libc::c_int };
+        if family == libc::AF_INET {
+            let sin = unsafe { &*(ifa.ifa_addr as *const libc::sockaddr_in) };
+            let ip = u32::from_be(sin.sin_addr.s_addr);
+            let octets = ip.to_be_bytes();
+            // Skip loopback (127/8) and link-local (169.254/16).
+            if octets[0] != 127 && !(octets[0] == 169 && octets[1] == 254) && ip != 0 {
+                found = true;
+                break;
+            }
+        } else if family == libc::AF_INET6 {
+            let sin6 = unsafe { &*(ifa.ifa_addr as *const libc::sockaddr_in6) };
+            let b = sin6.sin6_addr.s6_addr;
+            // Skip link-local (fe80::/10) and loopback (::1); macOS always creates system utuns with fe80:: only.
+            let is_link_local = b[0] == 0xfe && (b[1] & 0xc0) == 0x80;
+            let is_loopback = b[..15].iter().all(|&x| x == 0) && b[15] == 1;
+            let is_unspec = b.iter().all(|&x| x == 0);
+            if !is_link_local && !is_loopback && !is_unspec {
+                found = true;
+                break;
+            }
+        }
+    }
+    // SAFETY: frees the list allocated by `getifaddrs`.
+    unsafe { libc::freeifaddrs(head) };
+    found
 }
 
 pub fn vpn_hint() -> String {
@@ -165,6 +257,7 @@ pub fn with_vpn_hint(why: String) -> String {
     if vpn_on() { format!("{why} {}", vpn_hint()) } else { why }
 }
 
+#[cfg(windows)]
 fn internet_adapter() -> Option<(u32, String)> {
     let mut index = 0;
     // SAFETY: a route lookup into a local u32.
@@ -199,7 +292,7 @@ fn internet_adapter() -> Option<(u32, String)> {
     None
 }
 
-#[cfg(test)]
+#[cfg(all(test, windows))]
 mod tests {
     use super::*;
     use windows::Win32::Networking::NetworkListManager::{

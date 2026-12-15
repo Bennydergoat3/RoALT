@@ -20,11 +20,11 @@ import { EntryRow, Renderers, RowsScope, SearchHits, useCtx, useScopeCtx, type R
 import { SettingSection } from "./kit/SettingSection";
 import { dyn, entry, shown, type Entry } from "./registry";
 import { keyOf, placeNames, search, type HitGroup } from "./search";
-import { ReplayTourRow, RequestsRow, SelfUpdateRow, SupportRow, VerifyCopyRow, VersionRow } from "./rows/about";
+import { ReleaseChannelRow, ReplayTourRow, RequestsRow, SelfUpdateRow, SupportRow, VerifyCopyRow, VersionRow } from "./rows/about";
 import { AccentRow, BackgroundRow, LookRow, LookShareRow, MotionRow, SoundRow, ThemeRow, ThemesRow } from "./rows/appearance";
 import { AutoBackupRow, BackupRow, BrowserDataRow, CleanLogsRow, ConfigRow, DataFolderRow } from "./rows/data";
 import { BreakerRow, ClientCard, CloseAtRow, LauncherRow, MultiRow, ShutdownRow } from "./rows/launching";
-import { EncryptionRow, MasterPasswordRow, PublicNetworkRow, RecoveryCodeRow, VaultActivityRow } from "./rows/security";
+import { EncryptionRow, MacPermissionsRow, MasterPasswordRow, PublicNetworkRow, RecoveryCodeRow, VaultActivityRow } from "./rows/security";
 import { McpRow } from "./rows/remote";
 import { ShortcutsTable } from "./rows/shortcuts";
 
@@ -49,6 +49,7 @@ const RENDERERS: RowRenderers = {
   masterPassword: MasterPasswordRow,
   recoveryCode: RecoveryCodeRow,
   publicNetworks: PublicNetworkRow,
+  macPermissions: MacPermissionsRow,
   vaultActivity: VaultActivityRow,
   dataFolder: DataFolderRow,
   backup: BackupRow,
@@ -57,6 +58,7 @@ const RENDERERS: RowRenderers = {
   cleanLogs: CleanLogsRow,
   browserData: BrowserDataRow,
   selfUpdate: SelfUpdateRow,
+  releaseChannel: ReleaseChannelRow,
   version: VersionRow,
   support: SupportRow,
   replayTour: ReplayTourRow,
@@ -114,13 +116,7 @@ const PARTS: Record<By, Part[][]> = {
       ? [
           {
             draw: () => (
-              <SettingSection sub label={g.start.length ? "settings.goals.elsewhere" : "settings.goals.where"}>
-                {g.links.map((id) => (
-                  <div key={id} className="set-wrap">
-                    <LinkRow row={entry(id)} />
-                  </div>
-                ))}
-              </SettingSection>
+              <GoalLinks start={g.start.length > 0} links={g.links} />
             ),
           },
         ]
@@ -373,6 +369,7 @@ function Side({ main, gliding, look, by, onBy, searching, onGo, children }: {
   onGo: (block: string) => void;
   children: ReactNode;
 }) {
+  const ctx = useScopeCtx();
   const [at, setAt] = useState(lastBlock ?? FIRST[by]);
   useEffect(() => {
     const el = main.current;
@@ -473,13 +470,25 @@ function Side({ main, gliding, look, by, onBy, searching, onGo, children }: {
                   {a.groups.length > 1 && (
                     <Collapse open={here}>
                       <ul className="set-nav-subs">
-                        {a.groups.map((g, i) => (
-                          <li key={i}>
-                            <button type="button" className="set-nav-sub" tabIndex={i ? tab(`${a.id}/${i}`) : -1} aria-current={at === `${a.id}/${i}` ? "location" : undefined} onClick={() => pick(`${a.id}/${i}`)}>
-                              {g.label && t(g.label)}
-                            </button>
-                          </li>
-                        ))}
+                        {a.groups.map((g, i) => {
+                          if (!g.panel && g.ids.length > 0 && g.ids.every((id) => !shown(entry(id), ctx))) return null;
+                          return (
+                            <li key={i}>
+                              <button type="button" className="set-nav-sub" tabIndex={i ? tab(`${a.id}/${i}`) : -1} aria-current={at === `${a.id}/${i}` ? "location" : undefined} onClick={() => pick(`${a.id}/${i}`)}>
+                                {g.label &&
+                                  t(
+                                    g.label === "performance.os.title"
+                                      ? ctx.caps.os === "macos"
+                                        ? "performance.os.titleMac"
+                                        : ctx.caps.os === "linux"
+                                          ? "performance.os.titleLinux"
+                                          : g.label
+                                      : g.label,
+                                  )}
+                              </button>
+                            </li>
+                          );
+                        })}
                       </ul>
                     </Collapse>
                   )}
@@ -546,6 +555,21 @@ const ResultGroup = memo(function ResultGroup({ group }: { group: HitGroup }) {
     </section>
   );
 }, (a, b) => keyOf(a.group.place) === keyOf(b.group.place) && hitIds(a.group) === hitIds(b.group));
+
+function GoalLinks({ start, links }: { start: boolean; links: readonly string[] }) {
+  const ctx = useScopeCtx();
+  const visible = links.filter((id) => shown(entry(id), ctx));
+  if (!visible.length) return null;
+  return (
+    <SettingSection sub label={start ? "settings.goals.elsewhere" : "settings.goals.where"}>
+      {visible.map((id) => (
+        <div key={id} className="set-wrap">
+          <LinkRow row={entry(id)} />
+        </div>
+      ))}
+    </SettingSection>
+  );
+}
 
 function LinkRow({ row }: { row: Entry }) {
   const ctx = useScopeCtx();

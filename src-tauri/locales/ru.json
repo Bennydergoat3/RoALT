@@ -573,5 +573,16 @@
   "Every account it was given fit.": "Поместились все аккаунты, которые ему дали.",
   "Find my limit stopped early. Alts that ran with MAIN smooth: {n}.": "«Найти мой предел» остановился раньше. Альтов, работавших при плавном MAIN: {n}.",
   "Find my limit is done. Alts that ran with MAIN smooth: {n}.": "«Найти мой предел» закончил. Альтов, работавших при плавном MAIN: {n}.",
-  "{agent} used {action}": "{agent} использовал {action}"
+  "{agent} used {action}": "{agent} использовал {action}",
+  "Your QA sign-in ended. Sign in again.": "Твой вход в QA истёк. Войди снова.",
+  "This Roblox account isn't QA in RoALT Community.": "Этот аккаунт Roblox не QA в RoALT Community.",
+  "Roblox didn't accept the sign-in. Try again.": "Roblox не принял вход. Попробуй ещё раз.",
+  "Too many sign-in attempts. Try again in a few minutes.": "Слишком много попыток входа. Попробуй через несколько минут.",
+  "This QA build was withdrawn.": "Эта QA-сборка отозвана.",
+  "The downloaded QA build didn't match what the QA server listed.": "Скачанная QA-сборка не совпадает с той, что указал QA-сервер.",
+  "RoALT's QA server can't be reached. Try again later.": "QA-сервер RoALT недоступен. Попробуй позже.",
+  "Sign-in was cancelled.": "Вход отменён.",
+  "This QA build is locked. Sign in with Roblox, or go back to stable.": "Эта QA-сборка заблокирована. Войди через Roblox или вернись на стабильную версию.",
+  "This data was made by a QA build, and stable RoALT can't open it. Keep it and wait for the next stable release, or start fresh.": "Эти данные создала QA-сборка, и стабильный RoALT не может их открыть. Сохрани их и дождись следующей стабильной версии или начни заново.",
+  "RoALT couldn't finish putting back your data from before QA: {why}\n\nRestart RoALT to try again.": "RoALT не смог до конца вернуть твои данные до QA: {why}\n\nПерезапусти RoALT, чтобы попробовать снова."
 }

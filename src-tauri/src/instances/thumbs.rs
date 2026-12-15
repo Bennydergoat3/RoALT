@@ -1,21 +1,28 @@
 // DWM draws a thumbnail over everything in RoALT's window: the page leaves out any a dialog, menu or the view's edge would cut.
 
+#[cfg(windows)]
 use std::collections::HashMap;
+#[cfg(windows)]
 use std::sync::{LazyLock, Mutex};
 
 use serde::Deserialize;
 use ts_rs::TS;
+#[cfg(windows)]
 use windows::Win32::Foundation::{HWND, POINT, RECT};
+#[cfg(windows)]
 use windows::Win32::Graphics::Dwm::{
     DWM_THUMBNAIL_PROPERTIES, DWM_TNP_OPACITY, DWM_TNP_RECTDESTINATION, DWM_TNP_SOURCECLIENTAREAONLY, DWM_TNP_VISIBLE, DwmRegisterThumbnail,
     DwmUnregisterThumbnail, DwmUpdateThumbnailProperties,
 };
+#[cfg(windows)]
 use windows::Win32::Graphics::Gdi::ClientToScreen;
+#[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{GetClientRect, GetWindowRect, IsIconic, IsWindow, IsWindowVisible};
 
 #[derive(Deserialize, TS, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
+#[cfg_attr(not(windows), allow(dead_code))]
 pub struct ThumbPlace {
     pub id: String,
     pub x: f64,
@@ -25,10 +32,13 @@ pub struct ThumbPlace {
     pub dim: bool,
 }
 
+#[cfg(windows)]
 const DIM: u8 = 70;
 
+#[cfg(windows)]
 static SHOWN: LazyLock<Mutex<HashMap<String, (isize, isize)>>> = LazyLock::new(Mutex::default);
 
+#[cfg(windows)]
 pub fn place(dest: HWND, scale: f64, places: &[ThumbPlace], window_of: impl Fn(&str) -> Option<HWND>) {
     let mut shown = SHOWN.lock().unwrap_or_else(|e| e.into_inner());
     // DWM places thumbnails from the window's own corner.
@@ -86,15 +96,18 @@ pub fn place(dest: HWND, scale: f64, places: &[ThumbPlace], window_of: impl Fn(&
     });
 }
 
+#[cfg(windows)]
 fn sane(p: &ThumbPlace) -> bool {
     [p.x, p.y, p.width, p.height].iter().all(|v| v.is_finite() && v.abs() < 100_000.0) && p.width >= 1.0 && p.height >= 1.0
 }
 
+#[cfg(windows)]
 fn usable(h: HWND) -> bool {
     // SAFETY: only reads a window's state; a stale handle answers false.
     unsafe { IsWindow(Some(h)).as_bool() && IsWindowVisible(h).as_bool() && !IsIconic(h).as_bool() }
 }
 
+#[cfg(windows)]
 fn client_offset(dest: HWND) -> (i32, i32) {
     let (mut window, mut client) = (RECT::default(), POINT::default());
     // SAFETY: reads RoALT's own window's position.
@@ -102,6 +115,7 @@ fn client_offset(dest: HWND) -> (i32, i32) {
     if ok { (client.x - window.left, client.y - window.top) } else { (0, 0) }
 }
 
+#[cfg(windows)]
 fn fit(p: &ThumbPlace, scale: f64, (ox, oy): (i32, i32), size: (i32, i32)) -> RECT {
     let (bx, by, bw, bh) = (p.x * scale, p.y * scale, p.width * scale, p.height * scale);
     let (sw, sh) = (f64::from(size.0.max(1)), f64::from(size.1.max(1)));
@@ -111,7 +125,7 @@ fn fit(p: &ThumbPlace, scale: f64, (ox, oy): (i32, i32), size: (i32, i32)) -> RE
     RECT { left: left.round() as i32 + ox, top: top.round() as i32 + oy, right: (left + w).round() as i32 + ox, bottom: (top + h).round() as i32 + oy }
 }
 
-#[cfg(test)]
+#[cfg(all(test, windows))]
 mod tests {
     use super::*;
 

@@ -1259,7 +1259,16 @@ impl Tracker {
                     let throttle_moved = s.tracker.set_tuned(&s.tuner.tuned(&plan, &bases, &in_force)) || throttle_moved;
                     let played = if clients.is_empty() || v.close_after_h == 0 { Vec::new() } else { super::limits::played(&s) };
                     let throttle_moved = s.tracker.set_next(&v, &played) || throttle_moved;
-                    for pid in s.tracker.first_in_game(&|pid| process::main_window(pid).is_some()) {
+                    for pid in s.tracker.first_in_game(&|pid| {
+                        #[cfg(target_os = "linux")]
+                        {
+                            process::main_window(pid).is_some() || (!super::window::can_enumerate() && process::start_time(pid).is_some())
+                        }
+                        #[cfg(not(target_os = "linux"))]
+                        {
+                            process::main_window(pid).is_some()
+                        }
+                    }) {
                         apply_launch_steps(&handle, &s, &v, &clients, pid);
                     }
                     static SWEEPING: AtomicBool = AtomicBool::new(false);
@@ -2646,10 +2655,20 @@ mod tests {
     }
 
     fn old_log(path: &Path, secs: u64) {
-        use std::os::windows::fs::FileTimesExt;
-        let times = std::fs::FileTimes::new()
-            .set_created(UNIX_EPOCH + Duration::from_secs(secs))
-            .set_modified(std::time::SystemTime::now() - Duration::from_secs(2));
+        #[cfg_attr(not(any(windows, target_os = "macos")), allow(unused_mut))]
+        let mut times = std::fs::FileTimes::new().set_modified(std::time::SystemTime::now() - Duration::from_secs(2));
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::FileTimesExt;
+            times = times.set_created(UNIX_EPOCH + Duration::from_secs(secs));
+        }
+        #[cfg(target_os = "macos")]
+        {
+            use std::os::macos::fs::FileTimesExt;
+            times = times.set_created(UNIX_EPOCH + Duration::from_secs(secs));
+        }
+        #[cfg(not(any(windows, target_os = "macos")))]
+        let _ = secs;
         std::fs::File::options().write(true).open(path).unwrap().set_times(times).unwrap();
     }
 
@@ -2691,7 +2710,8 @@ mod tests {
     fn the_dead_clients_own_log_is_not_a_relaunch() {
         let dir = temp_dir();
         let t = Tracker::new();
-        let start = now_ms() - 10_000;
+        // Use current epoch so file birth time matches `secs` on Linux (where `btime` cannot be backdated).
+        let start = now_ms();
         let secs = (start / 1000) as u64;
         let id = t.register(&info(100, start, false), target()).id;
         let procs = Fake::new(&[(100, secs)]);

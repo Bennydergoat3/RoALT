@@ -1,25 +1,36 @@
 use std::collections::BTreeMap;
+#[cfg(windows)]
 use std::mem::ManuallyDrop;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use tauri::{AppHandle, Manager, State};
+#[cfg(windows)]
 use windows::Win32::Storage::EnhancedStorage::PKEY_Title;
+#[cfg(windows)]
 use windows::Win32::System::Com::StructuredStorage::{PROPVARIANT, PROPVARIANT_0, PROPVARIANT_0_0, PROPVARIANT_0_0_0, PropVariantClear};
+#[cfg(windows)]
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, IPersistFile};
+#[cfg(windows)]
 use windows::Win32::System::Variant::VT_LPWSTR;
+#[cfg(windows)]
 use windows::Win32::UI::Shell::Common::{IObjectArray, IObjectCollection};
+#[cfg(windows)]
 use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
+#[cfg(windows)]
 use windows::Win32::UI::Shell::{
     DestinationList, EnumerableObjectCollection, FOLDERID_Desktop, FOLDERID_Programs, ICustomDestinationList, IShellLinkW, KF_FLAG_DEFAULT,
     SHGetKnownFolderPath, SHStrDupW, ShellLink,
 };
+#[cfg(windows)]
 use windows::core::{HSTRING, Interface};
 
 use crate::App;
 use crate::commands::{self, notice};
 use crate::error::{AppError, Result};
-use crate::model::{LaunchTarget, ShortcutPlace};
+#[cfg(windows)]
+use crate::model::LaunchTarget;
+use crate::model::ShortcutPlace;
 use crate::storage::Db;
 
 const MADE: &str = "fav_shortcuts";
@@ -63,6 +74,7 @@ pub fn run(app: &AppHandle, v: Verb) -> bool {
     }
 }
 
+#[cfg(windows)]
 fn play_args(id: i64) -> String {
     format!("play --favourite-id {id}")
 }
@@ -75,6 +87,7 @@ fn sanitize(name: &str) -> String {
     }
 }
 
+#[cfg(any(windows, test))]
 fn ico_from_png(png: &[u8]) -> Option<Vec<u8>> {
     if png.len() < 24 || !png.starts_with(b"\x89PNG\r\n\x1a\n") || &png[12..16] != b"IHDR" {
         return None;
@@ -121,6 +134,7 @@ pub fn forget(s: &App, id: i64) {
     }
 }
 
+#[cfg(windows)]
 fn folder(place: ShortcutPlace) -> windows::core::Result<PathBuf> {
     let id = match place {
         ShortcutPlace::Desktop => &FOLDERID_Desktop,
@@ -134,6 +148,7 @@ fn folder(place: ShortcutPlace) -> windows::core::Result<PathBuf> {
     }
 }
 
+#[cfg(windows)]
 unsafe fn shell_link(exe: &Path, args: &str, icon: Option<&Path>, name: &str) -> windows::core::Result<IShellLinkW> {
     unsafe {
         let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
@@ -145,6 +160,7 @@ unsafe fn shell_link(exe: &Path, args: &str, icon: Option<&Path>, name: &str) ->
     }
 }
 
+#[cfg(windows)]
 fn write_link(exe: &Path, path: &Path, args: &str, icon: Option<&Path>, name: &str) -> windows::core::Result<()> {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
@@ -152,6 +168,7 @@ fn write_link(exe: &Path, path: &Path, args: &str, icon: Option<&Path>, name: &s
     }
 }
 
+#[cfg(windows)]
 async fn game_icon(app: &AppHandle, s: &State<'_, App>, target: LaunchTarget) -> Option<Vec<u8>> {
     let place = commands::target_place(app.clone(), s.clone(), target, None).await.ok()?;
     let url = s.api.place_icons(&[place]).await.ok()?.remove(&place)?;
@@ -163,25 +180,77 @@ pub async fn favourite_shortcut(app: AppHandle, s: State<'_, App>, id: i64, plac
     commands::unlocked(&s)?;
     let row = s.db.favourites()?.into_iter().find(|f| f.id == id).ok_or(AppError::NotFound)?;
     let fav = commands::favourite_of(&s, row)?;
-    let ico = icon_path(&s.data_dir, id);
-    if let Some(bytes) = game_icon(&app, &s, fav.target).await {
-        let saved = std::fs::create_dir_all(s.data_dir.join("shortcuts")).map_err(AppError::from).and_then(|()| crate::vault::backup::write_atomic(&ico, &bytes));
-        if let Err(e) = saved {
-            log::info!("shortcut icon not saved: {}", e.message());
+    #[cfg(windows)]
+    let path = {
+        let ico = icon_path(&s.data_dir, id);
+        if let Some(bytes) = game_icon(&app, &s, fav.target).await {
+            let saved = std::fs::create_dir_all(s.data_dir.join("shortcuts")).map_err(AppError::from).and_then(|()| crate::vault::backup::write_atomic(&ico, &bytes));
+            if let Err(e) = saved {
+                log::info!("shortcut icon not saved: {}", e.message());
+            }
         }
-    }
-    let icon = ico.is_file().then_some(ico);
-    let failed = |why: String| AppError::Invalid(tr!("Windows wouldn't make the shortcut: {why}", why = why));
-    let path = folder(place).map_err(|e| failed(e.message()))?.join(format!("{} (RoALT).lnk", sanitize(&fav.name)));
-    let exe = std::env::current_exe().map_err(|e| failed(e.to_string()))?;
-    let (link, name) = (path.clone(), fav.name);
-    commands::blocking(move || write_link(&exe, &link, &play_args(id), icon.as_deref(), &name)).await?.map_err(|e| failed(e.message()))?;
+        let icon = ico.is_file().then_some(ico);
+        let failed = |why: String| AppError::Invalid(tr!("Windows wouldn't make the shortcut: {why}", why = why));
+        let path = folder(place).map_err(|e| failed(e.message()))?.join(format!("{} (RoALT).lnk", sanitize(&fav.name)));
+        let exe = std::env::current_exe().map_err(|e| failed(e.to_string()))?;
+        let (link, name) = (path.clone(), fav.name);
+        commands::blocking(move || write_link(&exe, &link, &play_args(id), icon.as_deref(), &name)).await?.map_err(|e| failed(e.message()))?;
+        path
+    };
+    #[cfg(target_os = "macos")]
+    let path = {
+        let _ = (&app, place);
+        let dir = crate::platform::home_dir()
+            .ok_or_else(|| AppError::Internal("Could not determine home directory".into()))?
+            .join("Desktop");
+        let path = dir.join(format!("{} (RoALT).command", sanitize(&fav.name)));
+        let exe = std::env::current_exe().map_err(|e| AppError::Internal(e.to_string()))?;
+        let exe_escaped = exe.to_string_lossy().replace('\'', "'\\''");
+        let script = format!("#!/bin/sh\nexec '{exe_escaped}' play --favourite-id {id}\n");
+        std::fs::write(&path, script)?;
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755));
+        }
+        path
+    };
+    #[cfg(target_os = "linux")]
+    let path = {
+        let _ = &app;
+        let home = crate::platform::home_dir().ok_or_else(|| AppError::Internal("Could not determine home directory".into()))?;
+        let dir = match place {
+            ShortcutPlace::Desktop => std::env::var_os("XDG_DESKTOP_DIR")
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from)
+                .unwrap_or_else(|| home.join("Desktop")),
+            ShortcutPlace::Start => std::env::var_os("XDG_DATA_HOME")
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from)
+                .unwrap_or_else(|| home.join(".local/share"))
+                .join("applications"),
+        };
+        std::fs::create_dir_all(&dir)?;
+        let path = dir.join(format!("roalt-fav-{id}-{}.desktop", sanitize(&fav.name)));
+        let exe = std::env::current_exe().map_err(|e| AppError::Internal(e.to_string()))?;
+        let display_name = fav.name.replace(['\r', '\n'], " ");
+        let desktop = format!(
+            "[Desktop Entry]\nType=Application\nName={display_name} (RoALT)\nExec=\"{}\" play --favourite-id {id}\nIcon=roalt\nTerminal=false\nCategories=Game;\n",
+            exe.display()
+        );
+        std::fs::write(&path, desktop)?;
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755));
+        }
+        path
+    };
     let mut map = made(&s.db);
     remember(&mut map, id, &path);
     keep(&s.db, &map)?;
     Ok(path.display().to_string())
 }
 
+#[cfg(windows)]
 pub fn jump_list(app: &AppHandle, favs: &[(i64, String)]) {
     let data_dir = app.state::<App>().data_dir.clone();
     let tasks: Vec<(String, String, Option<PathBuf>)> = favs
@@ -197,6 +266,10 @@ pub fn jump_list(app: &AppHandle, favs: &[(i64, String)]) {
     });
 }
 
+#[cfg(not(windows))]
+pub fn jump_list(_app: &AppHandle, _favs: &[(i64, String)]) {}
+
+#[cfg(windows)]
 unsafe fn set_title(link: &IShellLinkW, title: &str) -> windows::core::Result<()> {
     unsafe {
         let mut value = PROPVARIANT {
@@ -215,6 +288,7 @@ unsafe fn set_title(link: &IShellLinkW, title: &str) -> windows::core::Result<()
     }
 }
 
+#[cfg(windows)]
 fn commit_jump_list(exe: &Path, tasks: &[(String, String, Option<PathBuf>)]) -> windows::core::Result<()> {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
@@ -297,6 +371,7 @@ mod tests {
         assert!(!map.contains_key(&1));
     }
 
+    #[cfg(windows)]
     #[test]
     fn titled_links_keep_the_heap_intact() {
         let exe = std::env::current_exe().unwrap();

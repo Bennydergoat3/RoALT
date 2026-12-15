@@ -582,6 +582,12 @@ impl Client {
         Ok(out)
     }
 
+    pub async fn group_role(&self, user_id: i64, group_id: i64) -> Result<Option<i64>> {
+        let route = endpoints::USER_GROUPS;
+        let rows: Data<GroupRoleRow> = self.get(route, &endpoints::fill(route, user_id), 0, None).await?;
+        Ok(rows.data.into_iter().find(|r| r.group.as_ref().and_then(|g| g.id) == Some(group_id)).and_then(|r| r.role?.id))
+    }
+
     pub async fn roblox_badges(&self, user_id: i64) -> Result<Vec<crate::model::RobloxBadge>> {
         let route = endpoints::ROBLOX_BADGES;
         let rows: Vec<RobloxBadgeRow> = self.get(route, &endpoints::fill(route, user_id), 0, None).await?;

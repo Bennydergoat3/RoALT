@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import { focusManager, MutationCache, QueryClient, type FetchQueryOptions, queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, type AccountInfo, type AccountPatch, type AccountPresence, type AccountSummary, type AccountValue, type Favourite, type Group, type Headshot, type Settings, type SettingsPatch } from "./api";
+import { api, type AccountInfo, type AccountPatch, type AccountPresence, type AccountSummary, type AccountValue, type Favourite, type Group, type Headshot, type PlatformCaps, type Settings, type SettingsPatch } from "./api";
+import { getCachedCaps, setCachedCaps } from "./app/platform";
 import type { Online } from "./bindings/Online";
 import type { TunerStatus } from "./bindings/TunerStatus";
 import type { View } from "./app/navigation";
@@ -58,6 +59,7 @@ export const qk = {
   gpuAdapters: ["gpuAdapters"],
   launchers: ["launchers"],
   appUpdate: ["appUpdate"],
+  qa: ["qa"],
   dataDir: ["dataDir"],
   autoBackup: ["autoBackup"],
   shutdown: ["shutdown"],
@@ -68,6 +70,8 @@ export const qk = {
   news: ["news"],
   extras: ["extras"],
   online: ["online"],
+  platform: ["platform"],
+  macPermissions: ["macPermissions"],
 } as const;
 
 export const queryClient = new QueryClient({
@@ -92,6 +96,28 @@ export const removeLater = (kind: HiddenKind, ids: readonly number[], text: stri
 
 export const useVault = () => useQuery({ queryKey: qk.vault, queryFn: api.vaultStatus });
 export const useSettings = () => useQuery({ queryKey: qk.settings, queryFn: api.settingsGet });
+export const useQaStatus = (enabled = true) => useQuery({ queryKey: qk.qa, queryFn: () => api.qaStatus(), enabled });
+const platformQuery = queryOptions({
+  queryKey: qk.platform,
+  queryFn: async () => {
+    const caps = await api.platformCaps();
+    setCachedCaps(caps);
+    return caps;
+  },
+  staleTime: Infinity,
+});
+export function usePlatformCaps(): PlatformCaps {
+  return useQuery(platformQuery).data ?? getCachedCaps();
+}
+export function useMacPermissions(enabled = true) {
+  return useQuery({
+    queryKey: qk.macPermissions,
+    queryFn: api.macosPermissions,
+    enabled,
+    staleTime: 0,
+    refetchOnWindowFocus: true,
+  });
+}
 const remoteQuery = queryOptions({ queryKey: qk.remote, queryFn: api.remoteStatus });
 export const useRemote = () => useQuery(remoteQuery);
 const mainFirst = (list: AccountSummary[], hidden: ReadonlySet<number>) =>

@@ -61,7 +61,7 @@ export default function CommandPalette({ accounts, onClose, onView, onPickFavour
     [words, ctx],
   );
   const places = recentPlaces(playtime, RECENT);
-  const views = Object.keys(VIEW_NAME) as View[];
+  const views = (Object.keys(VIEW_NAME) as View[]).filter((v) => v !== "mods" || ctx.caps.mods);
   const shown = rank([
     ...views.map((v): Item => ({ id: `view:${v}`, kind: "view", label: t(VIEW_NAME[v]), run: () => onView(v) })),
     ...(running.length

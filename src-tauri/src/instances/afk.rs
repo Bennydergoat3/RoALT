@@ -2,30 +2,61 @@
 // (WM_KEYDOWN, with or without WM_ACTIVATE) and focus alone don't count; a real SendInput key does
 // (measured 2026-11-02).
 
+#[cfg(windows)]
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread::sleep;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(windows)]
+use std::time::Instant;
 
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
+#[cfg(windows)]
+use tauri::Manager;
+#[cfg(windows)]
 use windows::Win32::Foundation::HWND;
+#[cfg(windows)]
 use windows::Win32::System::SystemInformation::GetTickCount;
+#[cfg(windows)]
 use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
+#[cfg(windows)]
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetLastInputInfo, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP,
     KEYEVENTF_SCANCODE, LASTINPUTINFO, MOUSEEVENTF_MOVE, MOUSEINPUT, SendInput, VIRTUAL_KEY,
 };
+#[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{BringWindowToTop, GetForegroundWindow, GetWindowThreadProcessId, SetForegroundWindow};
 
+#[cfg(windows)]
 use super::{process, window};
+#[cfg(windows)]
 use crate::App;
+#[cfg(windows)]
 use crate::commands::{instances_changed, now_ms};
 use crate::model::Settings;
+
+#[cfg(target_os = "macos")]
+#[path = "afk_mac.rs"]
+mod mac;
+#[cfg(target_os = "macos")]
+pub(crate) use mac::{mark_ours, note_user, user_idle_ms};
+#[cfg(target_os = "macos")]
+pub(super) use mac::{send_vk, tick};
+
+#[cfg(target_os = "linux")]
+#[path = "afk_linux.rs"]
+mod linux;
+#[cfg(target_os = "linux")]
+pub(crate) use linux::{mark_ours, note_user, user_idle_ms};
+#[cfg(target_os = "linux")]
+pub(super) use linux::tick;
 
 const IDLE_MS: u32 = 5_000;
 const TICK: Duration = Duration::from_secs(10);
 const RETRY: Duration = Duration::from_secs(30);
+#[cfg(windows)]
 const SETTLE: Duration = Duration::from_millis(500);
 const BETWEEN: Duration = Duration::from_millis(100);
+#[cfg(windows)]
 const F13: u16 = 0x64;
 const RESTORED: Duration = Duration::from_millis(300);
 
@@ -74,6 +105,7 @@ pub fn spawn(app: AppHandle) {
     }
 }
 
+#[cfg(windows)]
 fn tick(app: &AppHandle) -> Duration {
     let s = app.state::<App>();
     let v = match s.db.settings() {
@@ -149,18 +181,21 @@ fn tick(app: &AppHandle) -> Duration {
 }
 
 // SetThreadExecutionState is per thread: this one, for the app's lifetime.
+#[cfg(windows)]
 fn keep_awake(on: bool) {
     use windows::Win32::System::Power::{ES_CONTINUOUS, ES_SYSTEM_REQUIRED, SetThreadExecutionState};
     // SAFETY: only sets this thread's execution state.
     unsafe { SetThreadExecutionState(if on { ES_CONTINUOUS | ES_SYSTEM_REQUIRED } else { ES_CONTINUOUS }) };
 }
 
+#[cfg(windows)]
 fn last_input() -> Option<u32> {
     let mut li = LASTINPUTINFO { cbSize: size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
     // SAFETY: `li` is a local with cbSize set, as GetLastInputInfo requires.
     unsafe { GetLastInputInfo(&mut li) }.as_bool().then_some(li.dwTime)
 }
 
+#[cfg(windows)]
 pub(crate) fn idle_ms() -> u32 {
     let Some(t) = last_input() else {
         log::warn!("anti-AFK: GetLastInputInfo failed: {}", std::io::Error::last_os_error());
@@ -170,9 +205,12 @@ pub(crate) fn idle_ms() -> u32 {
     unsafe { GetTickCount() }.wrapping_sub(t)
 }
 
+#[cfg(windows)]
 static OURS: AtomicU32 = AtomicU32::new(0);
+#[cfg(windows)]
 static USER_AT: AtomicU32 = AtomicU32::new(0);
 
+#[cfg(windows)]
 pub(crate) fn note_user() {
     if let Some(t) = last_input()
         && t != OURS.load(Ordering::Relaxed)
@@ -181,12 +219,14 @@ pub(crate) fn note_user() {
     }
 }
 
+#[cfg(windows)]
 pub(crate) fn mark_ours() {
     if let Some(t) = last_input() {
         OURS.store(t, Ordering::Relaxed);
     }
 }
 
+#[cfg(windows)]
 pub(crate) fn user_idle_ms() -> u32 {
     if last_input() == Some(OURS.load(Ordering::Relaxed)) {
         // SAFETY: no arguments; the tick count wraps the same way dwTime does.
@@ -196,12 +236,14 @@ pub(crate) fn user_idle_ms() -> u32 {
     }
 }
 
+#[cfg(windows)]
 enum Pressed {
     Yes,
     No,
     Interrupted,
 }
 
+#[cfg(windows)]
 fn press(hwnd: HWND) -> Pressed {
     // SAFETY: reads which window is in front.
     let prev = unsafe { GetForegroundWindow() };
@@ -230,6 +272,7 @@ fn press(hwnd: HWND) -> Pressed {
 
 // A SetForegroundWindow that worked leaves no window in front until the window's own thread takes
 // the focus (0.1 to 15 ms with Roblox clients, measured 2026-11-15).
+#[cfg(windows)]
 fn in_front(hwnd: HWND) -> bool {
     let until = Instant::now() + SETTLE;
     loop {
@@ -244,6 +287,7 @@ fn in_front(hwnd: HWND) -> bool {
 
 // A zero-movement mouse input makes this process the last input source, which lifts Windows'
 // foreground lock without any window reacting (an ALT tap would open menus).
+#[cfg(windows)]
 pub(super) fn to_front(hwnd: HWND) -> bool {
     // SAFETY: a window-manager call on a top-level window handle; one that is gone just fails.
     if unsafe { SetForegroundWindow(hwnd) }.as_bool() && in_front(hwnd) {
@@ -278,6 +322,7 @@ pub(super) fn to_front(hwnd: HWND) -> bool {
     in_front(hwnd)
 }
 
+#[cfg(windows)]
 pub(super) fn key(vk: VIRTUAL_KEY, scan: u16, flags: KEYBD_EVENT_FLAGS) {
     let input = INPUT {
         r#type: INPUT_KEYBOARD,
@@ -333,6 +378,7 @@ mod tests {
         assert_eq!(plan(&clients, 31 * min, 1, 10_000), ids(&["a", "b", "c"]));
     }
 
+    #[cfg(windows)]
     #[test]
     #[ignore]
     fn fronts_real_clients() {

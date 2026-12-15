@@ -1,37 +1,66 @@
 // Roblox on a PC without a touchscreen never shows its thumbstick (measured 2026-11-22): the phone holds
 // the movement keys instead. Windows cancels a touch contact that stops getting frames.
 
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU8, Ordering};
+#[cfg(windows)]
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64};
+#[cfg(windows)]
 use std::sync::{Condvar, Mutex, OnceLock, PoisonError};
+#[cfg(windows)]
 use std::sync::mpsc::{self, RecvTimeoutError, SyncSender, TrySendError};
+#[cfg(windows)]
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
+#[cfg(windows)]
 use windows::Win32::Foundation::{HWND, POINT, RECT};
+#[cfg(windows)]
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_MOUSE, KEYEVENTF_KEYUP, KEYEVENTF_SCANCODE, MOUSE_EVENT_FLAGS, MOUSEEVENTF_MOVE, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP,
     MOUSEINPUT, SendInput, VIRTUAL_KEY,
 };
+#[cfg(windows)]
 use windows::Win32::UI::Input::Pointer::{
     InitializeTouchInjection, InjectTouchInput, POINTER_FLAG_DOWN, POINTER_FLAG_INCONTACT, POINTER_FLAG_INRANGE, POINTER_FLAG_UP, POINTER_FLAG_UPDATE,
     POINTER_FLAGS, POINTER_INFO, POINTER_TOUCH_INFO, TOUCH_FEEDBACK_NONE,
 };
+#[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{
     GA_ROOT, GetAncestor, GetCursorPos, GetForegroundWindow, PT_TOUCH, SetCursorPos, TOUCH_MASK_CONTACTAREA, TOUCH_MASK_ORIENTATION, TOUCH_MASK_PRESSURE, WindowFromPoint,
 };
 
 use uuid::Uuid;
 
+#[cfg(windows)]
 use super::{afk, process, window};
+#[cfg(all(not(windows), test))]
+use super::{process, window};
 
+#[cfg(target_os = "macos")]
+#[path = "remote_input_mac.rs"]
+mod mac;
+#[cfg(target_os = "macos")]
+pub use mac::{camera_drag, holding, key, release_all, release_now, release_owner, tap_key, touch};
+
+#[cfg(target_os = "linux")]
+#[path = "remote_input_linux.rs"]
+mod linux;
+#[cfg(target_os = "linux")]
+pub use linux::{camera_drag, holding, key, release_all, release_now, release_owner, tap_key, touch};
+
+#[cfg(any(windows, test))]
 const RESTORED: Duration = Duration::from_millis(300);
+#[cfg(windows)]
 const KEEP_ALIVE: Duration = Duration::from_millis(60);
 const STALE: Duration = Duration::from_millis(750);
 const QUEUE: usize = 64;
 const DEVICE_QUEUE: usize = QUEUE / 4;
+#[cfg(windows)]
 const GONE_KEPT: usize = 256;
 // Windows' own limit for injected touch is 256; a phone has ten fingers.
+#[cfg(windows)]
 const MAX_FINGERS: usize = 10;
+#[cfg(windows)]
 const DEVICE_FINGERS: usize = MAX_FINGERS / 2;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -68,6 +97,7 @@ impl MoveKey {
         })
     }
 
+    #[cfg(any(windows, test))]
     fn scan(self) -> u16 {
         match self {
             Self::W => 0x11,
@@ -110,6 +140,7 @@ impl Event {
     }
 }
 
+#[cfg(windows)]
 struct Drag {
     owner: Uuid,
     pid: u32,
@@ -118,6 +149,7 @@ struct Drag {
     seen: Instant,
 }
 
+#[cfg(windows)]
 struct Finger {
     owner: Uuid,
     device: Uuid,
@@ -128,6 +160,7 @@ struct Finger {
     seen: Instant,
 }
 
+#[cfg(windows)]
 struct Key {
     owner: Uuid,
     key: MoveKey,
@@ -135,6 +168,7 @@ struct Key {
     seen: Instant,
 }
 
+#[cfg(windows)]
 #[derive(Default)]
 struct Held {
     fingers: Vec<Finger>,
@@ -142,6 +176,7 @@ struct Held {
     drag: Option<Drag>,
 }
 
+#[cfg(windows)]
 impl Held {
     fn release(&mut self, whose: impl Fn(Uuid) -> bool) {
         let mine: Vec<usize> = (0..self.keys.len()).rev().filter(|&i| whose(self.keys[i].owner)).collect();
@@ -180,6 +215,7 @@ impl Held {
     }
 }
 
+#[cfg(windows)]
 fn let_go(keys: &mut Vec<Key>, i: usize) {
     let k = keys.remove(i);
     if !keys.iter().any(|other| other.key == k.key) {
@@ -206,6 +242,7 @@ fn runs(ev: &Event, blocked: bool) -> bool {
     !blocked || ev.is_release()
 }
 
+#[cfg(windows)]
 fn blocked() -> bool {
     CLOSED.load(Ordering::SeqCst) || crate::session::locked()
 }
@@ -236,50 +273,72 @@ fn free_slot(queued: &mut Vec<(Uuid, usize, usize)>, device: Uuid, release: bool
     }
 }
 
+#[cfg(windows)]
 fn finger_free(down: &[Finger], device: Uuid) -> bool {
     down.len() < MAX_FINGERS && down.iter().filter(|f| f.device == device).count() < DEVICE_FINGERS
 }
 
+#[cfg(any(windows, test))]
 fn same_client(client: Client) -> bool {
     process::start_time(client.pid) == client.started
 }
 
+#[cfg(windows)]
 pub fn holding() -> bool {
     HOLDING.load(Ordering::SeqCst)
 }
 
+#[cfg(windows)]
 type Queued = (u32, u64, Uuid, Event);
 
+#[cfg(windows)]
 static CLOSED: AtomicBool = AtomicBool::new(false);
+#[cfg(windows)]
 static HOLDING: AtomicBool = AtomicBool::new(false);
+#[cfg(windows)]
 static QUEUED: Mutex<Vec<(Uuid, usize, usize)>> = Mutex::new(Vec::new());
+#[cfg(windows)]
 static GENERATION: AtomicU32 = AtomicU32::new(0);
+#[cfg(windows)]
 static SEQ: AtomicU64 = AtomicU64::new(0);
+#[cfg(windows)]
 static TX: OnceLock<SyncSender<Queued>> = OnceLock::new();
+#[cfg(windows)]
 static LEFT: Mutex<Vec<(Uuid, u64)>> = Mutex::new(Vec::new());
+#[cfg(windows)]
 static LET_GO_AT: Mutex<u32> = Mutex::new(0);
+#[cfg(windows)]
 static LET_GO: Condvar = Condvar::new();
+#[cfg(windows)]
 static PRESSED: AtomicU8 = AtomicU8::new(0);
+#[cfg(any(windows, test))]
 const RIGHT_BUTTON: u8 = 1 << 7;
+#[cfg(windows)]
 static BUSY_UNTIL: AtomicU64 = AtomicU64::new(0);
+#[cfg(windows)]
 static EPOCH: OnceLock<Instant> = OnceLock::new();
 
+#[cfg(windows)]
 fn clock_ms() -> u64 {
     EPOCH.get_or_init(Instant::now).elapsed().as_millis() as u64
 }
 
+#[cfg(any(windows, test))]
 fn busy_until(now: u64, wait: Duration) -> u64 {
     now + wait.as_millis() as u64
 }
 
+#[cfg(windows)]
 fn busy_for(wait: Duration) {
     BUSY_UNTIL.store(busy_until(clock_ms(), wait), Ordering::SeqCst);
 }
 
+#[cfg(any(windows, test))]
 fn restoring() -> Duration {
     STALE + window::UNHIDE_TIME + RESTORED
 }
 
+#[cfg(windows)]
 fn worker() -> &'static SyncSender<Queued> {
     TX.get_or_init(|| {
         let (tx, rx) = mpsc::sync_channel::<Queued>(QUEUE);
@@ -343,6 +402,7 @@ fn worker() -> &'static SyncSender<Queued> {
     })
 }
 
+#[cfg(windows)]
 fn deadman() {
     let mut fired = 0;
     loop {
@@ -364,6 +424,7 @@ fn overdue(deadline: u64, fired: &mut u64, now: u64) -> bool {
     due
 }
 
+#[cfg(windows)]
 fn lift_pressed() {
     let pressed = PRESSED.swap(0, Ordering::SeqCst);
     for key in held_keys(pressed) {
@@ -386,6 +447,7 @@ fn mark(pressed: &AtomicU8, bit: u8, down: bool) {
     }
 }
 
+#[cfg(windows)]
 fn send(device: Uuid, event: Event) -> bool {
     if CLOSED.load(Ordering::SeqCst) {
         return false;
@@ -408,22 +470,27 @@ fn send(device: Uuid, event: Event) -> bool {
     false
 }
 
+#[cfg(windows)]
 pub fn touch(owner: Uuid, device: Uuid, client: Client, finger: u32, x: f32, y: f32, phase: Phase) -> bool {
     send(device, Event::Touch { owner, client, finger, x: x.clamp(0.0, 1.0), y: y.clamp(0.0, 1.0), phase })
 }
 
+#[cfg(windows)]
 pub fn camera_drag(owner: Uuid, device: Uuid, client: Client, x: f32, y: f32, phase: Phase) -> bool {
     send(device, Event::Camera { owner, client, x: x.clamp(0.0, 1.0), y: y.clamp(0.0, 1.0), phase })
 }
 
+#[cfg(windows)]
 pub fn key(owner: Uuid, device: Uuid, client: Client, key: MoveKey, down: bool, repeat: bool) -> bool {
     send(device, Event::Key { owner, client, key, down, repeat })
 }
 
+#[cfg(windows)]
 pub fn release_all() {
     GENERATION.fetch_add(1, Ordering::SeqCst);
 }
 
+#[cfg(windows)]
 pub fn release_owner(owner: Uuid) {
     if TX.get().is_none() {
         return;
@@ -432,6 +499,7 @@ pub fn release_owner(owner: Uuid) {
     remember(&mut LEFT.lock().unwrap_or_else(PoisonError::into_inner), owner, at);
 }
 
+#[cfg(windows)]
 pub fn release_now(wait: Duration) {
     CLOSED.store(true, Ordering::SeqCst);
     if TX.get().is_none() {
@@ -443,6 +511,7 @@ pub fn release_now(wait: Duration) {
     lift_pressed();
 }
 
+#[cfg(windows)]
 fn touch_event(down: &mut Vec<Finger>, (owner, device): (Uuid, Uuid), client: Client, finger: u32, x: f32, y: f32, phase: Phase) {
     let known = down.iter().position(|f| f.owner == owner && f.phone == finger);
     match (phase, known) {
@@ -477,6 +546,7 @@ fn touch_event(down: &mut Vec<Finger>, (owner, device): (Uuid, Uuid), client: Cl
 }
 
 // While the right button is held Roblox pins the cursor and reads how far the mouse went.
+#[cfg(windows)]
 fn camera(drag: &mut Option<Drag>, owner: Uuid, client: Client, x: f32, y: f32, phase: Phase) {
     match drag_step(drag.as_ref().map(|d| (d.owner, d.pid)), owner, client.pid, phase) {
         DragStep::Ignore => {}
@@ -534,11 +604,13 @@ fn drag_step(current: Option<(Uuid, u32)>, owner: Uuid, pid: u32, phase: Phase) 
     }
 }
 
+#[cfg(windows)]
 fn right_button(down: bool) {
     mark(&PRESSED, RIGHT_BUTTON, down);
     mouse(0, 0, if down { MOUSEEVENTF_RIGHTDOWN } else { MOUSEEVENTF_RIGHTUP });
 }
 
+#[cfg(windows)]
 fn mouse(dx: i32, dy: i32, flags: MOUSE_EVENT_FLAGS) {
     let input = INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT { dx, dy, dwFlags: flags, ..Default::default() } } };
     // SAFETY: one fully initialised mouse INPUT and its size, as SendInput requires.
@@ -547,6 +619,7 @@ fn mouse(dx: i32, dy: i32, flags: MOUSE_EVENT_FLAGS) {
     }
 }
 
+#[cfg(windows)]
 fn hold(keys: &mut Vec<Key>, owner: Uuid, client: Client, key: MoveKey, down: bool, repeat: bool) {
     let known = keys.iter().position(|k| k.owner == owner && k.key == key);
     match (down, known) {
@@ -572,12 +645,14 @@ fn hold(keys: &mut Vec<Key>, owner: Uuid, client: Client, key: MoveKey, down: bo
     }
 }
 
+#[cfg(windows)]
 fn send_key(key: MoveKey, down: bool) {
     mark(&PRESSED, key.bit(), down);
     let flags = if down { KEYEVENTF_SCANCODE } else { KEYEVENTF_SCANCODE | KEYEVENTF_KEYUP };
     afk::key(VIRTUAL_KEY(0), key.scan(), flags);
 }
 
+#[cfg(windows)]
 fn lift(down: &mut Vec<Finger>, owner: Uuid, phone: u32) {
     let Some(i) = down.iter().position(|f| f.owner == owner && f.phone == phone) else { return };
     inject(down, Some((down[i].contact, POINTER_FLAG_UP)));
@@ -585,6 +660,7 @@ fn lift(down: &mut Vec<Finger>, owner: Uuid, phone: u32) {
 }
 
 // Windows wants every finger that is down in each frame.
+#[cfg(windows)]
 fn inject(down: &[Finger], change: Option<(u32, POINTER_FLAGS)>) {
     let frame: Vec<POINTER_TOUCH_INFO> = down
         .iter()
@@ -602,6 +678,7 @@ fn inject(down: &[Finger], change: Option<(u32, POINTER_FLAGS)>) {
     }
 }
 
+#[cfg(windows)]
 fn contact(id: u32, at: POINT, flags: POINTER_FLAGS) -> POINTER_TOUCH_INFO {
     POINTER_TOUCH_INFO {
         pointerInfo: POINTER_INFO { pointerType: PT_TOUCH, pointerId: id, pointerFlags: flags, ptPixelLocation: at, ..Default::default() },
@@ -613,11 +690,13 @@ fn contact(id: u32, at: POINT, flags: POINTER_FLAGS) -> POINTER_TOUCH_INFO {
     }
 }
 
+#[cfg(windows)]
 fn in_front(hwnd: HWND) -> bool {
     // SAFETY: reads which window is in front.
     unsafe { GetForegroundWindow() == hwnd }
 }
 
+#[cfg(windows)]
 fn front(client: Client) -> bool {
     if !same_client(client) || process::hung(client.pid) {
         return false;
@@ -643,6 +722,7 @@ fn front(client: Client) -> bool {
     ok && !blocked()
 }
 
+#[cfg(windows)]
 pub fn tap_key(client: Client, scan: u16) -> bool {
     if !front(client) {
         return false;
@@ -653,16 +733,19 @@ pub fn tap_key(client: Client, scan: u16) -> bool {
     true
 }
 
+#[cfg(windows)]
 fn cursor_on(hwnd: HWND) -> bool {
     cursor().is_some_and(|at| in_front(hwnd) && window::client_in_frame(hwnd).is_some_and(|(r, _)| inside(r, at)) && hits(hwnd, at))
 }
 
+#[cfg(windows)]
 fn cursor() -> Option<POINT> {
     let mut at = POINT::default();
     // SAFETY: writes the cursor's screen position into `at`.
     unsafe { GetCursorPos(&mut at) }.is_ok().then_some(at)
 }
 
+#[cfg(windows)]
 fn stop_at_edge(r: RECT, cur: POINT, dx: i32, dy: i32) -> (i32, i32) {
     if !inside(r, cur) {
         return (0, 0);
@@ -670,19 +753,23 @@ fn stop_at_edge(r: RECT, cur: POINT, dx: i32, dy: i32) -> (i32, i32) {
     ((cur.x + dx).min(r.right - 1).max(r.left) - cur.x, (cur.y + dy).min(r.bottom - 1).max(r.top) - cur.y)
 }
 
+#[cfg(windows)]
 fn inside(r: RECT, at: POINT) -> bool {
     (r.left..r.right).contains(&at.x) && (r.top..r.bottom).contains(&at.y)
 }
 
+#[cfg(windows)]
 fn hits(hwnd: HWND, at: POINT) -> bool {
     // SAFETY: reads which top-level window is at a screen point.
     unsafe { GetAncestor(WindowFromPoint(at), GA_ROOT) == hwnd }
 }
 
+#[cfg(windows)]
 fn point_at(hwnd: HWND, x: f32, y: f32) -> Option<POINT> {
     window::client_in_frame(hwnd).map(|(client, _)| scale(client, x, y))
 }
 
+#[cfg(windows)]
 fn scale(r: RECT, x: f32, y: f32) -> POINT {
     POINT {
         x: r.left + (x * (r.right - r.left - 1).max(0) as f32).round() as i32,
@@ -703,6 +790,7 @@ mod tests {
         assert_eq!(MoveKey::parse("Escape"), None);
     }
 
+    #[cfg(windows)]
     #[test]
     fn corners_of_the_picture_land_on_the_client_area() {
         let r = RECT { left: 100, top: 50, right: 900, bottom: 650 };
@@ -711,6 +799,7 @@ mod tests {
         assert_eq!(scale(r, 0.5, 0.5), POINT { x: 500, y: 350 });
     }
 
+    #[cfg(windows)]
     #[test]
     #[ignore]
     fn touch_injection_is_available() {
@@ -732,6 +821,7 @@ mod tests {
         assert_eq!(drag_step(None, mine, 7, Phase::Move), DragStep::Ignore);
     }
 
+    #[cfg(windows)]
     #[test]
     fn a_refreshed_key_that_was_let_go_is_not_pressed_again() {
         let mut keys = Vec::new();
@@ -744,9 +834,12 @@ mod tests {
         let me = Client { pid: std::process::id(), started: process::start_time(std::process::id()) };
         assert!(same_client(me));
         assert!(!same_client(Client { started: me.started.map(|t| t + 1), ..me }));
-        let mut keys = Vec::new();
-        hold(&mut keys, Uuid::new_v4(), Client { started: me.started.map(|t| t + 1), ..me }, MoveKey::W, true, false);
-        assert!(keys.is_empty());
+        #[cfg(windows)]
+        {
+            let mut keys = Vec::new();
+            hold(&mut keys, Uuid::new_v4(), Client { started: me.started.map(|t| t + 1), ..me }, MoveKey::W, true, false);
+            assert!(keys.is_empty());
+        }
     }
 
     #[test]
@@ -768,6 +861,7 @@ mod tests {
         assert_eq!(queued, vec![(other, 1, 0)]);
     }
 
+    #[cfg(windows)]
     #[test]
     fn one_device_holds_at_most_half_the_fingers() {
         let (greedy, other) = (Uuid::new_v4(), Uuid::new_v4());
@@ -782,6 +876,7 @@ mod tests {
     #[test]
     fn nothing_is_queued_once_roalt_is_exiting() {
         release_now(Duration::ZERO);
+        #[cfg(windows)]
         assert!(blocked());
         assert!(!key(Uuid::new_v4(), Uuid::new_v4(), Client::NONE, MoveKey::W, true, false));
         assert!(!touch(Uuid::new_v4(), Uuid::new_v4(), Client::NONE, 0, 0.5, 0.5, Phase::Up));
@@ -868,6 +963,7 @@ mod tests {
         assert_eq!(pressed.load(Ordering::SeqCst), MoveKey::Jump.bit());
     }
 
+    #[cfg(windows)]
     #[test]
     fn a_drag_point_is_on_the_client_area_only_inside_it() {
         let r = RECT { left: 100, top: 50, right: 900, bottom: 650 };
@@ -875,6 +971,7 @@ mod tests {
         assert!(!inside(r, POINT { x: 900, y: 300 }) && !inside(r, POINT { x: 500, y: 49 }));
     }
 
+    #[cfg(windows)]
     #[test]
     fn a_camera_turn_stops_at_the_client_edge_and_waits_while_the_cursor_is_off_it() {
         let r = RECT { left: 100, top: 50, right: 900, bottom: 650 };
@@ -886,6 +983,7 @@ mod tests {
         assert_eq!(stop_at_edge(r, POINT { x: 950, y: 350 }, -25, 0), (0, 0));
     }
 
+    #[cfg(windows)]
     #[test]
     fn a_contact_is_a_small_touch_around_the_point() {
         let c = contact(3, POINT { x: 10, y: 20 }, POINTER_FLAG_DOWN);

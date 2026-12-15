@@ -539,5 +539,16 @@
   "Every account it was given fit.": "บัญชีทั้งหมดที่ได้รับรันได้ครบ",
   "Find my limit stopped early. Alts that ran with MAIN smooth: {n}.": "การหาขีดจำกัดของฉันหยุดก่อนกำหนด บัญชีรองที่รันโดย MAIN ยังลื่น: {n}",
   "Find my limit is done. Alts that ran with MAIN smooth: {n}.": "การหาขีดจำกัดของฉันเสร็จแล้ว บัญชีรองที่รันโดย MAIN ยังลื่น: {n}",
-  "{agent} used {action}": "{agent} ใช้ {action}"
+  "{agent} used {action}": "{agent} ใช้ {action}",
+  "Your QA sign-in ended. Sign in again.": "การลงชื่อเข้าใช้ QA ของคุณหมดอายุแล้ว ลงชื่อเข้าใช้อีกครั้ง",
+  "This Roblox account isn't QA in RoALT Community.": "บัญชี Roblox นี้ไม่ใช่ QA ใน RoALT Community",
+  "Roblox didn't accept the sign-in. Try again.": "Roblox ไม่ยอมรับการลงชื่อเข้าใช้ ลองอีกครั้ง",
+  "Too many sign-in attempts. Try again in a few minutes.": "พยายามลงชื่อเข้าใช้หลายครั้งเกินไป ลองอีกครั้งในอีกไม่กี่นาที",
+  "This QA build was withdrawn.": "บิลด์ QA นี้ถูกถอนออกแล้ว",
+  "The downloaded QA build didn't match what the QA server listed.": "บิลด์ QA ที่ดาวน์โหลดไม่ตรงกับที่เซิร์ฟเวอร์ QA ระบุไว้",
+  "RoALT's QA server can't be reached. Try again later.": "ไม่สามารถติดต่อเซิร์ฟเวอร์ QA ของ RoALT ได้ ลองอีกครั้งภายหลัง",
+  "Sign-in was cancelled.": "ยกเลิกการลงชื่อเข้าใช้แล้ว",
+  "This QA build is locked. Sign in with Roblox, or go back to stable.": "บิลด์ QA นี้ถูกล็อก ลงชื่อเข้าใช้ด้วย Roblox หรือกลับไปเวอร์ชันเสถียร",
+  "This data was made by a QA build, and stable RoALT can't open it. Keep it and wait for the next stable release, or start fresh.": "ข้อมูลนี้สร้างโดยบิลด์ QA และ RoALT เวอร์ชันเสถียรเปิดไม่ได้ เก็บไว้แล้วรอเวอร์ชันเสถียรถัดไป หรือเริ่มใหม่",
+  "RoALT couldn't finish putting back your data from before QA: {why}\n\nRestart RoALT to try again.": "RoALT คืนข้อมูลก่อนเข้าร่วม QA ไม่สำเร็จ: {why}\n\nรีสตาร์ท RoALT เพื่อลองอีกครั้ง"
 }

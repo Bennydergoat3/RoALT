@@ -182,6 +182,7 @@ pub struct GroupInfo {
 #[derive(Deserialize, Debug, Default)]
 #[serde(default)]
 pub struct RoleInfo {
+    pub id: Option<i64>,
     pub name: Option<String>,
 }
 

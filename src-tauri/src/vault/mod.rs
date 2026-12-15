@@ -13,7 +13,7 @@ use zeroize::Zeroizing;
 use crate::error::{AppError, Result};
 use crate::model::VaultMode;
 
-pub use dpapi::{protect_with, unprotect_with};
+pub use dpapi::{os_keyring_available, protect_with, unprotect_with};
 pub use hello::{hello_available, windows_hello};
 
 #[derive(Clone)]
@@ -82,6 +82,22 @@ impl Vault {
         let key = Zeroizing::new(master::random_bytes::<32>());
         let rec = wrap_dpapi(&key)?;
         Ok((Vault::with(VaultMode::Dpapi, Some(key)), rec))
+    }
+
+    /// Starts locked in Master mode with no persisted record yet (used on Linux when no Secret Service keyring is available).
+    pub fn create_pending_master() -> Vault {
+        Vault::with(VaultMode::Master, None)
+    }
+
+    pub fn initialize_master(&self, new_password: Option<&str>) -> Result<VaultRecord> {
+        let pw = long_enough(new_password)?;
+        let key = Zeroizing::new(master::random_bytes::<32>());
+        let rec = wrap_master(&key, pw)?;
+        let mut g = self.guard();
+        g.mode = VaultMode::Master;
+        g.key = Some(key);
+        g.last_activity = Instant::now();
+        Ok(rec)
     }
 
     pub fn open(rec: &VaultRecord) -> Result<Vault> {

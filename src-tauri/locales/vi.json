@@ -539,5 +539,16 @@
   "Every account it was given fit.": "Mọi tài khoản được giao đều vừa.",
   "Find my limit stopped early. Alts that ran with MAIN smooth: {n}.": "Tìm giới hạn của tôi đã dừng sớm. Số acc phụ chạy mà MAIN vẫn mượt: {n}.",
   "Find my limit is done. Alts that ran with MAIN smooth: {n}.": "Tìm giới hạn của tôi đã xong. Số acc phụ chạy mà MAIN vẫn mượt: {n}.",
-  "{agent} used {action}": "{agent} đã dùng {action}"
+  "{agent} used {action}": "{agent} đã dùng {action}",
+  "Your QA sign-in ended. Sign in again.": "Phiên đăng nhập QA của bạn đã hết. Hãy đăng nhập lại.",
+  "This Roblox account isn't QA in RoALT Community.": "Tài khoản Roblox này không phải QA trong RoALT Community.",
+  "Roblox didn't accept the sign-in. Try again.": "Roblox không chấp nhận đăng nhập. Hãy thử lại.",
+  "Too many sign-in attempts. Try again in a few minutes.": "Quá nhiều lần thử đăng nhập. Hãy thử lại sau vài phút.",
+  "This QA build was withdrawn.": "Bản QA này đã bị thu hồi.",
+  "The downloaded QA build didn't match what the QA server listed.": "Bản QA đã tải xuống không khớp với thông tin máy chủ QA đưa ra.",
+  "RoALT's QA server can't be reached. Try again later.": "Không thể kết nối máy chủ QA của RoALT. Hãy thử lại sau.",
+  "Sign-in was cancelled.": "Đã hủy đăng nhập.",
+  "This QA build is locked. Sign in with Roblox, or go back to stable.": "Bản QA này đã bị khóa. Hãy đăng nhập bằng Roblox hoặc quay lại bản ổn định.",
+  "This data was made by a QA build, and stable RoALT can't open it. Keep it and wait for the next stable release, or start fresh.": "Dữ liệu này do bản QA tạo ra và RoALT bản ổn định không mở được. Hãy giữ lại và chờ bản ổn định tiếp theo, hoặc bắt đầu lại.",
+  "RoALT couldn't finish putting back your data from before QA: {why}\n\nRestart RoALT to try again.": "RoALT không thể khôi phục xong dữ liệu trước khi tham gia QA: {why}\n\nKhởi động lại RoALT để thử lại."
 }

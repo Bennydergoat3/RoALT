@@ -3,7 +3,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Manager};
+#[cfg(windows)]
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, REG_SZ, RegSetKeyValueW};
+#[cfg(windows)]
 use windows::core::HSTRING;
 
 use super::{client, client_settings, update};
@@ -13,6 +15,7 @@ use crate::model::{LaunchInfo, LaunchTarget, LauncherKind, RobloxLauncher};
 use crate::vault::Secret;
 
 const SCHEMES: [&str; 2] = ["roblox-player", "roblox"];
+#[cfg(windows)]
 const BEFORE: &str = "RoALTBefore";
 const HOLD: &str = "roblox_links";
 
@@ -64,6 +67,7 @@ pub fn set(s: &App, path: &str) -> Result<LauncherKind> {
     Ok(pick.kind)
 }
 
+#[cfg(windows)]
 fn command(kind: LauncherKind, exe: &Path) -> String {
     let exe = exe.display();
     match kind {
@@ -73,6 +77,7 @@ fn command(kind: LauncherKind, exe: &Path) -> String {
     }
 }
 
+#[cfg(windows)]
 fn write(kind: LauncherKind, exe: &Path) -> Result<()> {
     let command = command(kind, exe);
     for scheme in SCHEMES {
@@ -91,6 +96,7 @@ fn write(kind: LauncherKind, exe: &Path) -> Result<()> {
     Ok(())
 }
 
+#[cfg(windows)]
 fn reg_set(key: &str, name: Option<&str>, value: &str) -> Result<()> {
     let (key, name) = (HSTRING::from(key), name.map(HSTRING::from));
     let data: Vec<u16> = value.encode_utf16().chain([0]).collect();
@@ -100,6 +106,89 @@ fn reg_set(key: &str, name: Option<&str>, value: &str) -> Result<()> {
         RegSetKeyValueW(HKEY_CURRENT_USER, &key, name.as_ref().map_or(windows::core::PCWSTR::null(), |n| windows::core::PCWSTR(n.as_ptr())), REG_SZ.0, Some(data.as_ptr().cast()), (data.len() * 2) as u32)
     };
     r.ok().map_err(|e| AppError::Internal(tr!("Could not change which program opens Roblox links: {why}", why = e)))
+}
+
+#[cfg(target_os = "macos")]
+fn write(kind: LauncherKind, exe: &Path) -> Result<()> {
+    use objc2_core_foundation::CFString;
+    #[link(name = "CoreServices", kind = "framework")]
+    unsafe extern "C" {
+        fn LSSetDefaultHandlerForURLScheme(in_url_scheme: &CFString, in_handler_bundle_id: &CFString) -> i32;
+    }
+    let bundle_id = match kind {
+        LauncherKind::Roalt => "com.inspectsoftware.roalt".to_owned(),
+        LauncherKind::Roblox => "com.roblox.RobloxPlayer".to_owned(),
+        LauncherKind::Bootstrapper => bundle_id_of(exe).unwrap_or_else(|| "com.roblox.RobloxPlayer".to_owned()),
+    };
+    let cf_bundle = CFString::from_str(&bundle_id);
+    for scheme in SCHEMES {
+        let cf_scheme = CFString::from_str(scheme);
+        // SAFETY: valid CFString references passed to CoreServices LaunchServices.
+        let status = unsafe { LSSetDefaultHandlerForURLScheme(&cf_scheme, &cf_bundle) };
+        if status != 0 {
+            return Err(AppError::Internal(tr!(
+                "Could not change which program opens Roblox links: {why}",
+                why = format!("OSStatus {status}")
+            )));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn bundle_id_of(exe: &Path) -> Option<String> {
+    let app = if exe.extension().is_some_and(|e| e.eq_ignore_ascii_case("app")) {
+        exe.to_path_buf()
+    } else {
+        client::app_bundle_of(exe)?
+    };
+    let val = plist::Value::from_file(app.join("Contents/Info.plist")).ok()?;
+    val.as_dictionary()?.get("CFBundleIdentifier")?.as_string().map(str::to_owned)
+}
+
+#[cfg(target_os = "linux")]
+fn write(kind: LauncherKind, exe: &Path) -> Result<()> {
+    use std::path::PathBuf;
+    use std::process::Command;
+    let desktop_id = match kind {
+        LauncherKind::Roalt => {
+            let apps_dir = std::env::var_os("XDG_DATA_HOME")
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from)
+                .or_else(|| crate::platform::home_dir().map(|h| h.join(".local/share")))
+                .ok_or_else(|| AppError::Internal("Could not determine XDG_DATA_HOME.".into()))?
+                .join("applications");
+            std::fs::create_dir_all(&apps_dir)?;
+            let exec = exe.display();
+            let desktop = format!(
+                "[Desktop Entry]\nType=Application\nName=RoALT\nExec=\"{exec}\" %u\nIcon=roalt\nTerminal=false\nCategories=Game;Utility;\nMimeType=x-scheme-handler/roalt;x-scheme-handler/roblox-player;x-scheme-handler/roblox;\n"
+            );
+            std::fs::write(apps_dir.join("roalt.desktop"), desktop)?;
+            let _ = Command::new("update-desktop-database").arg(&apps_dir).status();
+            "roalt.desktop".to_owned()
+        }
+        LauncherKind::Roblox | LauncherKind::Bootstrapper => {
+            let s = exe.to_string_lossy().to_ascii_lowercase();
+            if s.contains("cordial") {
+                "io.github.luohoa97.Cordial.desktop".to_owned()
+            } else {
+                "org.vinegarhq.Sober.desktop".to_owned()
+            }
+        }
+    };
+    for scheme in SCHEMES {
+        let status = Command::new("xdg-mime")
+            .args(["default", &desktop_id, &format!("x-scheme-handler/{scheme}")])
+            .status()
+            .map_err(|e| AppError::Internal(tr!("Could not change which program opens Roblox links: {why}", why = e)))?;
+        if !status.success() {
+            return Err(AppError::Internal(tr!(
+                "Could not change which program opens Roblox links: {why}",
+                why = format!("xdg-mime exited with {:?}", status.code())
+            )));
+        }
+    }
+    Ok(())
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -172,6 +261,7 @@ pub async fn started() {
 
 async fn start(app: &AppHandle, link: &Secret) -> Result<()> {
     let s = app.state::<App>();
+    crate::qa::guard(&s.db)?;
     if s.update.installing() {
         return Err(AppError::Invalid(tr!("Roblox is being installed. Launch again once it is done.")));
     }
@@ -255,6 +345,7 @@ fn tracker_id(link: &str) -> Option<i64> {
 mod tests {
     use super::*;
 
+    #[cfg(windows)]
     #[test]
     fn commands_for_each_launcher() {
         let exe = Path::new(r"C:\X\a.exe");
@@ -297,6 +388,7 @@ mod tests {
         assert_eq!(launch_link(&format!("{LAUNCH_PREFIX}{}", "a".repeat(8192))), None, "too long");
     }
 
+    #[cfg(windows)]
     #[test]
     fn writes_a_value_in_a_new_key() {
         use windows::Win32::System::Registry::{RegDeleteKeyW, RegDeleteTreeW};

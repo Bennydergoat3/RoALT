@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import { useQueryClient } from "@tanstack/react-query";
 import { open as openFile } from "@tauri-apps/plugin-dialog";
 import { api, asError, type AccountSummary, type ImportReport } from "../../api";
-import { qk, useGroups } from "../../data";
+import { qk, useGroups, usePlatformCaps } from "../../data";
 import { fmtList, t, tx } from "../../i18n";
 import { Button } from "../../ui/Button";
 import { Segmented } from "../../ui/controls";
@@ -59,6 +59,7 @@ export function AddAccountDialog({ open, startOn = "login", firstRun = false, gr
   onAdded: (a: AccountSummary, group: number | null) => void;
 }) {
   const qc = useQueryClient();
+  const caps = usePlatformCaps();
   const groups = useGroups().data ?? [];
   const [into, setInto] = useState("");
   const gid = groups.some((g) => String(g.id) === into) ? Number(into) : null;
@@ -368,12 +369,14 @@ export function AddAccountDialog({ open, startOn = "login", firstRun = false, gr
                 busy && <div className="live-bar" role="status" aria-label={t("accounts.add.importing")} />
               )}
               {alert}
-              <div className="flex flex-col items-start gap-1.5">
-                <Button icon="upload" disabled={busy} aria-describedby="acc-ram-hint" onClick={fromRam}>
-                  {t("accounts.add.ramImportEllipsis")}
-                </Button>
-                <p id="acc-ram-hint" className="text-[13px] text-fg-3">{t("accounts.add.ramHint")}</p>
-              </div>
+              {caps.ramImport && (
+                <div className="flex flex-col items-start gap-1.5">
+                  <Button icon="upload" disabled={busy} aria-describedby="acc-ram-hint" onClick={fromRam}>
+                    {t("accounts.add.ramImportEllipsis")}
+                  </Button>
+                  <p id="acc-ram-hint" className="text-[13px] text-fg-3">{t("accounts.add.ramHint")}</p>
+                </div>
+              )}
               <div className="flex justify-end gap-2 pt-1">
                 <Button onClick={onClose}>{t("common.cancel")}</Button>
                 <Button type="submit" variant="primary" busy={busy} disabled={!busy && !many.trim()}>

@@ -4,7 +4,9 @@ use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, LogicalSize, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
 use tauri_plugin_window_state::{StateFlags, WindowExt};
+#[cfg(windows)]
 use windows::Win32::Foundation::HWND;
+#[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos};
 
 const SPLASH: (f64, f64) = (440.0, 300.0);
@@ -106,30 +108,49 @@ fn grow(app: &AppHandle, fallback: bool) {
             target.rect
         }
     };
-    // Tauri's HWND comes from its own `windows` version.
-    let hwnd = w.hwnd().map(|h| HWND(h.0 as _)).inspect_err(|e| log::debug!("splash: no hwnd: {e}"));
-    if let Ok(hwnd) = hwnd {
+    #[cfg(windows)]
+    {
+        // Tauri's HWND comes from its own `windows` version.
+        let hwnd = w.hwnd().map(|h| HWND(h.0 as _)).inspect_err(|e| log::debug!("splash: no hwnd: {e}"));
+        if let Ok(hwnd) = hwnd {
+            let start = Instant::now();
+            loop {
+                let t = (start.elapsed().as_secs_f64() / GROW.as_secs_f64()).min(1.0);
+                let r = lerp(from, target.rect, t);
+                // SAFETY: moves and sizes our own top-level window.
+                let _ = unsafe { SetWindowPos(hwnd, None, r.x, r.y, r.w, r.h, SWP_NOZORDER | SWP_NOACTIVATE) };
+                if t >= 1.0 {
+                    break;
+                }
+                sleep(FRAME);
+            }
+        } else {
+            place_window(&w, target.rect);
+        }
+    }
+    #[cfg(not(windows))]
+    {
         let start = Instant::now();
         loop {
             let t = (start.elapsed().as_secs_f64() / GROW.as_secs_f64()).min(1.0);
             let r = lerp(from, target.rect, t);
-            // SAFETY: moves and sizes our own top-level window.
-            let _ = unsafe { SetWindowPos(hwnd, None, r.x, r.y, r.w, r.h, SWP_NOZORDER | SWP_NOACTIVATE) };
+            place_window(&w, r);
             if t >= 1.0 {
                 break;
             }
             sleep(FRAME);
         }
-    } else {
-        let r = target.rect;
-        if let Err(e) = w.set_size(PhysicalSize::new(r.w as u32, r.h as u32)) {
-            log::warn!("splash: could not size the window: {e}");
-        }
-        if let Err(e) = w.set_position(PhysicalPosition::new(r.x, r.y)) {
-            log::warn!("splash: could not place the window: {e}");
-        }
     }
     settle(&w, target.maximized);
+}
+
+fn place_window(w: &WebviewWindow, r: Rect) {
+    if let Err(e) = w.set_size(PhysicalSize::new(r.w.max(1) as u32, r.h.max(1) as u32)) {
+        log::warn!("splash: could not size the window: {e}");
+    }
+    if let Err(e) = w.set_position(PhysicalPosition::new(r.x, r.y)) {
+        log::warn!("splash: could not place the window: {e}");
+    }
 }
 
 fn settle(w: &WebviewWindow, maximized: bool) {

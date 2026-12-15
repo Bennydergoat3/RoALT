@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, type AccountSummary, type Settings } from "../../api";
-import { qk, useMultiStatus, useSetSettings, useVault } from "../../data";
+import { qk, useMultiStatus, usePlatformCaps, useSetSettings, useVault } from "../../data";
 import { LANGUAGES, t } from "../../i18n";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "../../ui/Button";
@@ -11,7 +11,7 @@ import { Icon, type IconName } from "../../ui/Icon";
 import { toastError } from "../../ui/Toast";
 import { ACCENTS } from "../settings/rows/appearance";
 import { VaultFlowDialog } from "../vault/VaultFlowDialog";
-import { QA } from "./qa";
+import { REPLAY_BUILD } from "./replay";
 import "./onboarding.css";
 
 const STEPS = ["welcome", "look", "safe", "use", "account", "done"] as const;
@@ -93,13 +93,14 @@ function Welcome() {
   return (
     <>
       <Head icon="accounts" title={t("onboarding.welcome.title")} text={t("onboarding.welcome.text")} />
-      {QA && <p className="onb-qa">{t("onboarding.qa")}</p>}
+      {REPLAY_BUILD && <p className="onb-qa">{t("onboarding.qa")}</p>}
     </>
   );
 }
 
 function Look({ settings }: { settings: Settings }) {
   const set = useSetSettings();
+  const os = usePlatformCaps().os;
   const theme = settings.theme === "custom" ? "system" : settings.theme;
   return (
     <>
@@ -110,7 +111,7 @@ function Look({ settings }: { settings: Settings }) {
           <Select
             value={settings.language}
             onChange={(language) => set.mutate({ language })}
-            options={[{ value: "", label: t("settings.languageWindows") }, ...LANGUAGES.map(([value, text]) => ({ value: value as string, label: text, lang: value }))]}
+            options={[{ value: "", label: t(os === "macos" ? "settings.languageMacos" : os === "linux" ? "settings.languageLinux" : "settings.languageWindows") }, ...LANGUAGES.map(([value, text]) => ({ value: value as string, label: text, lang: value }))]}
           />
         </label>
         <div className="onb-field">
@@ -160,12 +161,22 @@ function Card({ on, title, text, tag, onPick }: { on: boolean; title: string; te
 
 function Safe() {
   const mode = useVault().data?.mode ?? "dpapi";
+  const caps = usePlatformCaps();
+  const os = caps.os;
   const [setting, setSetting] = useState(false);
   return (
     <>
       <Head icon="lock" title={t("onboarding.safe.title")} text={t("onboarding.safe.text")} />
       <div className="onb-cards">
-        <Card on={mode === "dpapi"} title={t("onboarding.safe.windows")} text={t("onboarding.safe.windowsText")} tag={t("common.default")} onPick={() => {}} />
+        {caps.osKeyring && (
+          <Card
+            on={mode === "dpapi"}
+            title={t(os === "macos" ? "onboarding.safe.macos" : os === "linux" ? "onboarding.safe.linux" : "onboarding.safe.windows")}
+            text={t(os === "macos" ? "onboarding.safe.macosText" : os === "linux" ? "onboarding.safe.linuxText" : "onboarding.safe.windowsText")}
+            tag={t("common.default")}
+            onPick={() => {}}
+          />
+        )}
         <Card on={mode === "master"} title={t("onboarding.safe.master")} text={t("onboarding.safe.masterText")} onPick={() => mode !== "master" && setSetting(true)} />
       </div>
       {mode === "master" && <p className="text-[13px] text-fg-3">{t("onboarding.safe.change")}</p>}

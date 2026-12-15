@@ -1,15 +1,31 @@
+#[cfg(windows)]
 use std::fs::{File, OpenOptions};
 use std::io;
+#[cfg(not(windows))]
+use std::io::{Read, Write};
+#[cfg(windows)]
 use std::os::windows::fs::OpenOptionsExt;
+#[cfg(windows)]
 use std::os::windows::io::AsRawHandle;
+#[cfg(not(windows))]
+use std::os::unix::net::UnixStream;
 use std::time::Duration;
 
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager};
+#[cfg(windows)]
 use windows::Win32::Foundation::{CloseHandle, ERROR_IO_PENDING, HANDLE, WAIT_OBJECT_0};
+#[cfg(windows)]
 use windows::Win32::Storage::FileSystem::{FILE_FLAG_OVERLAPPED, ReadFile, WriteFile};
+#[cfg(windows)]
 use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
+#[cfg(windows)]
 use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
+
+#[cfg(windows)]
+type Pipe = File;
+#[cfg(not(windows))]
+type Pipe = UnixStream;
 
 use crate::App;
 use crate::commands::{cached_game, now_ms};
@@ -35,6 +51,7 @@ fn frame(op: u32, body: &Value) -> Vec<u8> {
     b
 }
 
+#[cfg(windows)]
 fn overlapped_io(pipe: &File, op: impl FnOnce(HANDLE, *mut OVERLAPPED) -> windows::core::Result<()>) -> io::Result<usize> {
     let h = HANDLE(pipe.as_raw_handle());
     // SAFETY: `CancelIoEx` + `GetOverlappedResult(wait=true)` leave the kernel done with `ov` and the buffer before this frame unwinds; the event is closed before returning.
@@ -65,7 +82,8 @@ fn overlapped_io(pipe: &File, op: impl FnOnce(HANDLE, *mut OVERLAPPED) -> window
     }
 }
 
-fn write_all_timeout(pipe: &File, mut buf: &[u8]) -> io::Result<()> {
+#[cfg(windows)]
+fn write_all_timeout(pipe: &Pipe, mut buf: &[u8]) -> io::Result<()> {
     while !buf.is_empty() {
         let n = overlapped_io(pipe, |h, ov| unsafe { WriteFile(h, Some(buf), None, Some(ov)) })?;
         if n == 0 {
@@ -76,7 +94,8 @@ fn write_all_timeout(pipe: &File, mut buf: &[u8]) -> io::Result<()> {
     Ok(())
 }
 
-fn read_exact_timeout(pipe: &File, mut buf: &mut [u8]) -> io::Result<()> {
+#[cfg(windows)]
+fn read_exact_timeout(pipe: &Pipe, mut buf: &mut [u8]) -> io::Result<()> {
     while !buf.is_empty() {
         let n = overlapped_io(pipe, |h, ov| unsafe { ReadFile(h, Some(buf), None, Some(ov)) })?;
         if n == 0 {
@@ -87,7 +106,17 @@ fn read_exact_timeout(pipe: &File, mut buf: &mut [u8]) -> io::Result<()> {
     Ok(())
 }
 
-fn read_frame(pipe: &File) -> io::Result<(u32, Value)> {
+#[cfg(not(windows))]
+fn write_all_timeout(mut pipe: &Pipe, buf: &[u8]) -> io::Result<()> {
+    pipe.write_all(buf)
+}
+
+#[cfg(not(windows))]
+fn read_exact_timeout(mut pipe: &Pipe, buf: &mut [u8]) -> io::Result<()> {
+    pipe.read_exact(buf)
+}
+
+fn read_frame(pipe: &Pipe) -> io::Result<(u32, Value)> {
     let mut head = [0u8; 8];
     read_exact_timeout(pipe, &mut head)?;
     let op = u32::from_le_bytes(head[..4].try_into().unwrap());
@@ -107,7 +136,8 @@ fn read_frame(pipe: &File) -> io::Result<(u32, Value)> {
     Ok((op, v))
 }
 
-fn connect() -> Option<File> {
+#[cfg(windows)]
+fn connect() -> Option<Pipe> {
     (0..10).find_map(|n| {
         let pipe = OpenOptions::new()
             .read(true)
@@ -125,7 +155,39 @@ fn connect() -> Option<File> {
     })
 }
 
-fn send(pipe: &File, activity: &Value, nonce: u64) -> io::Result<()> {
+#[cfg(not(windows))]
+fn connect() -> Option<Pipe> {
+    let timeout = Duration::from_millis(u64::from(IO_TIMEOUT_MS));
+    let mut dirs: Vec<std::path::PathBuf> = Vec::new();
+    if let Some(rt) = std::env::var_os("XDG_RUNTIME_DIR").filter(|v| !v.is_empty()).map(std::path::PathBuf::from) {
+        dirs.push(rt.clone());
+        dirs.push(rt.join("app").join("com.discordapp.Discord"));
+        dirs.push(rt.join("app").join("dev.vencord.Vesktop"));
+        dirs.push(rt.join("snap.discord"));
+    }
+    for k in ["TMPDIR", "TMP", "TEMP"] {
+        if let Some(d) = std::env::var_os(k).filter(|v| !v.is_empty()).map(std::path::PathBuf::from) {
+            dirs.push(d);
+        }
+    }
+    dirs.push(std::path::PathBuf::from("/tmp"));
+    for dir in dirs {
+        for n in 0..10 {
+            let Ok(pipe) = UnixStream::connect(dir.join(format!("discord-ipc-{n}"))) else { continue };
+            let _ = pipe.set_read_timeout(Some(timeout));
+            let _ = pipe.set_write_timeout(Some(timeout));
+            let shook = write_all_timeout(&pipe, &frame(HANDSHAKE, &json!({ "v": 1, "client_id": CLIENT_ID })))
+                .and_then(|()| read_frame(&pipe));
+            match shook {
+                Ok(_) => return Some(pipe),
+                Err(e) => log::debug!("discord presence: handshake on socket {n} failed: {e}"),
+            }
+        }
+    }
+    None
+}
+
+fn send(pipe: &Pipe, activity: &Value, nonce: u64) -> io::Result<()> {
     let cmd = json!({
         "cmd": "SET_ACTIVITY",
         "args": { "pid": std::process::id(), "activity": activity },
@@ -322,7 +384,7 @@ fn game_of(s: &App, place_id: i64) -> Option<(String, Option<String>)> {
 
 pub fn spawn(app: AppHandle) {
     std::thread::spawn(move || {
-        let mut pipe: Option<File> = None;
+        let mut pipe: Option<Pipe> = None;
         let mut shown: Option<Presence> = None;
         let mut since = now_ms();
         let mut nonce = 0u64;

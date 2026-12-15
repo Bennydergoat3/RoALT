@@ -1,6 +1,6 @@
 [package]
 name = "roalt"
-version = "1.7.0"
+version = "1.8.0"
 description = "Local-only Roblox account manager"
 authors = ["inspectsoftware"]
 license = "MIT"
@@ -12,7 +12,7 @@ tauri-build = { version = "2.7", features = [] }
 
 [dependencies]
 # unstable: child webviews (`Window::add_child`).
-tauri = { version = "2.12", default-features = false, features = ["wry", "common-controls-v6", "dynamic-acl", "tray-icon", "unstable"] }
+tauri = { version = "2.12", default-features = false, features = ["wry", "common-controls-v6", "dynamic-acl", "tray-icon", "image-png", "unstable"] }
 tauri-plugin-single-instance = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-dialog = "2"
@@ -33,7 +33,7 @@ aes-gcm = { version = "0.11", features = ["zeroize"] }
 argon2 = { version = "0.6", features = ["zeroize"] }
 getrandom = "0.4"
 zeroize = { version = "1.9", features = ["serde"] }
-uuid = { version = "1", features = ["v4", "serde"] }
+uuid = { version = "1", features = ["v4", "v5", "serde"] }
 url = "2"
 regex = "1"
 ts-rs = "12"
@@ -112,6 +112,85 @@ windows = { version = "0.62", features = [
 ] }
 windows-future = "0.3"
 webview2-com = "0.39"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+plist = "1"
+block2 = "0.6"
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", features = [
+  "NSArray",
+  "NSData",
+  "NSDate",
+  "NSDictionary",
+  "NSDistributedNotificationCenter",
+  "NSError",
+  "NSHTTPCookie",
+  "NSLocale",
+  "NSNotification",
+  "NSObject",
+  "NSOperation",
+  "NSProcessInfo",
+  "NSString",
+  "NSURL",
+  "NSUUID",
+  "block2",
+] }
+objc2-app-kit = { version = "0.3", features = [
+  "NSAlert",
+  "NSApplication",
+  "NSRunningApplication",
+  "NSView",
+  "NSWindow",
+  "NSWorkspace",
+  "block2",
+] }
+objc2-web-kit = { version = "0.3", features = [
+  "WKHTTPCookieStore",
+  "WKNavigation",
+  "WKUserContentController",
+  "WKUserScript",
+  "WKWebView",
+  "WKWebViewConfiguration",
+  "WKWebsiteDataStore",
+  "block2",
+] }
+objc2-core-foundation = { version = "0.3", features = [
+  "CFArray",
+  "CFBase",
+  "CFCGTypes",
+  "CFDictionary",
+  "CFNumber",
+  "CFString",
+  "CFURL",
+] }
+objc2-core-graphics = { version = "0.3", features = [
+  "CGBitmapContext",
+  "CGColorSpace",
+  "CGContext",
+  "CGDirectDisplay",
+  "CGError",
+  "CGEvent",
+  "CGEventSource",
+  "CGEventTypes",
+  "CGGeometry",
+  "CGImage",
+  "CGRemoteOperation",
+  "CGWindow",
+  "CGWindowLevel",
+] }
+objc2-metal = "0.3"
+security-framework = "3"
+security-framework-sys = "2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.18"
+image = { version = "0.25", default-features = false, features = ["png"] }
+oo7 = { version = "0.7", default-features = false, features = ["tokio", "native_crypto"] }
+x11rb = { version = "0.13", features = ["xtest", "screensaver", "shm"] }
+zbus = { version = "5", default-features = false, features = ["tokio"] }
 
 [profile.dev]
 debug = "line-tables-only"

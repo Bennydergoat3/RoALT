@@ -573,5 +573,16 @@
   "Every account it was given fit.": "Stali su svi nalozi koje je dobio.",
   "Find my limit stopped early. Alts that ran with MAIN smooth: {n}.": "Nađi moju granicu je stao ranije. Altova koji su radili uz glatki MAIN: {n}.",
   "Find my limit is done. Alts that ran with MAIN smooth: {n}.": "Nađi moju granicu je gotov. Altova koji su radili uz glatki MAIN: {n}.",
-  "{agent} used {action}": "{agent} je koristio {action}"
+  "{agent} used {action}": "{agent} je koristio {action}",
+  "Your QA sign-in ended. Sign in again.": "Tvoja QA prijava je istekla. Prijavi se ponovo.",
+  "This Roblox account isn't QA in RoALT Community.": "Ovaj Roblox račun nije QA u RoALT Community.",
+  "Roblox didn't accept the sign-in. Try again.": "Roblox nije prihvatio prijavu. Pokušaj ponovo.",
+  "Too many sign-in attempts. Try again in a few minutes.": "Previše pokušaja prijave. Pokušaj ponovo za nekoliko minuta.",
+  "This QA build was withdrawn.": "Ova QA verzija je povučena.",
+  "The downloaded QA build didn't match what the QA server listed.": "Preuzeta QA verzija se ne poklapa s onom koju je naveo QA server.",
+  "RoALT's QA server can't be reached. Try again later.": "RoALT-ov QA server nije dostupan. Pokušaj kasnije.",
+  "Sign-in was cancelled.": "Prijava je otkazana.",
+  "This QA build is locked. Sign in with Roblox, or go back to stable.": "Ova QA verzija je zaključana. Prijavi se putem Robloxa ili se vrati na stabilnu.",
+  "This data was made by a QA build, and stable RoALT can't open it. Keep it and wait for the next stable release, or start fresh.": "Ove podatke je napravila QA verzija i stabilni RoALT ih ne može otvoriti. Zadrži ih i sačekaj sljedeću stabilnu verziju, ili počni ispočetka.",
+  "RoALT couldn't finish putting back your data from before QA: {why}\n\nRestart RoALT to try again.": "RoALT nije uspio vratiti tvoje podatke od prije QA: {why}\n\nPonovo pokreni RoALT da pokušaš opet."
 }

@@ -34,6 +34,7 @@ pub fn vault_status(s: State<'_, App>) -> Result<VaultStatus> {
     Ok(VaultStatus {
         mode: s.vault.mode(),
         locked: s.vault.is_locked(),
+        needs_master_setup: s.db.vault_record()?.is_none(),
         accounts: s.db.account_count()?,
         auto_lock_minutes: s.db.settings()?.auto_lock_minutes,
         has_recovery: s.db.recovery_record()?.is_some(),
@@ -145,7 +146,27 @@ pub async fn vault_set_mode(
     current_password: Option<String>,
     new_password: Option<String>,
 ) -> Result<()> {
-    let rec = s.db.vault_record()?.ok_or(AppError::Internal("vault record missing".into()))?;
+    let existing = s.db.vault_record()?;
+    let Some(rec) = existing else {
+        if mode != VaultMode::Master {
+            return Err(AppError::Invalid(
+                "A master password is required when no OS keyring service is available.".into(),
+            ));
+        }
+        let handle = app.clone();
+        blocking(move || -> Result<()> {
+            let s = handle.state::<App>();
+            let new_rec = s.vault.initialize_master(new_password.as_deref())?;
+            s.db.save_vault_record(&new_rec)?;
+            crate::storage::drop_snapshots(&s.data_dir.join(crate::DB_FILE));
+            Ok(())
+        })
+        .await??;
+        throttle::record(&s.db, SecurityEventKind::MasterSet, None, None);
+        crate::tray::refresh(&app);
+        s.remote.notify_lock_state_changed();
+        return Ok(());
+    };
     if rec.mode == VaultMode::Dpapi && mode == VaultMode::Master && crate::vault::hello_available().await {
         reauth(&app, &s, None, &tr!("Confirm it's you to set a master password.")).await?;
     }
@@ -1306,6 +1327,10 @@ pub fn open_link(app: &AppHandle, args: impl IntoIterator<Item = String>) -> boo
                 crate::launcher::links::open(app, &arg);
                 return false;
             }
+            Some("roalt") if crate::qa::is_callback(&arg) && arg.len() <= 4096 => {
+                crate::qa::callback(app, &arg);
+                return true;
+            }
             Some(scheme @ ("roalt" | "roblox")) if arg.len() <= 2048 => {
                 match crate::launcher::target::parse(&arg) {
                     ParsedInput::Target { target: t } if scheme == "roblox" || matches!(t, LaunchTarget::Place { .. } | LaunchTarget::Server { .. }) => {
@@ -1535,6 +1560,26 @@ pub async fn self_update_install(app: AppHandle) -> Result<()> {
 }
 
 #[tauri::command]
+pub async fn qa_status(app: AppHandle, check: bool) -> Result<crate::model::QaStatus> {
+    crate::qa::status(&app, check).await
+}
+
+#[tauri::command]
+pub fn qa_sign_in(app: AppHandle) -> Result<()> {
+    crate::qa::sign_in(&app)
+}
+
+#[tauri::command]
+pub async fn qa_sign_out(app: AppHandle) -> Result<crate::model::QaStatus> {
+    crate::qa::sign_out(&app).await
+}
+
+#[tauri::command]
+pub async fn qa_back_to_stable(app: AppHandle, start_fresh: bool) -> Result<()> {
+    crate::qa::back_to_stable(&app, start_fresh).await
+}
+
+#[tauri::command]
 pub async fn self_verify(online: bool) -> Result<CopyCheck> {
     crate::self_update::verify_copy(online).await
 }
@@ -1674,18 +1719,6 @@ fn shutdown_secs(at_ms: Option<i64>, in_secs: Option<u32>, now_ms: i64) -> Resul
     Ok(secs as u32)
 }
 
-fn shutdown_exe(args: &[&str]) -> Result<(i32, String)> {
-    use std::os::windows::process::CommandExt;
-    let root = std::env::var_os("SystemRoot").map(std::path::PathBuf::from).unwrap_or_else(|| r"C:\Windows".into());
-    let out = std::process::Command::new(root.join(r"System32\shutdown.exe")).args(args).creation_flags(0x0800_0000).output()?;
-    let text = String::from_utf8_lossy(&out.stderr).trim().to_owned();
-    let code = out.status.code().unwrap_or(-1);
-    if code != 0 {
-        log::warn!("shutdown.exe {} exited {code}: {}", args.join(" "), text.chars().take(300).collect::<String>());
-    }
-    Ok((code, text))
-}
-
 const SHUTDOWN_KEY: &str = "shutdown_at";
 
 pub fn pending_shutdown(db: &crate::storage::Db) -> Option<i64> {
@@ -1761,10 +1794,9 @@ pub fn shutdown_schedule(app: AppHandle, s: State<'_, App>, at_ms: Option<i64>, 
     let secs = shutdown_secs(at_ms, in_secs, now_ms())?;
     let mut at = s.shutdown.lock().unwrap_or_else(|e| e.into_inner());
     if at.take().is_some() {
-        shutdown_exe(&["/a"])?;
+        let _ = crate::platform::cancel_os_shutdown();
     }
-    let (code, text) = shutdown_exe(&["/s", "/t", &secs.to_string()])?;
-    if code != 0 {
+    if let Err(text) = crate::platform::schedule_os_shutdown(secs) {
         // 1190: a shutdown is already scheduled.
         return Err(AppError::Invalid(tr!("Windows wouldn't schedule the shutdown: {text}", text = text)));
     }
@@ -1793,8 +1825,7 @@ pub fn shutdown_cancel(s: State<'_, App>) -> Result<Option<i64>> {
     let mut at = s.shutdown.lock().unwrap_or_else(|e| e.into_inner());
     if at.is_some() {
         // 1116: no shutdown is scheduled any more.
-        let (code, text) = shutdown_exe(&["/a"])?;
-        if code != 0 && code != 1116 {
+        if let Err(text) = crate::platform::cancel_os_shutdown() {
             return Err(AppError::Invalid(tr!("Windows wouldn't call off the shutdown: {text}", text = text)));
         }
         log::info!("shutdown called off");
@@ -2750,14 +2781,19 @@ pub async fn instance_thumbnail(s: State<'_, App>, id: String, max_w: u32, known
 /// Live previews would get Windows' yellow capture frame.
 #[tauri::command]
 pub fn instance_thumbs(app: AppHandle, s: State<'_, App>, places: Vec<crate::instances::thumbs::ThumbPlace>) -> Result<()> {
-    let w = app.get_webview_window("main").ok_or(AppError::NotFound)?;
-    // Tauri's HWND comes from its own `windows` version.
-    let dest = windows::Win32::Foundation::HWND(w.hwnd()?.0 as _);
-    let window_of = |id: &str| {
-        let pid = client_pid(&s, id).ok().flatten()?;
-        crate::instances::process::main_window(pid).filter(|&(_, minimized)| !minimized).map(|(h, _)| h)
-    };
-    crate::instances::thumbs::place(dest, w.scale_factor()?, &places, window_of);
+    #[cfg(windows)]
+    {
+        let w = app.get_webview_window("main").ok_or(AppError::NotFound)?;
+        // Tauri's HWND comes from its own `windows` version.
+        let dest = windows::Win32::Foundation::HWND(w.hwnd()?.0 as _);
+        let window_of = |id: &str| {
+            let pid = client_pid(&s, id).ok().flatten()?;
+            crate::instances::process::main_window(pid).filter(|&(_, minimized)| !minimized).map(|(h, _)| h)
+        };
+        crate::instances::thumbs::place(dest, w.scale_factor()?, &places, window_of);
+    }
+    #[cfg(not(windows))]
+    let _ = (app, s, places);
     Ok(())
 }
 
@@ -3259,16 +3295,12 @@ async fn close_roblox(s: &App, force: bool, keep_closing: bool) -> Result<MultiI
 }
 
 fn diagnostics_sources(s: &App) -> Result<crate::diagnostics::Sources> {
-    use windows::Win32::System::Registry::HKEY_LOCAL_MACHINE;
-    let reg = |value| crate::launcher::client::reg_string(HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", Some(value)).unwrap_or_default();
     let v = s.db.settings()?;
     let multi = s.multi.status(v.multi_instance, v.protect_shared_login);
     let head = format!(
-        "RoALT {} on {} {} (build {})\nMulti-instance: {}, lock held: {}{}\nPerformance: {}\n",
+        "RoALT {} on {}\nMulti-instance: {}, lock held: {}{}\nPerformance: {}\n",
         env!("CARGO_PKG_VERSION"),
-        reg("ProductName"),
-        reg("DisplayVersion"),
-        reg("CurrentBuildNumber"),
+        crate::platform::os_version_line(),
         v.multi_instance,
         multi.active,
         multi.message.map(|m| format!(" ({m}; blocked by {:?})", multi.blocked_by)).unwrap_or_default(),
@@ -4231,9 +4263,8 @@ pub fn insight_dismiss(s: State<'_, App>, key: String) -> Result<()> {
 #[tauri::command]
 pub async fn performance_specs(app: AppHandle) -> Result<crate::performance::Specs> {
     blocking(move || {
-        use windows::Win32::System::Registry::HKEY_LOCAL_MACHINE;
         let s = app.state::<App>();
-        let cpu = crate::launcher::client::reg_string(HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\CentralProcessor\0", Some("ProcessorNameString")).unwrap_or_default();
+        let cpu = crate::platform::cpu_brand();
         let threads = cores();
         let all = s.metrics.sample(&s.tracker.clients());
         let system = s.metrics.system().ok_or_else(|| AppError::Internal("memory status unreadable".into()))?;
@@ -4713,6 +4744,21 @@ pub fn remote_push_test(app: AppHandle, device_id: String) -> Result<()> {
 #[tauri::command]
 pub fn network_status(s: State<'_, App>) -> NetworkStatus {
     s.network.get()
+}
+
+#[tauri::command]
+pub fn platform_caps() -> PlatformCaps {
+    crate::platform::caps()
+}
+
+#[tauri::command]
+pub fn macos_permissions() -> MacPermissions {
+    crate::platform::macos_permissions()
+}
+
+#[tauri::command]
+pub fn macos_request_permission(kind: String) -> MacPermissions {
+    crate::platform::request_macos_permission(&kind)
 }
 
 #[cfg(test)]

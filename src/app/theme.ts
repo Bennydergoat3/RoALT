@@ -3,6 +3,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { Settings } from "../api";
 import { useBackgroundStill, useBackgroundUrl } from "../data";
 import { prefersReducedMotion, useMotionOff } from "../ui/motion";
+import { viewTransitionsDisabled } from "./platform";
 import { writeStored } from "../ui/stored";
 import { accentTokens, GROUNDS, lookCss, lookTokens, type Grounds } from "./look";
 
@@ -122,7 +123,7 @@ function crossFade(apply: () => void) {
   const root = document.documentElement;
   const settle = () => requestAnimationFrame(() => requestAnimationFrame(() => delete root.dataset.instant));
   root.dataset.instant = "";
-  if (prefersReducedMotion() || !("startViewTransition" in document)) {
+  if (prefersReducedMotion() || viewTransitionsDisabled() || !("startViewTransition" in document)) {
     apply();
     return settle();
   }

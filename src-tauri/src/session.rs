@@ -3,15 +3,19 @@ use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use tauri::{AppHandle, Manager};
+#[cfg(windows)]
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+#[cfg(windows)]
 use windows::Win32::System::RemoteDesktop::{
     NOTIFY_FOR_THIS_SESSION, WTS_CURRENT_SESSION, WTS_SESSIONSTATE_LOCK, WTSFreeMemory, WTSINFOEXW, WTSQuerySessionInformationW,
     WTSRegisterSessionNotification, WTSSessionInfoEx,
 };
+#[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, MSG, PBT_APMRESUMEAUTOMATIC, PBT_APMSUSPEND, RegisterClassW, WINDOW_EX_STYLE, WINDOW_STYLE,
     WM_POWERBROADCAST, WM_WTSSESSION_CHANGE, WNDCLASSW, WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
 };
+#[cfg(windows)]
 use windows::core::{PWSTR, w};
 
 use crate::App;
@@ -26,6 +30,7 @@ pub fn locked() -> bool {
     LOCKED.load(Ordering::Relaxed)
 }
 
+#[cfg(windows)]
 pub fn spawn(app: AppHandle) {
     let _ = APP.set(app);
     let started = std::thread::Builder::new().name("session".into()).spawn(|| {
@@ -38,6 +43,146 @@ pub fn spawn(app: AppHandle) {
     }
 }
 
+#[cfg(target_os = "macos")]
+pub fn spawn(app: AppHandle) {
+    use std::ptr::NonNull;
+    use block2::RcBlock;
+    use objc2_app_kit::{NSWorkspace, NSWorkspaceDidWakeNotification, NSWorkspaceWillSleepNotification};
+    use objc2_foundation::{NSDistributedNotificationCenter, NSNotification, NSString};
+
+    let _ = APP.set(app.clone());
+    let _ = app.run_on_main_thread(|| {
+        let dist = NSDistributedNotificationCenter::defaultCenter();
+        let ws = NSWorkspace::sharedWorkspace().notificationCenter();
+
+        let lock_block = RcBlock::new(|_: NonNull<NSNotification>| {
+            on_lock();
+        });
+        let unlock_block = RcBlock::new(|_: NonNull<NSNotification>| {
+            on_unlock();
+        });
+        let sleep_block = RcBlock::new(|_: NonNull<NSNotification>| {
+            went_away(true);
+        });
+        let wake_block = RcBlock::new(|_: NonNull<NSNotification>| {
+            woke();
+        });
+
+        let lock_name = NSString::from_str("com.apple.screenIsLocked");
+        let unlock_name = NSString::from_str("com.apple.screenIsUnlocked");
+        // SAFETY: observers live for the process lifetime via `std::mem::forget`; blocks are thread-safe.
+        unsafe {
+            std::mem::forget(dist.addObserverForName_object_queue_usingBlock(
+                Some(&lock_name),
+                None,
+                None,
+                &lock_block,
+            ));
+            std::mem::forget(dist.addObserverForName_object_queue_usingBlock(
+                Some(&unlock_name),
+                None,
+                None,
+                &unlock_block,
+            ));
+            std::mem::forget(ws.addObserverForName_object_queue_usingBlock(
+                Some(NSWorkspaceWillSleepNotification),
+                None,
+                None,
+                &sleep_block,
+            ));
+            std::mem::forget(ws.addObserverForName_object_queue_usingBlock(
+                Some(NSWorkspaceDidWakeNotification),
+                None,
+                None,
+                &wake_block,
+            ));
+        }
+    });
+}
+
+#[cfg(target_os = "linux")]
+pub fn spawn(app: AppHandle) {
+    let _ = APP.set(app);
+    tauri::async_runtime::spawn(async {
+        use futures_util::StreamExt;
+        use zbus::{Connection, MatchRule, MessageStream, message::Type};
+
+        // System bus: logind PrepareForSleep & Session Lock/Unlock.
+        let sys_task = tauri::async_runtime::spawn(async {
+            let Ok(conn) = Connection::system().await else { return };
+            let Ok(sleep_rule) = MatchRule::builder()
+                .msg_type(Type::Signal)
+                .interface("org.freedesktop.login1.Manager")
+                .and_then(|b| b.member("PrepareForSleep"))
+                .map(|b| b.build())
+            else {
+                return;
+            };
+            let Ok(mut sleep_stream) = MessageStream::for_match_rule(sleep_rule, &conn, None).await else { return };
+            while let Some(Ok(msg)) = sleep_stream.next().await {
+                if let Ok(going_to_sleep) = msg.body().deserialize::<bool>() {
+                    if going_to_sleep {
+                        went_away(true);
+                    } else {
+                        woke();
+                    }
+                }
+            }
+        });
+
+        // Session bus: org.freedesktop.ScreenSaver ActiveChanged (GNOME/KDE/XFCE/Cinnamon/etc.).
+        let sess_task = tauri::async_runtime::spawn(async {
+            let Ok(conn) = Connection::session().await else { return };
+            let Ok(rule) = MatchRule::builder()
+                .msg_type(Type::Signal)
+                .interface("org.freedesktop.ScreenSaver")
+                .and_then(|b| b.member("ActiveChanged"))
+                .map(|b| b.build())
+            else {
+                return;
+            };
+            let Ok(mut stream) = MessageStream::for_match_rule(rule, &conn, None).await else { return };
+            while let Some(Ok(msg)) = stream.next().await {
+                if let Ok(active) = msg.body().deserialize::<bool>() {
+                    if active {
+                        on_lock();
+                    } else {
+                        on_unlock();
+                    }
+                }
+            }
+        });
+
+        let _ = tokio::join!(sys_task, sess_task);
+    });
+}
+
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+pub fn spawn(app: AppHandle) {
+    let _ = APP.set(app);
+}
+
+fn on_lock() {
+    LOCKED.store(true, Ordering::Relaxed);
+    crate::instances::remote_input::release_all();
+    went_away(false);
+    crate::activity::went_away(crate::commands::now_ms());
+    if let Some(app) = APP.get() {
+        app.state::<App>().remote.notify_lock_state_changed();
+    }
+}
+
+fn on_unlock() {
+    LOCKED.store(false, Ordering::Relaxed);
+    if let Some(app) = APP.get() {
+        app.state::<App>().remote.notify_lock_state_changed();
+        if crate::main_shown() {
+            crate::activity::came_back(app, crate::commands::now_ms());
+        }
+    }
+}
+
+#[cfg(windows)]
 fn run() -> windows::core::Result<()> {
     // A message-only window gets no power broadcasts, so this one is hidden.
     // SAFETY: a hidden window of this thread, kept for the app's lifetime; the loop is its pump.
@@ -55,6 +200,7 @@ fn run() -> windows::core::Result<()> {
     Ok(())
 }
 
+#[cfg(windows)]
 fn locked_now() -> bool {
     let mut buf = PWSTR::null();
     let mut len = 0;
@@ -70,27 +216,12 @@ fn locked_now() -> bool {
     }
 }
 
+#[cfg(windows)]
 unsafe extern "system" fn on_message(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     let what = w.0 as u32;
     match msg {
-        WM_WTSSESSION_CHANGE if what == WTS_SESSION_LOCK => {
-            LOCKED.store(true, Ordering::Relaxed);
-            crate::instances::remote_input::release_all();
-            went_away(false);
-            crate::activity::went_away(crate::commands::now_ms());
-            if let Some(app) = APP.get() {
-                app.state::<App>().remote.notify_lock_state_changed();
-            }
-        }
-        WM_WTSSESSION_CHANGE if what == WTS_SESSION_UNLOCK => {
-            LOCKED.store(false, Ordering::Relaxed);
-            if let Some(app) = APP.get() {
-                app.state::<App>().remote.notify_lock_state_changed();
-                if crate::main_shown() {
-                    crate::activity::came_back(app, crate::commands::now_ms());
-                }
-            }
-        }
+        WM_WTSSESSION_CHANGE if what == WTS_SESSION_LOCK => on_lock(),
+        WM_WTSSESSION_CHANGE if what == WTS_SESSION_UNLOCK => on_unlock(),
         WM_POWERBROADCAST if what == PBT_APMSUSPEND => went_away(true),
         WM_POWERBROADCAST if what == PBT_APMRESUMEAUTOMATIC => woke(),
         _ => {}

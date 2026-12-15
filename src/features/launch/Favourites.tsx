@@ -3,7 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { api, asError, type AccountSummary, type Favourite, type LaunchTarget, type Profile, type SameServer } from "../../api";
 import type { FavouriteOptions } from "../../bindings/FavouriteOptions";
 import type { ShortcutPlace } from "../../bindings/ShortcutPlace";
-import { groupColor, qk, removeLater, useFavourites, useGame, useGroups } from "../../data";
+import { groupColor, qk, removeLater, useFavourites, useGame, useGroups, usePlatformCaps } from "../../data";
 import { t, type Key } from "../../i18n";
 import { Chip, Skeleton } from "../../ui/Bits";
 import { Button, IconButton } from "../../ui/Button";
@@ -50,6 +50,7 @@ export function FavouritesRow({ accounts, active, onPick }: {
   onPick: (f: Favourite) => void;
 }) {
   const qc = useQueryClient();
+  const caps = usePlatformCaps();
   const favs = useFavourites();
   const list = favs.data ?? [];
   const ids = list.map((f) => f.id);
@@ -171,7 +172,7 @@ export function FavouritesRow({ accounts, active, onPick }: {
           <MenuItem icon="link" onSelect={() => copyRoaltLink(menuFor.target)}>{t("share.copyLink")}</MenuItem>
         )}
         <MenuItem icon="download" onSelect={() => menuFor && shortcut(menuFor.id, "desktop")}>{t("launch.fav.shortcutDesktop")}</MenuItem>
-        <MenuItem icon="download" onSelect={() => menuFor && shortcut(menuFor.id, "start")}>{t("launch.fav.shortcutStart")}</MenuItem>
+        {caps.jumpList && <MenuItem icon="download" onSelect={() => menuFor && shortcut(menuFor.id, "start")}>{t("launch.fav.shortcutStart")}</MenuItem>}
         <MenuSeparator />
         <MenuItem icon="trash" danger onSelect={() => menuFor && remove(menuFor)}>
           {t("launch.fav.deleteConfirm")}

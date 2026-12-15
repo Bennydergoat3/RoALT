@@ -2248,15 +2248,7 @@ fn main_why(timing: bool, pid: u32, hung: bool, loads: bool, in_game_at: Option<
 }
 
 fn on_battery() -> Option<bool> {
-    use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
-    let mut p = SYSTEM_POWER_STATUS::default();
-    // SAFETY: writes one local struct.
-    unsafe { GetSystemPowerStatus(&mut p) }.ok()?;
-    match p.ACLineStatus {
-        0 => Some(true),
-        1 => Some(false),
-        _ => None,
-    }
+    crate::platform::on_ac_power().map(|ac| !ac)
 }
 
 /// What one tick moved: `view` when the Home view should refresh, `costs` when the learned per-alt costs changed, `alerts` to send to Discord and the phone.

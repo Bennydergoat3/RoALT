@@ -340,6 +340,7 @@ mod tests {
         let (exe, stats) = copy_for(&f.runtime, &f.exe, V, &f.mods, &[]).unwrap();
         assert_eq!(stats, MatchStats { matched: 1, unmatched: 1 }, "sky matched Roblox, textures/new.png did not");
         let vdir = exe.parent().unwrap();
+        #[cfg(windows)]
         assert_eq!(crate::launcher::update::installed_version(&exe).as_deref(), Some(V));
         assert_eq!(std::fs::read(vdir.join("content/sky/sky512_bk.tex")).unwrap(), b"DDS top sky", "top mod wins");
         assert_eq!(std::fs::read(vdir.join("content/textures/new.png")).unwrap(), PNG);
@@ -374,6 +375,7 @@ mod tests {
         let f = fixture();
         let lane = f.base.join("lanes").join("power-saving");
         let (exe, _) = copy_for(&lane, &f.exe, V, &[], &[]).unwrap();
+        #[cfg(windows)]
         assert_eq!(crate::launcher::update::installed_version(&exe).as_deref(), Some(V));
         assert_eq!(std::fs::read(exe.with_file_name("content").join("sky").join("sky512_bk.tex")).unwrap(), b"DDS roblox sky");
         let source = f.exe.parent().unwrap();

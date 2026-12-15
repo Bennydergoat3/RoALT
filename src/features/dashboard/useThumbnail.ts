@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { api, type Instance, type VaultStatus } from "../../api";
+import { getCachedCaps } from "../../app/platform";
 import { qk, queryClient } from "../../data";
 import { isRunning } from "../launch/Running";
 import type { PreviewFps } from "./previewFps";
@@ -107,7 +108,7 @@ export function useThumbnail(id: string, canvas: RefObject<HTMLCanvasElement | n
             setPainted(true);
           }
           // Capture would get Windows' yellow frame here: Windows draws the window instead.
-          const byWindows = STATUSES[code] === "unsupported" && fps > 0;
+          const byWindows = getCachedCaps().overlayThumbs && STATUSES[code] === "unsupported" && fps > 0;
           if (byWindows && !thumb) {
             const tile = el.closest(".tile");
             thumb = showWindowThumb(id, el.parentElement ?? el, () => !!covered.current || !!tile?.matches(":hover, :focus-within"));

@@ -5,15 +5,21 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use tauri::webview::{Cookie, PlatformWebview};
+use tauri::webview::Cookie;
+#[cfg(any(windows, target_os = "macos"))]
+use tauri::webview::PlatformWebview;
 use tauri::{AppHandle, Manager, Webview, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use url::Url;
+#[cfg(windows)]
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     COREWEBVIEW2_COOKIE_SAME_SITE_KIND_LAX, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL, ICoreWebView2,
     ICoreWebView2_2, ICoreWebView2_19, ICoreWebView2CookieList, ICoreWebView2CookieManager, ICoreWebView2Settings4,
 };
+#[cfg(windows)]
 use windows::Win32::Foundation::{CloseHandle, WAIT_TIMEOUT};
+#[cfg(windows)]
 use windows::Win32::System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject};
+#[cfg(windows)]
 use windows::core::{Interface, PCWSTR, w};
 use zeroize::Zeroizing;
 
@@ -73,17 +79,28 @@ pub async fn capture_login(app: &AppHandle, data_dir: &Path, fill: Option<&Login
     let label = format!("login-{}", uuid::Uuid::new_v4());
     let profile = login_profile(data_dir);
     mark_open(&profile);
-    let window = WebviewWindowBuilder::new(app, &label, WebviewUrl::External(parse_url("about:blank")?))
+    let mut builder = WebviewWindowBuilder::new(app, &label, WebviewUrl::External(parse_url("about:blank")?))
         .title(tr!("Sign in to Roblox — RoALT"))
         .inner_size(480.0, 760.0)
         .center()
-        .data_directory(profile.clone())
         .incognito(false)
         .devtools(cfg!(debug_assertions))
         .general_autofill_enabled(false)
-        .on_navigation(allowed_sign_in)
-        .build()?;
+        .on_navigation(allowed_sign_in);
     let script = fill.map(|f| fill_script(&f.username, f.password.expose()));
+    #[cfg(any(windows, target_os = "linux"))]
+    {
+        builder = builder.data_directory(profile.clone());
+    }
+    #[cfg(target_os = "linux")]
+    if let Some(s) = &script {
+        builder = builder.initialization_script(s.as_str());
+    }
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder.data_store_identifier(store_id_for_login());
+    }
+    let window = builder.build()?;
     let (pid, cookie) = match harden(window.as_ref(), None, script, true).await {
         Ok(pid) => match (clear_cookies_async(window.as_ref(), false).await, window.navigate(login)) {
             (_, Ok(())) => (Some(pid), wait_for_cookie(app.clone(), label.clone()).await),
@@ -155,6 +172,18 @@ pub fn reset_profiles(app: &AppHandle, data_dir: &Path) -> bool {
     if browsing(app) {
         return false;
     }
+    #[cfg(target_os = "macos")]
+    {
+        let mut ids = vec![store_id_for_login()];
+        for p in profile_dirs(data_dir) {
+            if let Some(id) = p.file_name().and_then(|n| n.to_str()).and_then(|n| n.parse::<i64>().ok()) {
+                ids.push(store_id_for_account(id));
+            }
+        }
+        for uuid in ids {
+            remove_macos_data_store(app, uuid);
+        }
+    }
     let login = remove_profile(&login_profile(data_dir));
     let sessions = profile_dirs(data_dir).fold(true, |ok, p| remove_profile(&p) & ok);
     login && sessions
@@ -184,7 +213,45 @@ pub fn sweep_orphan_profiles(data_dir: &Path, account_ids: &[i64]) {
 
 pub fn remove_account_profile(app: &AppHandle, data_dir: &Path, account_id: i64) {
     crate::browse::close_if(app, account_id);
+    #[cfg(target_os = "macos")]
+    remove_macos_data_store(app, store_id_for_account(account_id));
     remove_profile(&session_profile(data_dir, account_id));
+}
+
+#[cfg(target_os = "macos")]
+const STORE_NS: uuid::Uuid = uuid::Uuid::from_bytes([0x6b, 0xa7, 0xb8, 0x10, 0x9d, 0xad, 0x11, 0xd1, 0x80, 0xb4, 0x00, 0xc0, 0x4f, 0xd4, 0x30, 0xc8]);
+
+#[cfg(target_os = "macos")]
+pub(crate) fn store_id_for_login() -> [u8; 16] {
+    *uuid::Uuid::new_v5(&STORE_NS, b"roalt:webview:login").as_bytes()
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn store_id_for_account(account_id: i64) -> [u8; 16] {
+    *uuid::Uuid::new_v5(&STORE_NS, format!("roalt:webview:account:{account_id}").as_bytes()).as_bytes()
+}
+
+#[cfg(target_os = "macos")]
+fn remove_macos_data_store(app: &AppHandle, uuid_bytes: [u8; 16]) {
+    use block2::RcBlock;
+    use objc2::MainThreadMarker;
+    use objc2_foundation::{NSError, NSString, NSUUID};
+    use objc2_web_kit::WKWebsiteDataStore;
+    let _ = app.run_on_main_thread(move || {
+        let Some(mtm) = MainThreadMarker::new() else { return };
+        let uuid_str = uuid::Uuid::from_bytes(uuid_bytes).hyphenated().to_string();
+        let Some(id) = NSUUID::from_string(&NSString::from_str(&uuid_str)) else { return };
+        let block = RcBlock::new(|err: *mut NSError| {
+            if !err.is_null() {
+                // SAFETY: `err` is a live NSError provided by WebKit.
+                log::debug!("could not remove WKWebsiteDataStore: {}", unsafe { (*err).localizedDescription() });
+            }
+        });
+        // SAFETY: called on the main thread on macOS 14+.
+        unsafe {
+            WKWebsiteDataStore::removeDataStoreForIdentifier_completionHandler(&id, &block, mtm);
+        }
+    });
 }
 
 
@@ -234,6 +301,7 @@ impl Drop for LoginSlot {
     }
 }
 
+#[cfg(windows)]
 pub(crate) async fn harden(window: &Webview, cookie: Option<Secret>, script: Option<Zeroizing<String>>, sign_in: bool) -> Result<u32> {
     let (tx, rx) = tokio::sync::oneshot::channel();
     window.with_webview(move |pv| {
@@ -249,6 +317,91 @@ pub(crate) async fn harden(window: &Webview, cookie: Option<Secret>, script: Opt
     })?
 }
 
+#[cfg(target_os = "macos")]
+pub(crate) async fn harden(window: &Webview, cookie: Option<Secret>, script: Option<Zeroizing<String>>, _sign_in: bool) -> Result<u32> {
+    use block2::RcBlock;
+    use objc2::runtime::AnyObject;
+    use objc2::{MainThreadMarker, MainThreadOnly};
+    use objc2_foundation::{
+        NSHTTPCookie, NSHTTPCookieDomain, NSHTTPCookieName, NSHTTPCookiePath, NSHTTPCookiePropertyKey,
+        NSHTTPCookieSameSiteLax, NSHTTPCookieSameSitePolicy, NSHTTPCookieSecure, NSHTTPCookieValue,
+        NSMutableDictionary, NSString, ns_string,
+    };
+    use objc2_web_kit::{WKUserContentController, WKUserScript, WKUserScriptInjectionTime, WKWebView};
+
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    window.with_webview(move |pv: PlatformWebview| {
+        // SAFETY: main thread inside `with_webview`; `pv.inner()` is `WKWebView`, `pv.controller()` is `WKUserContentController`.
+        unsafe {
+            let mtm = MainThreadMarker::new_unchecked();
+            let wv: &WKWebView = &*pv.inner().cast();
+            let ucc: &WKUserContentController = &*pv.controller().cast();
+            if let Some(src) = script.as_deref() {
+                let ns_src = NSString::from_str(src);
+                let user_script = WKUserScript::initWithSource_injectionTime_forMainFrameOnly(
+                    WKUserScript::alloc(mtm),
+                    &ns_src,
+                    WKUserScriptInjectionTime::AtDocumentStart,
+                    true,
+                );
+                ucc.addUserScript(&user_script);
+            }
+            let store = wv.configuration().websiteDataStore().httpCookieStore();
+            if let Some(cookie) = cookie.as_ref() {
+                let name = NSString::from_str(".ROBLOSECURITY");
+                let value = NSString::from_str(cookie.expose());
+                let domain = NSString::from_str(".roblox.com");
+                let path = NSString::from_str("/");
+                let props: objc2::rc::Retained<NSMutableDictionary<NSHTTPCookiePropertyKey, AnyObject>> =
+                    NSMutableDictionary::new();
+                props.insert(NSHTTPCookieName, &name);
+                props.insert(NSHTTPCookieValue, &value);
+                props.insert(NSHTTPCookieDomain, &domain);
+                props.insert(NSHTTPCookiePath, &path);
+                props.insert(NSHTTPCookieSecure, ns_string!("TRUE"));
+                props.insert(ns_string!("HttpOnly"), ns_string!("TRUE"));
+                props.insert(NSHTTPCookieSameSitePolicy, NSHTTPCookieSameSiteLax);
+                if let Some(ns_cookie) = NSHTTPCookie::cookieWithProperties(&props) {
+                    let tx_cell = std::cell::RefCell::new(Some(tx));
+                    let done = RcBlock::new(move || {
+                        if let Some(tx) = tx_cell.borrow_mut().take() {
+                            let _ = tx.send(Ok(std::process::id()));
+                        }
+                    });
+                    store.setCookie_completionHandler(&ns_cookie, Some(&done));
+                    return;
+                }
+            }
+            let _ = tx.send(Ok(std::process::id()));
+        }
+    })?;
+    rx.await.map_err(|_| {
+        log::debug!("webview setup skipped: window {} already gone", window.label());
+        AppError::Cancelled
+    })?
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) async fn harden(window: &Webview, cookie: Option<Secret>, _script: Option<Zeroizing<String>>, _sign_in: bool) -> Result<u32> {
+    let wv = window.clone();
+    tauri::async_runtime::spawn_blocking(move || -> Result<u32> {
+        let _ = clear_cookies(&wv, true);
+        if let Some(cookie) = cookie {
+            let c = Cookie::build((".ROBLOSECURITY", cookie.expose().to_owned()))
+                .domain(".roblox.com")
+                .path("/")
+                .secure(true)
+                .http_only(true)
+                .same_site(tauri::webview::cookie::SameSite::Lax)
+                .build();
+            wv.set_cookie(c)?;
+        }
+        Ok(std::process::id())
+    })
+    .await?
+}
+
+#[cfg(windows)]
 fn harden_webview(pv: &PlatformWebview, cookie: Option<&Secret>, script: Option<&[u16]>, sign_in: bool) -> windows::core::Result<u32> {
     // SAFETY: COM calls on the main thread (with_webview) on live WebView2 interfaces; `value` outlives the call that reads it.
     unsafe {
@@ -293,6 +446,7 @@ fn harden_webview(pv: &PlatformWebview, cookie: Option<&Secret>, script: Option<
     }
 }
 
+#[cfg(windows)]
 /// # Safety
 /// A live `wv`, on the main thread (inside `with_webview`).
 unsafe fn delete_auth_cookie(wv: &ICoreWebView2) -> windows::core::Result<()> {
@@ -311,6 +465,7 @@ fn is_sign_in_provider(domain: &str) -> bool {
     SIGN_IN_PROVIDERS.iter().any(|p| d == *p || d.ends_with(&format!(".{p}")))
 }
 
+#[cfg(windows)]
 /// # Safety
 /// Live interfaces, on the main thread (WebView2 calls the GetCookies handler there).
 unsafe fn delete_sign_in_providers(mgr: &ICoreWebView2CookieManager, list: &ICoreWebView2CookieList) -> windows::core::Result<()> {
@@ -330,6 +485,7 @@ unsafe fn delete_sign_in_providers(mgr: &ICoreWebView2CookieManager, list: &ICor
     }
 }
 
+#[cfg(windows)]
 pub(crate) fn clear_cookies(window: &Webview, auth: bool) -> bool {
     let (tx, rx) = std::sync::mpsc::channel();
     let label = window.label().to_owned();
@@ -372,6 +528,65 @@ pub(crate) fn clear_cookies(window: &Webview, auth: bool) -> bool {
     matches!(rx.recv_timeout(Duration::from_secs(5)), Ok(true))
 }
 
+#[cfg(target_os = "macos")]
+pub(crate) fn clear_cookies(window: &Webview, auth: bool) -> bool {
+    use std::ptr::NonNull;
+    use block2::RcBlock;
+    use objc2_foundation::{NSArray, NSHTTPCookie};
+    use objc2_web_kit::WKWebView;
+
+    let (tx, rx) = std::sync::mpsc::channel();
+    let r = window.with_webview(move |pv: PlatformWebview| {
+        // SAFETY: main thread inside `with_webview`, live WKWebView.
+        unsafe {
+            let wv: &WKWebView = &*pv.inner().cast();
+            let store = wv.configuration().websiteDataStore().httpCookieStore();
+            let store_ref = store.clone();
+            let done = tx.clone();
+            let handler = RcBlock::new(move |cookies: NonNull<NSArray<NSHTTPCookie>>| {
+                let list = cookies.as_ref().to_vec();
+                for c in list {
+                    let domain = c.domain().to_string();
+                    let name = c.name().to_string();
+                    let drop_it = (auth && name == ".ROBLOSECURITY" && is_roblox(&domain)) || is_sign_in_provider(&domain);
+                    if drop_it {
+                        store_ref.deleteCookie_completionHandler(&c, None);
+                    }
+                }
+                let _ = done.send(true);
+            });
+            store.getAllCookies(&handler);
+        }
+    });
+    if let Err(e) = r {
+        log::warn!("could not delete cookies from a Roblox window's profile: {e}");
+        return false;
+    }
+    matches!(rx.recv_timeout(Duration::from_secs(5)), Ok(true))
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn clear_cookies(window: &Webview, auth: bool) -> bool {
+    match window.cookies() {
+        Ok(all) => {
+            let mut ok = true;
+            for c in all.into_iter().filter(|c| {
+                c.domain().is_some_and(|d| is_sign_in_provider(d) || (auth && c.name() == ".ROBLOSECURITY" && is_roblox(d)))
+            }) {
+                if let Err(e) = window.delete_cookie(c) {
+                    log::warn!("could not delete an auth cookie from a window's profile: {e}");
+                    ok = false;
+                }
+            }
+            ok
+        }
+        Err(e) => {
+            log::warn!("could not read a window's cookies to delete them: {e}");
+            false
+        }
+    }
+}
+
 async fn clear_cookies_async(window: &Webview, auth: bool) -> bool {
     let window = window.clone();
     tauri::async_runtime::spawn_blocking(move || clear_cookies(&window, auth)).await.unwrap_or(false)
@@ -379,45 +594,56 @@ async fn clear_cookies_async(window: &Webview, auth: bool) -> bool {
 
 // WebView2 runtimes before 1.0.2210 cannot set a memory target.
 pub fn memory_target(wv: &Webview, low: bool) {
-    let level = if low { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW } else { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL };
-    let r = wv.with_webview(move |pv| {
-        // SAFETY: COM calls on the main thread (with_webview) on a live controller.
-        let r = unsafe { pv.controller().CoreWebView2().and_then(|core| core.cast::<ICoreWebView2_19>()).and_then(|core| core.SetMemoryUsageTargetLevel(level)) };
+    #[cfg(windows)]
+    {
+        let level = if low { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW } else { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL };
+        let r = wv.with_webview(move |pv| {
+            // SAFETY: COM calls on the main thread (with_webview) on a live controller.
+            let r = unsafe { pv.controller().CoreWebView2().and_then(|core| core.cast::<ICoreWebView2_19>()).and_then(|core| core.SetMemoryUsageTargetLevel(level)) };
+            if let Err(e) = r {
+                log::debug!("WebView2 memory target not set: {e}");
+            }
+        });
         if let Err(e) = r {
             log::debug!("WebView2 memory target not set: {e}");
         }
-    });
-    if let Err(e) = r {
-        log::debug!("WebView2 memory target not set: {e}");
     }
+    #[cfg(not(windows))]
+    let _ = (wv, low);
 }
 
 pub fn log_process_failures(window: &WebviewWindow) {
-    let label = window.label().to_string();
-    let r = window.with_webview(move |pv| {
-        use webview2_com::ProcessFailedEventHandler;
-        let label = label.clone();
-        let handler = ProcessFailedEventHandler::create(Box::new(move |_, args| {
-            let mut kind = Default::default();
-            if let Some(args) = args {
-                // SAFETY: a live args interface handed to the event handler.
-                unsafe { args.ProcessFailedKind(&mut kind)? };
+    #[cfg(windows)]
+    {
+        let label = window.label().to_string();
+        let r = window.with_webview(move |pv| {
+            use webview2_com::ProcessFailedEventHandler;
+            let label = label.clone();
+            let handler = ProcessFailedEventHandler::create(Box::new(move |_, args| {
+                let mut kind = Default::default();
+                if let Some(args) = args {
+                    // SAFETY: a live args interface handed to the event handler.
+                    unsafe { args.ProcessFailedKind(&mut kind)? };
+                }
+                log::error!("WebView2 process failed in window \"{label}\" (kind {})", kind.0);
+                Ok(())
+            }));
+            let mut token = Default::default();
+            // SAFETY: COM call on the main thread (with_webview) on a live controller.
+            let added = unsafe { pv.controller().CoreWebView2().and_then(|wv| wv.add_ProcessFailed(&handler, &mut token)) };
+            if let Err(e) = added {
+                log::warn!("could not watch WebView2 process failures: {e}");
             }
-            log::error!("WebView2 process failed in window \"{label}\" (kind {})", kind.0);
-            Ok(())
-        }));
-        let mut token = Default::default();
-        // SAFETY: COM call on the main thread (with_webview) on a live controller.
-        let added = unsafe { pv.controller().CoreWebView2().and_then(|wv| wv.add_ProcessFailed(&handler, &mut token)) };
-        if let Err(e) = added {
+        });
+        if let Err(e) = r {
             log::warn!("could not watch WebView2 process failures: {e}");
         }
-    });
-    if let Err(e) = r {
-        log::warn!("could not watch WebView2 process failures: {e}");
     }
+    #[cfg(not(windows))]
+    let _ = window;
 }
 
+#[cfg(any(windows, test))]
 fn wide(s: &str) -> Zeroizing<Vec<u16>> {
     Zeroizing::new(s.encode_utf16().chain([0]).collect())
 }
@@ -498,6 +724,7 @@ pub(crate) fn creating(url: &Url) -> bool {
         || ((host == "www.roblox.com" || host == "roblox.com") && ["/develop", "/create", "/build"].iter().any(|p| path == *p || path.starts_with(&format!("{p}/"))))
 }
 
+#[cfg(any(windows, test))]
 fn allowed_uri(uri: &str, sign_in: bool) -> bool {
     uri.parse().is_ok_and(|u| allowed_on(&u, sign_in))
 }
@@ -509,6 +736,7 @@ fn is_roblox(domain: &str) -> bool {
 
 // A profile folder stays locked until its browser process has exited.
 pub(crate) fn wait_for_exit(pid: u32) {
+    #[cfg(windows)]
     // SAFETY: the handle is used only here and closed before returning.
     unsafe {
         if let Ok(h) = OpenProcess(PROCESS_SYNCHRONIZE, false, pid) {
@@ -518,6 +746,8 @@ pub(crate) fn wait_for_exit(pid: u32) {
             let _ = CloseHandle(h);
         }
     }
+    #[cfg(not(windows))]
+    let _ = pid;
 }
 
 // Child processes can hold files a moment longer, so this retries.
@@ -562,6 +792,7 @@ mod tests {
         assert!(remove_profile(&d) && remove_profile(&d), "a missing folder counts as removed");
     }
 
+    #[cfg(windows)]
     #[test]
     fn a_profile_left_behind_stays_marked() {
         use std::os::windows::fs::OpenOptionsExt;

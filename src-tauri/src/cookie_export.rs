@@ -39,9 +39,7 @@ pub(crate) fn stamp((y, mo, d, h, mi, s): (u16, u16, u16, u16, u16, u16)) -> Str
 }
 
 pub(crate) fn local_now() -> (u16, u16, u16, u16, u16, u16) {
-    // SAFETY: GetLocalTime only fills the SYSTEMTIME it returns.
-    let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
-    (t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond)
+    crate::platform::local_now()
 }
 
 fn is_export(path: &Path) -> bool {

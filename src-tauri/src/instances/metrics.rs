@@ -2,16 +2,42 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+#[cfg(windows)]
 use windows::Win32::Foundation::{FILETIME, HANDLE};
+#[cfg(windows)]
 use windows::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX, PROCESS_MEMORY_COUNTERS_EX2};
+#[cfg(windows)]
 use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+#[cfg(windows)]
 use windows::Win32::System::Threading::{
     GetProcessIoCounters, GetProcessTimes, GetSystemTimes, IO_COUNTERS, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
 };
 
 use super::gpu::{Gpu, Usage};
-use super::process::{descendants, open, start_time, started};
+use super::process::{descendants, start_time};
+#[cfg(windows)]
+use super::process::{open, started};
 use crate::model::{CheckLevel, ClientMetrics, Limits, OwnUsage, SystemUsage};
+
+#[cfg(target_os = "macos")]
+#[path = "metrics_mac.rs"]
+mod mac;
+#[cfg(target_os = "macos")]
+use mac::cpu_times;
+#[cfg(target_os = "macos")]
+pub(crate) use mac::{memory, pressure};
+#[cfg(target_os = "macos")]
+pub use mac::read;
+
+#[cfg(target_os = "linux")]
+#[path = "metrics_linux.rs"]
+mod linux;
+#[cfg(target_os = "linux")]
+use linux::cpu_times;
+#[cfg(target_os = "linux")]
+pub(crate) use linux::{memory, pressure};
+#[cfg(target_os = "linux")]
+pub use linux::read;
 
 const CACHE: Duration = Duration::from_millis(1900);
 const MB: f64 = 1024.0 * 1024.0;
@@ -177,6 +203,7 @@ fn cores() -> f64 {
         .map_or(1, |n| n.get()) as f64
 }
 
+#[cfg(windows)]
 fn cpu_times() -> Option<(u64, u64)> {
     let (mut idle, mut kernel, mut user) = (FILETIME::default(), FILETIME::default(), FILETIME::default());
     // SAFETY: three local FILETIMEs to write to.
@@ -186,6 +213,7 @@ fn cpu_times() -> Option<(u64, u64)> {
     Some((ticks(idle), ticks(kernel) + ticks(user)))
 }
 
+#[cfg(windows)]
 fn memory_status() -> Option<MEMORYSTATUSEX> {
     let mut m = MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
     // SAFETY: a local MEMORYSTATUSEX whose dwLength says its size.
@@ -195,6 +223,7 @@ fn memory_status() -> Option<MEMORYSTATUSEX> {
     Some(m)
 }
 
+#[cfg(windows)]
 pub(crate) fn memory() -> Option<(u64, u64)> {
     let m = memory_status()?;
     Some((m.ullTotalPhys.saturating_sub(m.ullAvailPhys), m.ullTotalPhys))
@@ -206,6 +235,7 @@ pub(crate) struct Pressure {
     pub avail_mb: u64,
 }
 
+#[cfg(windows)]
 pub(crate) fn pressure() -> Option<Pressure> {
     let m = memory_status()?;
     Some(Pressure {
@@ -229,6 +259,7 @@ fn busy_pct(before: (u64, u64), now: (u64, u64)) -> Option<f64> {
     Some((total - idle) as f64 / total as f64 * 100.0)
 }
 
+#[cfg(windows)]
 pub fn read(pid: u32, t0: u64) -> Option<Reading> {
     let h = open(pid, PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE)?;
     if started(*h) != Some(t0) {
@@ -261,6 +292,7 @@ pub fn read(pid: u32, t0: u64) -> Option<Reading> {
     })
 }
 
+#[cfg(windows)]
 fn cpu_ticks(h: HANDLE) -> Option<u64> {
     let (mut created, mut exited, mut kernel, mut user) =
         (FILETIME::default(), FILETIME::default(), FILETIME::default(), FILETIME::default());
@@ -271,6 +303,7 @@ fn cpu_ticks(h: HANDLE) -> Option<u64> {
     Some(ticks(kernel) + ticks(user))
 }
 
+#[cfg(windows)]
 fn ticks(f: FILETIME) -> u64 {
     (u64::from(f.dwHighDateTime) << 32) | u64::from(f.dwLowDateTime)
 }
@@ -293,6 +326,7 @@ pub const MEM_STRIKES: u32 = 3;
 
 #[cfg(test)]
 mod tests {
+    #[cfg(windows)]
     use std::os::windows::process::CommandExt;
     use std::process::{Command, Stdio};
 
@@ -311,13 +345,18 @@ mod tests {
 
     #[test]
     fn reads_a_running_process() {
-        let root = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
-        let mut child = Command::new(std::path::Path::new(&root).join(r"System32\PING.EXE"))
-            .args(["-n", "30", "127.0.0.1"])
-            .stdout(Stdio::null())
-            .creation_flags(0x0800_0000)
-            .spawn()
-            .unwrap();
+        #[cfg(windows)]
+        let mut child = {
+            let root = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
+            Command::new(std::path::Path::new(&root).join(r"System32\PING.EXE"))
+                .args(["-n", "30", "127.0.0.1"])
+                .stdout(Stdio::null())
+                .creation_flags(0x0800_0000)
+                .spawn()
+                .unwrap()
+        };
+        #[cfg(not(windows))]
+        let mut child = Command::new("/bin/sleep").arg("30").stdout(Stdio::null()).spawn().unwrap();
         let (pid, t0) = (child.id(), start_time(child.id()).unwrap());
         let r = read(pid, t0).unwrap();
         assert!(r.memory > 0 && r.private > 0, "{r:?}");

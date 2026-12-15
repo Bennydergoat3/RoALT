@@ -1,3 +1,4 @@
+#[cfg(windows)]
 use std::io;
 use std::process::Stdio;
 use std::time::{Duration, Instant};
@@ -5,14 +6,23 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Manager};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
+#[cfg(windows)]
 use tokio::net::windows::named_pipe::{ClientOptions, NamedPipeClient, NamedPipeServer, ServerOptions};
+#[cfg(not(windows))]
+use tokio::net::{UnixListener, UnixStream};
 use uuid::Uuid;
+#[cfg(windows)]
 use windows::Win32::Foundation::{CloseHandle, HANDLE, HANDLE_FLAG_INHERIT, HANDLE_FLAGS, HLOCAL, LocalFree, SetHandleInformation};
+#[cfg(windows)]
 use windows::Win32::Security::Authorization::{ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1};
+#[cfg(windows)]
 use windows::Win32::Security::{GetTokenInformation, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER, TokenUser};
+#[cfg(windows)]
 use windows::Win32::System::Console::{GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE};
+#[cfg(windows)]
 use windows::Win32::System::Threading::{CREATE_BREAKAWAY_FROM_JOB, DETACHED_PROCESS, GetCurrentProcess, OpenProcessToken};
+#[cfg(windows)]
 use windows::core::{HSTRING, PWSTR};
 
 use crate::App;
@@ -24,6 +34,7 @@ mod tools;
 pub const ARG: &str = "--mcp";
 pub const START_ARG: &str = "--background";
 const PROTOCOLS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
+#[cfg(windows)]
 const ERROR_PIPE_BUSY: i32 = 231;
 const START_WAIT: Duration = Duration::from_secs(20);
 const MAX_LABEL: usize = 40;
@@ -34,14 +45,35 @@ pub struct Session {
     pub label: String,
 }
 
-fn pipe_name() -> String {
+fn pipe_hash() -> String {
     let mut h = Sha256::new();
-    h.update(std::env::var("USERNAME").unwrap_or_default());
+    let user = std::env::var("USERNAME")
+        .or_else(|_| std::env::var("USER"))
+        .unwrap_or_default();
+    h.update(user);
     h.update([0]);
     h.update(std::env::var("ROALT_DATA_DIR").unwrap_or_default());
-    format!(r"\\.\pipe\roalt-mcp-{}", &hex::encode(h.finalize())[..16])
+    hex::encode(h.finalize())[..16].to_owned()
 }
 
+#[cfg(windows)]
+fn pipe_name() -> String {
+    format!(r"\\.\pipe\roalt-mcp-{}", pipe_hash())
+}
+
+#[cfg(not(windows))]
+fn socket_path() -> std::path::PathBuf {
+    let name = format!("roalt-mcp-{}.sock", pipe_hash());
+    let candidate = std::env::temp_dir().join(&name);
+    // macOS `sockaddr_un.sun_path` limit is 104 bytes.
+    if candidate.as_os_str().len() < 96 {
+        candidate
+    } else {
+        std::path::PathBuf::from("/tmp").join(name)
+    }
+}
+
+#[cfg(windows)]
 pub fn spawn(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         let name = pipe_name();
@@ -65,6 +97,60 @@ pub fn spawn(app: AppHandle) {
     });
 }
 
+#[cfg(not(windows))]
+pub fn spawn(app: AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        let path = socket_path();
+        if std::os::unix::net::UnixStream::connect(&path).is_ok() {
+            log::warn!("AI agents (MCP) off: socket {} already in use", path.display());
+            return;
+        }
+        let _ = std::fs::remove_file(&path);
+        let listener = match UnixListener::bind(&path) {
+            Ok(l) => l,
+            Err(e) => {
+                log::warn!("AI agents (MCP) off: could not bind {}: {e}", path.display());
+                return;
+            }
+        };
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+        }
+        loop {
+            match listener.accept().await {
+                Ok((stream, _)) => {
+                    if !peer_is_self(&stream) {
+                        log::warn!("AI agents (MCP): rejected connection from another user");
+                        continue;
+                    }
+                    tauri::async_runtime::spawn(serve(app.clone(), stream));
+                }
+                Err(e) => {
+                    log::warn!("AI agents (MCP): accept failed: {e}");
+                    tokio::time::sleep(Duration::from_secs(1)).await;
+                }
+            }
+        }
+    });
+}
+
+#[cfg(target_os = "macos")]
+fn peer_is_self(stream: &UnixStream) -> bool {
+    use std::os::unix::io::AsRawFd;
+    let mut euid: libc::uid_t = 0;
+    let mut egid: libc::gid_t = 0;
+    // SAFETY: queries kernel credentials of connected Unix domain socket into locals.
+    unsafe { libc::getpeereid(stream.as_raw_fd(), &raw mut euid, &raw mut egid) == 0 && euid == libc::geteuid() }
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn peer_is_self(stream: &UnixStream) -> bool {
+    stream.peer_cred().is_ok_and(|c| c.uid() == unsafe { libc::geteuid() })
+}
+
+#[cfg(windows)]
 fn listen(name: &str, first: bool) -> io::Result<NamedPipeServer> {
     let sid = user_sid().ok_or_else(|| io::Error::other("the Windows user is unreadable"))?;
     let sddl = HSTRING::from(format!("D:P(A;;GA;;;{sid})"));
@@ -81,6 +167,7 @@ fn listen(name: &str, first: bool) -> io::Result<NamedPipeServer> {
     server
 }
 
+#[cfg(windows)]
 fn user_sid() -> Option<String> {
     let mut token = HANDLE::default();
     // SAFETY: opens this process's own token for reading; closed below.
@@ -106,7 +193,10 @@ fn user_sid() -> Option<String> {
     sid
 }
 
-async fn serve(app: AppHandle, pipe: NamedPipeServer) {
+async fn serve<S>(app: AppHandle, pipe: S)
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
     let mut session = Session { owner: Uuid::new_v4(), label: DEFAULT_LABEL.to_owned() };
     let (read, mut write) = tokio::io::split(pipe);
     let mut lines = BufReader::new(read).lines();
@@ -213,6 +303,7 @@ pub fn bridge() -> i32 {
     code
 }
 
+#[cfg(windows)]
 async fn connect() -> Result<NamedPipeClient, String> {
     let name = pipe_name();
     let until = Instant::now() + START_WAIT;
@@ -234,6 +325,28 @@ async fn connect() -> Result<NamedPipeClient, String> {
     }
 }
 
+#[cfg(not(windows))]
+async fn connect() -> Result<UnixStream, String> {
+    let path = socket_path();
+    let until = Instant::now() + START_WAIT;
+    let mut started = false;
+    loop {
+        match UnixStream::connect(&path).await {
+            Ok(stream) => return Ok(stream),
+            Err(_) if !started => {
+                started = true;
+                start_app()?;
+            }
+            Err(_) => {}
+        }
+        if Instant::now() >= until {
+            return Err("RoALT didn't answer. Open RoALT and try again.".to_owned());
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+}
+
+#[cfg(windows)]
 fn start_app() -> Result<(), String> {
     use std::os::windows::process::CommandExt;
     let exe = std::env::current_exe().map_err(|e| format!("couldn't find RoALT: {e}"))?;
@@ -246,6 +359,19 @@ fn start_app() -> Result<(), String> {
     };
     spawn(DETACHED_PROCESS.0 | CREATE_BREAKAWAY_FROM_JOB.0)
         .or_else(|_| spawn(DETACHED_PROCESS.0))
+        .map(drop)
+        .map_err(|e| format!("couldn't start RoALT: {e}"))
+}
+
+#[cfg(not(windows))]
+fn start_app() -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| format!("couldn't find RoALT: {e}"))?;
+    std::process::Command::new(&exe)
+        .arg(START_ARG)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
         .map(drop)
         .map_err(|e| format!("couldn't start RoALT: {e}"))
 }
@@ -269,10 +395,19 @@ mod tests {
         assert_eq!(label_of(&json!({ "clientInfo": { "name": "x".repeat(99) } })).len(), MAX_LABEL);
     }
 
+    #[cfg(windows)]
     #[test]
     fn the_pipe_is_per_user_and_data_folder() {
         let name = pipe_name();
         assert!(name.starts_with(r"\\.\pipe\roalt-mcp-") && name.len() == r"\\.\pipe\roalt-mcp-".len() + 16);
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn the_pipe_is_per_user_and_data_folder() {
+        let path = socket_path();
+        assert!(path.to_string_lossy().contains("roalt-mcp-"));
+        assert!(path.as_os_str().len() < 104);
     }
 
     #[test]
@@ -281,6 +416,7 @@ mod tests {
         assert!(instructions(McpAccess::Play).contains("status"));
     }
 
+    #[cfg(windows)]
     #[test]
     fn the_current_user_has_a_sid() {
         assert!(user_sid().is_some_and(|s| s.starts_with("S-1-")));

@@ -36,6 +36,7 @@ pub fn set_lock(on: bool) {
     LOCK.store(on, Ordering::Relaxed);
 }
 
+#[cfg(any(windows, test))]
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 enum Spend {
     Free,
@@ -52,6 +53,7 @@ fn money_page(url: &Url) -> bool {
         || (matches!(host.as_str(), "www.roblox.com" | "roblox.com") && (under("/upgrades") || under("/premium") || under("/robux")))
 }
 
+#[cfg(any(windows, test))]
 fn spend_of(method: &str, url: &Url, body: Option<&[u8]>, me: i64) -> Option<Spend> {
     use serde_json::Value;
     let host = url.host_str().unwrap_or_default().to_ascii_lowercase();
@@ -97,6 +99,7 @@ fn spend_of(method: &str, url: &Url, body: Option<&[u8]>, me: i64) -> Option<Spe
     Some(if price == Some(0) { Spend::Free } else { Spend::Robux })
 }
 
+#[cfg(any(windows, test))]
 fn signs_out(method: &str, url: &Url) -> bool {
     method.eq_ignore_ascii_case("POST")
         && url.host_str().is_some_and(|h| h.eq_ignore_ascii_case("auth.roblox.com"))
@@ -106,6 +109,7 @@ fn signs_out(method: &str, url: &Url) -> bool {
 #[derive(Serialize, TS, Clone, Copy, Debug)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
+#[cfg_attr(not(windows), allow(dead_code))]
 pub enum BrowseBlocked {
     Create,
     Robux,
@@ -208,17 +212,27 @@ pub async fn browse_open(app: AppHandle, s: State<'_, App>, account_id: i64, pat
 }
 
 static PANE_SHOWN: AtomicBool = AtomicBool::new(false);
+#[cfg(target_os = "linux")]
+static EMBEDDED: AtomicBool = AtomicBool::new(false);
 
 #[tauri::command]
 pub fn browse_bounds(app: AppHandle, rect: PaneRect, shown: bool) -> Result<()> {
     let Some(wv) = app.get_webview(LABEL) else { return Ok(()) };
-    place(&wv, rect)?;
     PANE_SHOWN.store(shown, Ordering::Relaxed);
+    #[cfg(target_os = "linux")]
+    if !EMBEDDED.load(Ordering::Acquire) {
+        return Ok(());
+    }
+    place(&wv, rect)?;
     if shown && crate::main_shown() { wv.show()? } else { wv.hide()? }
     Ok(())
 }
 
 pub fn window_shown(app: &AppHandle, shown: bool) {
+    #[cfg(target_os = "linux")]
+    if !EMBEDDED.load(Ordering::Acquire) {
+        return;
+    }
     let Some(wv) = app.get_webview(LABEL) else { return };
     if let Err(e) = if shown && PANE_SHOWN.load(Ordering::Relaxed) { wv.show() } else { wv.hide() } {
         log::debug!("Browse: could not follow the main window: {e}");
@@ -229,6 +243,7 @@ pub fn window_shown(app: &AppHandle, shown: bool) {
 #[tauri::command]
 pub fn browse_nav(app: AppHandle, action: BrowseNav) -> Result<()> {
     let Some(wv) = app.get_webview(LABEL) else { return Ok(()) };
+    #[cfg(windows)]
     wv.with_webview(move |pv| {
         // SAFETY: main thread (with_webview), live controller.
         let r = unsafe {
@@ -242,6 +257,28 @@ pub fn browse_nav(app: AppHandle, action: BrowseNav) -> Result<()> {
             log::debug!("Browse: {action:?} failed: {e}");
         }
     })?;
+    #[cfg(target_os = "macos")]
+    wv.with_webview(move |pv| {
+        use objc2_web_kit::WKWebView;
+        // SAFETY: main thread (with_webview), live WKWebView.
+        unsafe {
+            let view: &WKWebView = &*pv.inner().cast();
+            match action {
+                BrowseNav::Back => { let _ = view.goBack(); }
+                BrowseNav::Forward => { let _ = view.goForward(); }
+                BrowseNav::Reload => { let _ = view.reload(); }
+            }
+        }
+    })?;
+    #[cfg(target_os = "linux")]
+    {
+        let js = match action {
+            BrowseNav::Back => "history.back()",
+            BrowseNav::Forward => "history.forward()",
+            BrowseNav::Reload => "location.reload()",
+        };
+        wv.eval(js)?;
+    }
     Ok(())
 }
 
@@ -251,10 +288,108 @@ pub async fn browse_close(app: AppHandle) -> Result<()> {
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
+fn pixels(rect: PaneRect) -> (i32, i32, i32, i32) {
+    (
+        rect.x.round() as i32,
+        rect.y.round() as i32,
+        rect.width.max(1.0).round() as i32,
+        rect.height.max(1.0).round() as i32,
+    )
+}
+
+#[cfg(target_os = "linux")]
+fn browse_fixed(gtk_window: &gtk::ApplicationWindow) -> gtk::Fixed {
+    use gtk::prelude::*;
+    const KEY: &str = "roalt-browse-fixed";
+    // SAFETY: main thread only (called inside `with_webview`); key holds a `gtk::Fixed` we attached.
+    if let Some(ptr) = unsafe { gtk_window.data::<gtk::Fixed>(KEY) } {
+        return unsafe { ptr.as_ref() }.clone();
+    }
+    let fixed = gtk::Fixed::new();
+    fixed.set_halign(gtk::Align::Fill);
+    fixed.set_valign(gtk::Align::Fill);
+    fixed.set_hexpand(true);
+    fixed.set_vexpand(true);
+    let content = gtk_window.child();
+    let overlay = gtk::Overlay::new();
+    if let Some(content) = &content {
+        if let Some(container) = content.parent().and_then(|p| p.downcast::<gtk::Container>().ok()) {
+            container.remove(content);
+        }
+        overlay.set_child(Some(content));
+    }
+    overlay.add_overlay(&fixed);
+    overlay.set_overlay_pass_through(&fixed, true);
+    gtk_window.add(&overlay);
+    fixed.set_no_show_all(true);
+    overlay.show();
+    fixed.show();
+    // SAFETY: main thread only; window owns `fixed` until window drop.
+    unsafe { gtk_window.set_data(KEY, fixed.clone()) };
+    fixed
+}
+
+#[cfg(target_os = "linux")]
+fn embed_linux(wv: &Webview, rect: PaneRect) -> Result<()> {
+    use gtk::prelude::*;
+    let (x, y, width, height) = pixels(rect);
+    let (tx, rx) = std::sync::mpsc::channel::<bool>();
+    wv.with_webview(move |pv| {
+        let w: gtk::Widget = pv.inner().upcast();
+        let ok = if let Some(toplevel) = w.toplevel()
+            && let Some(gtk_window) = toplevel.downcast_ref::<gtk::ApplicationWindow>()
+        {
+            let fixed = browse_fixed(gtk_window);
+            if let Some(parent) = w.parent()
+                && let Some(container) = parent.downcast_ref::<gtk::Container>()
+            {
+                container.remove(&w);
+            }
+            fixed.put(&w, x, y);
+            w.set_size_request(width, height);
+            EMBEDDED.store(true, Ordering::Release);
+            if PANE_SHOWN.load(Ordering::Relaxed) && crate::main_shown() {
+                w.show_all();
+            } else {
+                w.hide();
+            }
+            true
+        } else {
+            log::warn!("Browse: could not find the main GTK window to embed the page in");
+            false
+        };
+        let _ = tx.send(ok);
+    })?;
+    match rx.recv_timeout(std::time::Duration::from_secs(3)) {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(AppError::Internal("Could not embed Browse pane into GTK window.".into())),
+        Err(_) => Err(AppError::Internal("Timed out embedding Browse pane into GTK window.".into())),
+    }
+}
+
 fn place(wv: &Webview, rect: PaneRect) -> Result<()> {
-    wv.set_position(LogicalPosition::new(rect.x, rect.y))?;
-    wv.set_size(LogicalSize::new(rect.width.max(1.0), rect.height.max(1.0)))?;
-    Ok(())
+    #[cfg(target_os = "linux")]
+    {
+        use gtk::prelude::*;
+        let (x, y, width, height) = pixels(rect);
+        wv.with_webview(move |pv| {
+            let w: gtk::Widget = pv.inner().upcast();
+            if let Some(parent) = w.parent()
+                && let Some(fixed) = parent.downcast_ref::<gtk::Fixed>()
+            {
+                fixed.move_(&w, x, y);
+                w.set_size_request(width, height);
+            }
+        })?;
+        Ok(())
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        wv.set_position(LogicalPosition::new(rect.x, rect.y))?;
+        wv.set_size(LogicalSize::new(rect.width.max(1.0), rect.height.max(1.0)))?;
+        Ok(())
+    }
 }
 
 fn open(app: &AppHandle, data_dir: &Path, account_id: i64, user_id: i64, cookie: Secret, url: Url, rect: PaneRect) -> Result<()> {
@@ -298,12 +433,16 @@ fn create(app: &AppHandle, data_dir: &Path, account_id: i64, user_id: i64, cooki
         set_lock(v.lock_purchases);
     }
     let (links, pages, refused) = (app.clone(), app.clone(), app.clone());
-    let builder = WebviewBuilder::new(LABEL, WebviewUrl::External(webview::parse_url("about:blank")?))
-        .data_directory(profile.clone())
+    let mut builder = WebviewBuilder::new(LABEL, WebviewUrl::External(webview::parse_url("about:blank")?))
         .incognito(false)
         .devtools(cfg!(debug_assertions))
         .general_autofill_enabled(false)
         .on_navigation(move |url| {
+            #[cfg(not(windows))]
+            if url.scheme().eq_ignore_ascii_case("roblox-player") {
+                play(&refused, account_id, url.as_str());
+                return false;
+            }
             let why = if webview::creating(url) {
                 Some(BrowseBlocked::Create)
             } else if LOCK.load(Ordering::Relaxed) && money_page(url) {
@@ -333,6 +472,21 @@ fn create(app: &AppHandle, data_dir: &Path, account_id: i64, user_id: i64, cooki
                 let _ = pages.emit("browse://page", BrowsePage { account_id, path: path_of(p.url()) });
             }
         });
+    #[cfg(any(windows, target_os = "linux"))]
+    {
+        builder = builder.data_directory(profile.clone());
+    }
+    #[cfg(target_os = "linux")]
+    {
+        builder = builder
+            .initialization_script(CARD_JS)
+            .initialization_script(purchase_guard_js(LOCK.load(Ordering::Relaxed)));
+        EMBEDDED.store(false, Ordering::Release);
+    }
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder.data_store_identifier(webview::store_id_for_account(account_id));
+    }
     let wv = window.add_child(builder, LogicalPosition::new(rect.x, rect.y), LogicalSize::new(rect.width.max(1.0), rect.height.max(1.0)))?;
     let set_up = || -> Result<u32> {
         PANE_SHOWN.store(false, Ordering::Relaxed);
@@ -343,6 +497,8 @@ fn create(app: &AppHandle, data_dir: &Path, account_id: i64, user_id: i64, cooki
         watch_play(&wv, app.clone(), account_id)?;
         watch_page(&wv, app.clone(), account_id)?;
         guard_purchases(&wv, app.clone(), user_id)?;
+        #[cfg(target_os = "linux")]
+        embed_linux(&wv, rect)?;
         wv.navigate(url)?;
         Ok(pid)
     };
@@ -354,6 +510,7 @@ fn create(app: &AppHandle, data_dir: &Path, account_id: i64, user_id: i64, cooki
 }
 
 /// Top-frame `roblox-player:` links show in NavigationStarting, others only in LaunchingExternalUriScheme (WebView2 1.0.1518+).
+#[cfg(windows)]
 fn watch_play(wv: &Webview, app: AppHandle, account_id: i64) -> Result<()> {
     use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_18;
     use webview2_com::{LaunchingExternalUriSchemeEventHandler, NavigationStartingEventHandler, take_pwstr};
@@ -393,7 +550,13 @@ fn watch_play(wv: &Webview, app: AppHandle, account_id: i64) -> Result<()> {
     Ok(())
 }
 
+#[cfg(not(windows))]
+fn watch_play(_wv: &Webview, _app: AppHandle, _account_id: i64) -> Result<()> {
+    Ok(())
+}
+
 /// Roblox changes pages in place: only WebView2's SourceChanged says so.
+#[cfg(windows)]
 fn watch_page(wv: &Webview, app: AppHandle, account_id: i64) -> Result<()> {
     use webview2_com::{SourceChangedEventHandler, take_pwstr};
     use windows::core::PWSTR;
@@ -425,6 +588,31 @@ fn watch_page(wv: &Webview, app: AppHandle, account_id: i64) -> Result<()> {
     Ok(())
 }
 
+#[cfg(not(windows))]
+fn watch_page(_wv: &Webview, app: AppHandle, account_id: i64) -> Result<()> {
+    std::thread::spawn(move || {
+        let mut last = String::new();
+        loop {
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            if !ACTIVE.load(Ordering::Acquire) {
+                return;
+            }
+            let Some(wv) = app.get_webview(LABEL) else { return };
+            if let Ok(url) = wv.url()
+                && url.host_str() == Some("www.roblox.com")
+            {
+                let p = path_of(&url);
+                if p != last {
+                    last = p.clone();
+                    let _ = app.emit("browse://page", BrowsePage { account_id, path: p });
+                }
+            }
+        }
+    });
+    Ok(())
+}
+
+#[cfg(windows)]
 fn guard_purchases(wv: &Webview, app: AppHandle, me: i64) -> Result<()> {
     use webview2_com::Microsoft::Web::WebView2::Win32::{COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL, ICoreWebView2_2};
     use webview2_com::{WebResourceRequestedEventHandler, take_pwstr};
@@ -478,6 +666,78 @@ fn guard_purchases(wv: &Webview, app: AppHandle, me: i64) -> Result<()> {
     Ok(())
 }
 
+#[cfg(not(windows))]
+fn purchase_guard_js(locked: bool) -> String {
+    format!(
+        r#"(() => {{
+  const locked = {locked};
+  const blocked = (method, url) => {{
+    try {{
+      const u = new URL(url, location.href);
+      const h = u.hostname.toLowerCase(), p = u.pathname.toLowerCase(), m = (method || "GET").toUpperCase();
+      if (h === "auth.roblox.com" && (p.endsWith("/logout") || p.includes("/logoutfromallsessions"))) return true;
+      if (!locked) return false;
+      if (h === "billing.roblox.com" && !p.endsWith("/gamecard/redeem") && !p.endsWith("/promocodes/redeem")) return true;
+      if (m !== "POST" && m !== "PATCH") return false;
+      if (h === "economy.roblox.com" && p.includes("/purchases/")) return true;
+      if (h === "apis.roblox.com" && (p.includes("/purchase") || p.startsWith("/payments-gateway"))) return true;
+      if (h === "trades.roblox.com" && (p.endsWith("/accept") || p.endsWith("/send") || p.endsWith("/counter"))) return true;
+      if (h === "groups.roblox.com" && (p === "/v1/groups/create" || p.endsWith("/name") || p.includes("/payouts"))) return true;
+      if (h === "auth.roblox.com" && p.endsWith("/username")) return true;
+      if (h === "games.roblox.com" && p.startsWith("/v1/vip-servers/") && p.endsWith("/subscription")) return true;
+    }} catch {{}}
+    return false;
+  }};
+  const origFetch = window.fetch;
+  window.fetch = function(input, init) {{
+    const url = typeof input === "string" ? input : (input && input.url) || "";
+    const method = (init && init.method) || (input && input.method) || "GET";
+    if (blocked(method, url)) return Promise.resolve(new Response("{{}}", {{ status: 403 }}));
+    return origFetch.apply(this, arguments);
+  }};
+  const origOpen = XMLHttpRequest.prototype.open;
+  const origSend = XMLHttpRequest.prototype.send;
+  XMLHttpRequest.prototype.open = function(m, u) {{ this.__roalt_m = m; this.__roalt_u = u; return origOpen.apply(this, arguments); }};
+  XMLHttpRequest.prototype.send = function() {{
+    if (blocked(this.__roalt_m, this.__roalt_u)) {{ this.abort(); return; }}
+    return origSend.apply(this, arguments);
+  }};
+}})();"#,
+        locked = if locked { "true" } else { "false" }
+    )
+}
+
+#[cfg(target_os = "macos")]
+fn guard_purchases(wv: &Webview, _app: AppHandle, _me: i64) -> Result<()> {
+    use objc2::{MainThreadMarker, MainThreadOnly};
+    use objc2_foundation::NSString;
+    use objc2_web_kit::{WKUserContentController, WKUserScript, WKUserScriptInjectionTime};
+    let js = purchase_guard_js(LOCK.load(Ordering::Relaxed));
+    wv.with_webview(move |pv| {
+        // SAFETY: main thread inside `with_webview`, live WKUserContentController.
+        unsafe {
+            let mtm = MainThreadMarker::new_unchecked();
+            let ucc: &WKUserContentController = &*pv.controller().cast();
+            let src = NSString::from_str(&js);
+            let script = WKUserScript::initWithSource_injectionTime_forMainFrameOnly(
+                WKUserScript::alloc(mtm),
+                &src,
+                WKUserScriptInjectionTime::AtDocumentStart,
+                false,
+            );
+            ucc.addUserScript(&script);
+        }
+    })?;
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn guard_purchases(_wv: &Webview, _app: AppHandle, _me: i64) -> Result<()> {
+    // Installed at document-start via `WebviewBuilder::initialization_script` in `create()`.
+    Ok(())
+}
+
+#[cfg(windows)]
 /// # Safety
 /// A live stream, on the thread WebView2 handed it out on.
 unsafe fn read_stream(s: &windows::Win32::System::Com::IStream) -> Vec<u8> {

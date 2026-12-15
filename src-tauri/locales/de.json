@@ -556,5 +556,16 @@
   "Every account it was given fit.": "Alle Konten, die es bekam, passten.",
   "Find my limit stopped early. Alts that ran with MAIN smooth: {n}.": "„Mein Limit finden“ hat früh aufgehört. Alts, die mit flüssigem MAIN liefen: {n}.",
   "Find my limit is done. Alts that ran with MAIN smooth: {n}.": "„Mein Limit finden“ ist fertig. Alts, die mit flüssigem MAIN liefen: {n}.",
-  "{agent} used {action}": "{agent} hat {action} verwendet"
+  "{agent} used {action}": "{agent} hat {action} verwendet",
+  "Your QA sign-in ended. Sign in again.": "Deine QA-Anmeldung ist abgelaufen. Melde dich erneut an.",
+  "This Roblox account isn't QA in RoALT Community.": "Dieses Roblox-Konto ist in RoALT Community nicht QA.",
+  "Roblox didn't accept the sign-in. Try again.": "Roblox hat die Anmeldung nicht angenommen. Versuch es erneut.",
+  "Too many sign-in attempts. Try again in a few minutes.": "Zu viele Anmeldeversuche. Versuch es in ein paar Minuten erneut.",
+  "This QA build was withdrawn.": "Dieser QA-Build wurde zurückgezogen.",
+  "The downloaded QA build didn't match what the QA server listed.": "Der heruntergeladene QA-Build passt nicht zu dem, was der QA-Server angegeben hat.",
+  "RoALT's QA server can't be reached. Try again later.": "RoALTs QA-Server ist nicht erreichbar. Versuch es später erneut.",
+  "Sign-in was cancelled.": "Die Anmeldung wurde abgebrochen.",
+  "This QA build is locked. Sign in with Roblox, or go back to stable.": "Dieser QA-Build ist gesperrt. Melde dich mit Roblox an oder geh zurück zur stabilen Version.",
+  "This data was made by a QA build, and stable RoALT can't open it. Keep it and wait for the next stable release, or start fresh.": "Diese Daten stammen von einem QA-Build, und die stabile Version von RoALT kann sie nicht öffnen. Behalte sie und warte auf die nächste stabile Version, oder starte neu.",
+  "RoALT couldn't finish putting back your data from before QA: {why}\n\nRestart RoALT to try again.": "RoALT konnte deine Daten von vor QA nicht vollständig zurückholen: {why}\n\nStarte RoALT neu, um es erneut zu versuchen."
 }

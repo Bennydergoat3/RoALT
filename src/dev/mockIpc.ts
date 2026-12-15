@@ -1,10 +1,11 @@
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import type {
-  AccountInfo, AccountStatus, AccountSummary, AccountValue, ActivityEvent, BulkProgress, BulkRequest, BulkStage, Crash, Favourite, GameInfo, GameServer, GameStats, Group, Instance, LimitedItem, PlayerStats, RolimonsItem,
+  AccountInfo, AccountStatus, AccountSummary, AccountValue, ActivityEvent, BulkProgress, BulkRequest, BulkStage, Crash, Favourite, GameInfo, GameServer, GameStats, Group, Instance, LimitedItem, MacPermissions, PlayerStats, RolimonsItem,
   JoinCandidate, LaunchTarget, MultiInstanceStatus, NightReport, ParsedInput, Presence, PrivateServer, PrivateServerPage, ServerOrder, ServerPage,
   RobloxClient, RobloxLauncher, SecurityEvent, Settings, VaultMode,
 } from "../api";
+import { LINUX_CAPS, MACOS_CAPS, WINDOWS_CAPS } from "../app/platform";
 import type { GpuAdapter } from "../bindings/GpuAdapter";
 import type { ModItem } from "../bindings/ModItem";
 import type { ModsLast } from "../bindings/ModsLast";
@@ -1002,7 +1003,7 @@ function reauth(password?: string) {
 async function handle(cmd: string, args: Args): Promise<unknown> {
   switch (cmd) {
     case "vault_status":
-      return { mode: vault.mode, locked: vault.locked, accounts: accounts.length, autoLockMinutes: settings.autoLockMinutes, hasRecovery: !!vault.recovery };
+      return { mode: vault.mode, locked: vault.locked, needsMasterSetup: false, accounts: accounts.length, autoLockMinutes: settings.autoLockMinutes, hasRecovery: !!vault.recovery };
     case "vault_unlock":
       await sleep(450);
       if (args.password !== vault.password) return fail("wrongPassword", "Wrong password.");
@@ -1801,6 +1802,19 @@ async function handle(cmd: string, args: Args): Promise<unknown> {
       return !DEMO && settings.onlineCount ? { online: 1284, playing: 5120 } : null;
     case "self_update_status":
       return { current: APP_VERSION, available: appUpdate };
+    case "qa_status":
+    case "qa_sign_out":
+      return {
+        visible: preview.has("qaBuild") || preview.has("qaVisible"),
+        build: preview.has("qaBuild"),
+        user: preview.has("qaBuild") && !preview.has("qaLocked") && cmd === "qa_status" ? { id: "4864506063", name: "QAtester_Neon" } : null,
+        leaseUntil: null,
+        locked: preview.has("qaLocked"),
+        preQa: !preview.has("qaNoSnapshot"),
+      };
+    case "qa_sign_in":
+    case "qa_back_to_stable":
+      return null;
     case "self_update_check":
       await sleep(800);
       appUpdate = DEMO ? null : NEXT_VERSION;
@@ -1925,7 +1939,7 @@ async function handle(cmd: string, args: Args): Promise<unknown> {
     case "close_at_status":
       return closeAt;
     case "network_status":
-      return { public: publicNetwork };
+      return { public: mockMac || mockLinux ? false : publicNetwork };
     case "data_dir_move":
       await sleep(1200);
       if (batch && !batch.done) return fail("invalid", MOVE_BUSY);
@@ -2013,7 +2027,7 @@ async function handle(cmd: string, args: Args): Promise<unknown> {
         { id: "groupMemory", key: "groupMem:2", params: { n: 4 }, placeId: null, groupId: 2, antiAfk: null, profile: { lowGraphics: true, lighterRendering: true, renderFlags: { ...settings.renderFlags, texture: "lowest" } }, accountIds: accounts.filter((a) => a.groupIds.includes(2)).map((a) => a.id) },
       ].filter((i) => !dismissedInsights.has(i.key));
     case "gpu_adapters":
-      return GPUS;
+      return mockMac || mockLinux ? [] : GPUS;
     case "insight_dismiss":
       dismissedInsights.add(args.key);
       return null;
@@ -2113,6 +2127,14 @@ async function handle(cmd: string, args: Args): Promise<unknown> {
       if (remotePaused) remoteDevices = remoteDevices.map((d) => ({ ...d, connected: false }));
       void emit("remote://changed");
       return null;
+    case "platform_caps":
+      return mockMac ? { ...MACOS_CAPS } : mockLinux ? { ...LINUX_CAPS } : { ...WINDOWS_CAPS };
+    case "macos_permissions":
+      return mockMac ? { ...macPerms } : { screenRecording: true, accessibility: true };
+    case "macos_request_permission":
+      if (args.kind === "screenRecording" || args.kind === "screen") macPerms = { ...macPerms, screenRecording: true };
+      if (args.kind === "accessibility") macPerms = { ...macPerms, accessibility: true };
+      return { ...macPerms };
     default:
       if (!/^plugin:(window|opener|clipboard-manager)\|/.test(cmd)) console.warn("[mock ipc] unhandled", cmd);
       return null;
@@ -2120,6 +2142,9 @@ async function handle(cmd: string, args: Args): Promise<unknown> {
 }
 
 const preview = new URLSearchParams(location.search);
+const mockMac = preview.has("mac");
+const mockLinux = preview.has("linux");
+let macPerms: MacPermissions = { screenRecording: false, accessibility: false };
 let publicNetwork = false;
 if (preview.has("locked")) vault.locked = true;
 if (preview.has("fresh")) {

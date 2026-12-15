@@ -1,0 +1,18 @@
+{
+  "bundle": {
+    "active": true,
+    "targets": ["appimage", "deb", "rpm"],
+    "icon": ["icons/icon.png"],
+    "category": "Game",
+    "shortDescription": "Local-only Roblox account manager",
+    "linux": {
+      "deb": {
+        "desktopTemplate": "linux/roalt.desktop.hbs",
+        "depends": ["libwebkit2gtk-4.1-0", "libayatana-appindicator3-1"]
+      },
+      "rpm": {
+        "desktopTemplate": "linux/roalt.desktop.hbs"
+      }
+    }
+  }
+}

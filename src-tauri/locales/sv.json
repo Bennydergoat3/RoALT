@@ -556,5 +556,16 @@
   "Every account it was given fit.": "Alla konton den fick rymdes.",
   "Find my limit stopped early. Alts that ran with MAIN smooth: {n}.": "Hitta min gräns slutade tidigt. Alts som körde med jämn MAIN: {n}.",
   "Find my limit is done. Alts that ran with MAIN smooth: {n}.": "Hitta min gräns är klar. Alts som körde med jämn MAIN: {n}.",
-  "{agent} used {action}": "{agent} använde {action}"
+  "{agent} used {action}": "{agent} använde {action}",
+  "Your QA sign-in ended. Sign in again.": "Din QA-inloggning har gått ut. Logga in igen.",
+  "This Roblox account isn't QA in RoALT Community.": "Det här Roblox-kontot är inte QA i RoALT Community.",
+  "Roblox didn't accept the sign-in. Try again.": "Roblox godtog inte inloggningen. Försök igen.",
+  "Too many sign-in attempts. Try again in a few minutes.": "För många inloggningsförsök. Försök igen om några minuter.",
+  "This QA build was withdrawn.": "Den här QA-versionen har dragits tillbaka.",
+  "The downloaded QA build didn't match what the QA server listed.": "Den nedladdade QA-versionen stämmer inte med det QA-servern angav.",
+  "RoALT's QA server can't be reached. Try again later.": "RoALTs QA-server går inte att nå. Försök igen senare.",
+  "Sign-in was cancelled.": "Inloggningen avbröts.",
+  "This QA build is locked. Sign in with Roblox, or go back to stable.": "Den här QA-versionen är låst. Logga in med Roblox eller gå tillbaka till stabil version.",
+  "This data was made by a QA build, and stable RoALT can't open it. Keep it and wait for the next stable release, or start fresh.": "Den här datan skapades av en QA-version, och stabila RoALT kan inte öppna den. Behåll den och vänta på nästa stabila version, eller börja om.",
+  "RoALT couldn't finish putting back your data from before QA: {why}\n\nRestart RoALT to try again.": "RoALT kunde inte återställa din data från före QA helt: {why}\n\nStarta om RoALT för att försöka igen."
 }

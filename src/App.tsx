@@ -1,12 +1,15 @@
 import { lazy, Suspense, useEffect, useId, useRef, useState } from "react";
 import { QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import { api, events, type VaultStatus } from "./api";
-import { qk, queryClient, useSetSettings, useSettings, useVault } from "./data";
+import { qk, queryClient, usePlatformCaps, useQaStatus, useSetSettings, useSettings, useVault } from "./data";
 import { AppMenu } from "./app/AppMenu";
 import { TitleTools } from "./app/TitleTools";
 import { useTheme } from "./app/theme";
 import { playAllAgain } from "./features/dashboard/playAgain";
 import { PublicNetworkBanner } from "./features/settings/PublicNetworkBanner";
+import { QA_BUILD } from "./features/qa/build";
+import { QaLock } from "./features/qa/QaLock";
+import { QaStrip, QaWatermark } from "./features/qa/QaMarks";
 import { resetLaunches } from "./features/launch/launchQueue";
 import { setAppReady } from "./features/splash/phase";
 import { Splash } from "./features/splash/Splash";
@@ -44,6 +47,8 @@ function Root() {
   const qc = useQueryClient();
   const vault = useVault();
   const settings = useSettings();
+  const caps = usePlatformCaps();
+  const qa = useQaStatus(QA_BUILD);
   const setSettings = useSetSettings();
   const dark = useTheme(settings.data);
   const [lockReason, setLockReason] = useState<LockReason>("start");
@@ -57,6 +62,9 @@ function Root() {
   useLang(s?.language);
   const unlocked = !!v && !v.locked;
   const streamer = !!s?.streamerMode;
+  useEffect(() => {
+    document.documentElement.dataset.os = caps.os;
+  }, [caps.os]);
   useEffect(() => {
     if (streamer) document.documentElement.dataset.streamer = "";
     else delete document.documentElement.dataset.streamer;
@@ -95,6 +103,8 @@ function Root() {
       events.onTunerChanged(() => void qc.invalidateQueries({ queryKey: qk.tuner })),
       events.onTunerCosts(() => void qc.invalidateQueries({ queryKey: ["specs"] })),
       events.onAppUpdate((u) => qc.setQueryData(qk.appUpdate, u)),
+      events.onQa((q) => qc.setQueryData(qk.qa, q)),
+      events.onQaFailed((message) => toast(message, "error", true, "error")),
       events.onSettingsChanged(() => void qc.invalidateQueries({ queryKey: qk.settings })),
       events.onCloseAt(() => void qc.invalidateQueries({ queryKey: qk.closeAt })),
       events.onPlayAgain(() => playAllAgain(qc)),
@@ -158,7 +168,7 @@ function Root() {
     };
   });
 
-  const failed = vault.error ?? settings.error;
+  const failed = vault.error ?? settings.error ?? (QA_BUILD ? qa.error : null);
   const firstLoadDone = !!failed || (!!v && !!s);
   useEffect(() => {
     if (firstLoadDone) void shellChunk.then(setAppReady, setAppReady);
@@ -183,11 +193,15 @@ function Root() {
           />
         }
       />
+      {QA_BUILD && <QaStrip />}
+      {QA_BUILD && <QaWatermark user={qa.data?.user ?? null} streamer={streamer} />}
       {s && !failed && !unlocked && <PublicNetworkBanner settings={s} />}
       {failed ? (
         <LoadFailed title={t("app.startFailed")} error={failed} onRetry={() => qc.invalidateQueries()} />
-      ) : !v || !s ? (
+      ) : !v || !s || (QA_BUILD && !qa.data) ? (
         <div className="flex-1" />
+      ) : qa.data?.locked ? (
+        <QaLock status={qa.data} />
       ) : v.locked ? (
         <UnlockScreen status={v} reason={lockReason} />
       ) : (

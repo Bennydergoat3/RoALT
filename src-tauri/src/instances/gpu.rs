@@ -1,23 +1,30 @@
 // English counter names work on any Windows language. Utilization is a rate: it has values from the second collection on.
 
 use std::collections::HashMap;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(windows)]
+use std::time::Instant;
 
+#[cfg(windows)]
 use windows::Win32::System::Performance::{
     PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_DOUBLE, PDH_HCOUNTER, PDH_HQUERY, PDH_MORE_DATA, PdhAddEnglishCounterW, PdhCloseQuery, PdhCollectQueryData,
     PdhGetFormattedCounterArrayW, PdhOpenQueryW,
 };
+#[cfg(windows)]
 use windows::core::{PCWSTR, w};
 
 use crate::model::GpuAdapter;
 
+#[cfg(windows)]
 const OK: u32 = 0;
 const MB: f64 = 1024.0 * 1024.0;
 
+#[cfg(any(windows, test))]
 fn pid_of(instance: &str) -> Option<u32> {
     instance.strip_prefix("pid_")?.split('_').next()?.parse().ok()
 }
 
+#[cfg(any(windows, test))]
 fn luid_of(instance: &str) -> Option<u64> {
     let mut parts = instance.split_once("luid_")?.1.split('_');
     let mut half = || u32::from_str_radix(parts.next()?.strip_prefix("0x")?, 16).ok();
@@ -25,10 +32,12 @@ fn luid_of(instance: &str) -> Option<u64> {
     Some(u64::from(high) << 32 | u64::from(low))
 }
 
+#[cfg(windows)]
 fn luid_key(l: windows::Win32::Foundation::LUID) -> u64 {
     u64::from(l.HighPart.cast_unsigned()) << 32 | u64::from(l.LowPart)
 }
 
+#[cfg(any(windows, test))]
 fn by_pid<'a>(items: impl Iterator<Item = (&'a str, f64)>) -> HashMap<u32, f64> {
     let mut out = HashMap::new();
     for (name, value) in items {
@@ -41,6 +50,7 @@ fn by_pid<'a>(items: impl Iterator<Item = (&'a str, f64)>) -> HashMap<u32, f64> 
 
 // Task Manager's rule as Microsoft states it: the busiest engine of any type. An engine can be listed
 // more than once under one name: those add up first.
+#[cfg(any(windows, test))]
 fn busiest_engine<'a>(items: impl Iterator<Item = (&'a str, f64)>) -> HashMap<u32, f64> {
     let mut engines = HashMap::new();
     for (name, value) in items {
@@ -63,6 +73,7 @@ pub struct AdapterUse {
     pub by_pid: HashMap<u32, f64>,
 }
 
+#[cfg(any(windows, test))]
 fn by_adapter<'a>(items: impl Iterator<Item = (&'a str, f64)>) -> HashMap<u64, AdapterUse> {
     let mut engines = HashMap::new();
     for (name, value) in items {
@@ -93,15 +104,18 @@ pub struct Usage {
     pub collect: Duration,
 }
 
+#[cfg(windows)]
 pub struct Gpu {
     query: PDH_HQUERY,
     engine: PDH_HCOUNTER,
     memory: PDH_HCOUNTER,
 }
 
+#[cfg(windows)]
 // SAFETY: PDH handles aren't tied to a thread; `Sampler` keeps this behind a mutex.
 unsafe impl Send for Gpu {}
 
+#[cfg(windows)]
 impl Drop for Gpu {
     fn drop(&mut self) {
         // SAFETY: the query is ours; closing it closes its counters.
@@ -109,6 +123,7 @@ impl Drop for Gpu {
     }
 }
 
+#[cfg(windows)]
 impl Gpu {
     pub fn open() -> Option<Gpu> {
         let (mut query, mut engine, mut memory) = (PDH_HQUERY::default(), PDH_HCOUNTER::default(), PDH_HCOUNTER::default());
@@ -152,6 +167,21 @@ impl Gpu {
     }
 }
 
+#[cfg(not(windows))]
+pub struct Gpu;
+
+#[cfg(not(windows))]
+impl Gpu {
+    pub fn open() -> Option<Gpu> {
+        None
+    }
+
+    pub fn read(&self) -> Usage {
+        Usage::default()
+    }
+}
+
+#[cfg(windows)]
 pub fn adapter() -> Option<(String, f64)> {
     use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1};
     // SAFETY: plain COM calls on interfaces this function owns; the loop ends at the first index Windows refuses.
@@ -166,16 +196,63 @@ pub fn adapter() -> Option<(String, f64)> {
     }
 }
 
+#[cfg(windows)]
 fn is_hardware(d: &windows::Win32::Graphics::Dxgi::DXGI_ADAPTER_DESC1) -> bool {
     d.Flags & windows::Win32::Graphics::Dxgi::DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 == 0
 }
 
+#[cfg(windows)]
 fn name_of(d: &windows::Win32::Graphics::Dxgi::DXGI_ADAPTER_DESC1) -> String {
     let len = d.Description.iter().position(|&c| c == 0).unwrap_or(d.Description.len());
     String::from_utf16_lossy(&d.Description[..len]).trim().to_owned()
 }
 
+#[cfg(target_os = "macos")]
+pub fn adapter() -> Option<(String, f64)> {
+    use objc2_metal::{MTLCreateSystemDefaultDevice, MTLDevice};
+    let dev = MTLCreateSystemDefaultDevice()?;
+    let name = dev.name().to_string();
+    let vram_mb = dev.recommendedMaxWorkingSetSize() as f64 / MB;
+    (!name.is_empty()).then_some((name, vram_mb))
+}
+
+#[cfg(target_os = "linux")]
+pub fn adapter() -> Option<(String, f64)> {
+    let mut best: Option<(String, f64)> = None;
+    let entries = std::fs::read_dir("/sys/class/drm").ok()?;
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !name.starts_with("card") || name.contains('-') {
+            continue;
+        }
+        let dev = entry.path().join("device");
+        let vram_bytes = std::fs::read_to_string(dev.join("mem_info_vram_total"))
+            .ok()
+            .and_then(|s| s.trim().parse::<u64>().ok())
+            .unwrap_or(0);
+        let vram_mb = vram_bytes as f64 / MB;
+        let vendor = std::fs::read_to_string(dev.join("vendor")).ok().map(|s| s.trim().to_ascii_lowercase());
+        let label = match vendor.as_deref() {
+            Some("0x10de") => "NVIDIA GPU",
+            Some("0x1002") => "AMD Radeon GPU",
+            Some("0x8086") => "Intel Graphics",
+            _ => "Linux GPU",
+        };
+        let replace = best.as_ref().is_none_or(|(_, mb)| vram_mb > *mb);
+        if replace {
+            best = Some((label.to_owned(), vram_mb));
+        }
+    }
+    best
+}
+
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+pub fn adapter() -> Option<(String, f64)> {
+    None
+}
+
 /// The power-saving and the high-performance GPU, when Windows has two to choose from.
+#[cfg(windows)]
 pub fn pair() -> Option<&'static [GpuAdapter; 2]> {
     static PAIR: std::sync::OnceLock<Option<[GpuAdapter; 2]>> = std::sync::OnceLock::new();
     PAIR.get_or_init(|| {
@@ -186,6 +263,12 @@ pub fn pair() -> Option<&'static [GpuAdapter; 2]> {
     .as_ref()
 }
 
+#[cfg(not(windows))]
+pub fn pair() -> Option<&'static [GpuAdapter; 2]> {
+    None
+}
+
+#[cfg(windows)]
 fn find_pair() -> Option<[GpuAdapter; 2]> {
     use windows::Win32::Graphics::Dxgi::{
         CreateDXGIFactory1, DXGI_GPU_PREFERENCE, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE, DXGI_GPU_PREFERENCE_MINIMUM_POWER, IDXGIAdapter1, IDXGIFactory6,
@@ -206,6 +289,7 @@ fn find_pair() -> Option<[GpuAdapter; 2]> {
     }
 }
 
+#[cfg(windows)]
 fn values<T>(counter: PDH_HCOUNTER, f: impl FnOnce(&mut dyn Iterator<Item = (&str, f64)>) -> T) -> Option<T> {
     let (mut bytes, mut count) = (0u32, 0u32);
     // SAFETY: asks for the size only: no buffer is passed.
@@ -301,8 +385,11 @@ mod tests {
         assert_eq!(luid_of("luid_0x0_0xff_phys_0_eng_0"), Some(0xFF));
         assert_eq!(luid_of("pid_1_phys_0"), None);
         assert_eq!(luid_of("pid_1_luid_0x1"), None);
-        let l = windows::Win32::Foundation::LUID { LowPart: 0x1F00D, HighPart: 2 };
-        assert_eq!(luid_key(l), luid_of("luid_0x00000002_0x0001F00D").unwrap(), "DXGI and PDH name an adapter alike");
+        #[cfg(windows)]
+        {
+            let l = windows::Win32::Foundation::LUID { LowPart: 0x1F00D, HighPart: 2 };
+            assert_eq!(luid_key(l), luid_of("luid_0x00000002_0x0001F00D").unwrap(), "DXGI and PDH name an adapter alike");
+        }
     }
 
     #[test]

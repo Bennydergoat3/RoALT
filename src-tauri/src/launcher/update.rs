@@ -1,27 +1,38 @@
-use std::fs::{File, OpenOptions};
+#[cfg(any(windows, target_os = "macos"))]
+use std::fs::File;
+#[cfg(any(windows, target_os = "macos"))]
 use std::io::Write;
-use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+#[cfg(any(windows, target_os = "macos"))]
+use std::process::Command;
+#[cfg(windows)]
+use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Emitter, Manager};
 
-use super::{authenticode, client};
+#[cfg(any(windows, target_os = "macos"))]
+use super::authenticode;
+use super::client;
 use crate::App;
-use crate::commands::{blocking, lock, now_secs};
+#[cfg(not(target_os = "linux"))]
+use crate::commands::blocking;
+use crate::commands::{lock, now_secs};
 use crate::error::{AppError, Result};
 use crate::model::{ActivityKind, InstallProgress, Instance, InstanceState, LaunchTarget, RobloxClient, WindowLayout};
+#[cfg(not(target_os = "linux"))]
 use crate::roblox_api::endpoints;
 
 pub const CLIENT_EVENT: &str = "roblox://client";
 pub const INSTALL_EVENT: &str = "roblox://install";
 const CHECK_EVERY: Duration = Duration::from_secs(30 * 60);
+#[cfg(windows)]
 const MAX_INSTALLER: u64 = 50_000_000;
+#[cfg(not(windows))]
+const MAX_INSTALLER: u64 = 250_000_000;
 pub const INSTALL_TIMEOUT: Duration = Duration::from_secs(10 * 60);
-pub(crate) const FILE_SHARE_READ: u32 = 0x1;
 fn bootstrapper() -> String {
     tr!("A bootstrapper (e.g. Bloxstrap) manages this Roblox install and keeps it up to date; RoALT leaves it alone.")
 }
@@ -86,12 +97,24 @@ pub fn is_version(s: &str) -> bool {
 }
 
 pub fn installed_version(exe: &Path) -> Option<String> {
-    let dir = exe.parent()?;
-    if !dir.parent()?.file_name()?.eq_ignore_ascii_case("Versions") {
-        return None;
+    #[cfg(windows)]
+    {
+        let dir = exe.parent()?;
+        if !dir.parent()?.file_name()?.eq_ignore_ascii_case("Versions") {
+            return None;
+        }
+        let name = dir.file_name()?.to_str()?.to_ascii_lowercase();
+        is_version(&name).then_some(name)
     }
-    let name = dir.file_name()?.to_str()?.to_ascii_lowercase();
-    is_version(&name).then_some(name)
+    #[cfg(target_os = "macos")]
+    {
+        client::bundle_version(exe)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let _ = exe;
+        None
+    }
 }
 
 pub fn outdated(version: Option<&str>, latest: Option<&str>) -> bool {
@@ -167,7 +190,20 @@ pub async fn restart_fleet(app: AppHandle) {
 }
 
 pub fn installer_url(version: &str) -> Option<String> {
-    is_version(version).then(|| format!("{}{version}-RobloxPlayerInstaller.exe", endpoints::SETUP))
+    #[cfg(windows)]
+    {
+        is_version(version).then(|| format!("{}{version}-RobloxPlayerInstaller.exe", endpoints::SETUP))
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let sub = if cfg!(target_arch = "aarch64") { "mac/arm64/" } else { "mac/" };
+        is_version(version).then(|| format!("{}{sub}{version}-RobloxPlayer.zip", endpoints::SETUP))
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let _ = version;
+        None
+    }
 }
 
 // A bootstrapper updating Roblox closes every client.
@@ -418,24 +454,98 @@ async fn run_install(app: &AppHandle, s: &App) -> Result<()> {
             }
         })
         .await?;
-    let exe = dir.0.join("RobloxPlayerInstaller.exe");
-    File::create_new(&exe)?.write_all(&bytes)?;
-    drop(bytes);
-    let pinned = OpenOptions::new().read(true).share_mode(FILE_SHARE_READ).open(&exe)?;
+    #[cfg(windows)]
+    {
+        let exe = dir.0.join("RobloxPlayerInstaller.exe");
+        File::create_new(&exe)?.write_all(&bytes)?;
+        drop(bytes);
+        let pinned = crate::platform::open_pinned_read(&exe)?;
 
-    emit(InstallProgress::Verifying);
-    let checked = exe.clone();
-    blocking(move || authenticode::verify(&checked, authenticode::ROBLOX)).await??;
+        emit(InstallProgress::Verifying);
+        let checked = exe.clone();
+        blocking(move || authenticode::verify(&checked, authenticode::ROBLOX)).await??;
 
-    emit(InstallProgress::Installing);
-    log::info!("running Roblox's installer ({version}, signature checked)");
-    let code = blocking(move || run(&exe, INSTALL_TIMEOUT)).await??;
-    drop(pinned);
-    if code == Some(0) {
-        log::info!("Roblox's installer exited with {code:?}");
-    } else {
-        log::warn!("Roblox's installer exited with {code:?}");
+        emit(InstallProgress::Installing);
+        log::info!("running Roblox's installer ({version}, signature checked)");
+        let code = blocking(move || run(&exe, INSTALL_TIMEOUT)).await??;
+        drop(pinned);
+        if code == Some(0) {
+            log::info!("Roblox's installer exited with {code:?}");
+        } else {
+            log::warn!("Roblox's installer exited with {code:?}");
+        }
     }
+    #[cfg(target_os = "macos")]
+    {
+        let zip_path = dir.0.join("RobloxPlayer.zip");
+        File::create_new(&zip_path)?.write_all(&bytes)?;
+        drop(bytes);
+        let stage = dir.0.join("stage");
+        std::fs::create_dir_all(&stage)?;
+        emit(InstallProgress::Verifying);
+        let (zp, st) = (zip_path.clone(), stage.clone());
+        blocking(move || -> Result<()> {
+            let status = Command::new("/usr/bin/ditto")
+                .args(["-xk"])
+                .arg(&zp)
+                .arg(&st)
+                .status()
+                .map_err(|e| AppError::Internal(tr!("Could not start Roblox's installer: {why}", why = e)))?;
+            if !status.success() {
+                return Err(AppError::Internal(tr!("Could not start Roblox's installer: {why}", why = "ditto extract failed")));
+            }
+            let app_bundle = ["RobloxPlayer.app", "Roblox.app"]
+                .iter()
+                .map(|n| st.join(n))
+                .find(|p| p.is_dir())
+                .ok_or_else(|| AppError::Internal(tr!("Could not start Roblox's installer: {why}", why = "missing Roblox.app in archive")))?;
+            authenticode::verify(&app_bundle, authenticode::ROBLOX)?;
+            Ok(())
+        })
+        .await??;
+
+        emit(InstallProgress::Installing);
+        log::info!("installing macOS Roblox ({version}, signature checked)");
+        let st2 = stage.clone();
+        let ver2 = version.clone();
+        blocking(move || -> Result<()> {
+            let app_bundle = ["RobloxPlayer.app", "Roblox.app"].iter().map(|n| st2.join(n)).find(|p| p.is_dir()).unwrap();
+            let dest = PathBuf::from("/Applications/Roblox.app");
+            let target = if can_write_dir(Path::new("/Applications")) {
+                dest
+            } else {
+                let user_apps = crate::platform::home_dir()
+                    .map(|h| h.join("Applications"))
+                    .ok_or_else(|| AppError::Internal("Applications folder unavailable".into()))?;
+                std::fs::create_dir_all(&user_apps)?;
+                user_apps.join("Roblox.app")
+            };
+            let backup = target.with_extension("app.old");
+            let _ = std::fs::remove_dir_all(&backup);
+            if target.exists() {
+                std::fs::rename(&target, &backup)?;
+            }
+            let status = Command::new("/usr/bin/ditto").arg(&app_bundle).arg(&target).status()?;
+            if !status.success() {
+                if backup.exists() {
+                    let _ = std::fs::rename(&backup, &target);
+                }
+                return Err(AppError::Internal(tr!("Could not start Roblox's installer: {why}", why = "failed to copy Roblox.app")));
+            }
+            let _ = std::fs::remove_dir_all(&backup);
+            let _ = std::fs::write(target.join("Contents/Resources/.roalt-version"), ver2.as_bytes());
+            Ok(())
+        })
+        .await??;
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let _ = (&dir, &bytes);
+        Err(AppError::Invalid(
+            "Roblox on Linux is updated through Sober (flatpak update org.vinegarhq.Sober) or Cordial.".into(),
+        ))
+    }
+    #[cfg(not(target_os = "linux"))]
     match client::find() {
         Ok(e) => {
             let installed = installed_version(&e.path);
@@ -451,6 +561,7 @@ async fn run_install(app: &AppHandle, s: &App) -> Result<()> {
     }
 }
 
+#[cfg(windows)]
 fn run(exe: &Path, timeout: Duration) -> Result<Option<i32>> {
     let dir = exe.parent().ok_or_else(|| AppError::Internal("installer folder unknown".into()))?;
     let mut child = Command::new(exe)
@@ -475,6 +586,17 @@ fn run(exe: &Path, timeout: Duration) -> Result<Option<i32>> {
             return Err(AppError::Internal(tr!("Roblox's installer took over 10 minutes and was stopped. Try again, or install Roblox from roblox.com.")));
         }
         std::thread::sleep(Duration::from_millis(250));
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn can_write_dir(dir: &Path) -> bool {
+    let probe = dir.join(format!(".roalt-write-{}", uuid::Uuid::new_v4()));
+    if std::fs::File::create(&probe).is_ok() {
+        let _ = std::fs::remove_file(&probe);
+        true
+    } else {
+        false
     }
 }
 
@@ -517,13 +639,17 @@ mod tests {
         ] {
             assert!(!is_version(bad), "{bad:?}");
         }
+        #[cfg(windows)]
         assert_eq!(
             installer_url("version-9ac8595712b447a7").as_deref(),
             Some("https://setup.rbxcdn.com/version-9ac8595712b447a7-RobloxPlayerInstaller.exe")
         );
+        #[cfg(target_os = "macos")]
+        assert!(installer_url("version-9ac8595712b447a7").is_some_and(|u| u.ends_with("version-9ac8595712b447a7-RobloxPlayer.zip")));
         assert_eq!(installer_url("version-x?y"), None);
     }
 
+    #[cfg(windows)]
     #[test]
     fn version_folders() {
         let v = |p: &str| installed_version(Path::new(p));
@@ -587,6 +713,7 @@ mod tests {
         assert!(not_rolled_out(live, &[probe(live, None, true), probe(live, old, true)]), "any one is enough");
     }
 
+    #[cfg(windows)]
     #[test]
     fn a_custom_install_folder_counts() {
         let exe = Path::new(r"D:\Games\Roblox\Versions\version-aaaaaaaaaaaaaaaa\RobloxPlayerBeta.exe");
@@ -651,13 +778,15 @@ mod tests {
         );
     }
 
+    #[cfg(windows)]
     #[test]
     fn run_waits_for_a_write_locked_program() {
+        use std::fs::OpenOptions;
         let system = std::env::var_os("SystemRoot").map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from);
         let dir = TempDir::new("roalt-install-").unwrap();
         let exe = dir.0.join("ping-copy.exe");
         std::fs::copy(system.join(r"System32\PING.EXE"), &exe).unwrap();
-        let pinned = OpenOptions::new().read(true).share_mode(FILE_SHARE_READ).open(&exe).unwrap();
+        let pinned = crate::platform::open_pinned_read(&exe).unwrap();
         assert!(OpenOptions::new().write(true).open(&exe).is_err(), "no writer while pinned");
         // PING without arguments prints its usage and exits 1.
         assert_eq!(run(&exe, Duration::from_secs(30)).unwrap(), Some(1));

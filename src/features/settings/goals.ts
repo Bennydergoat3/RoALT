@@ -33,7 +33,7 @@ const LISTED: readonly Goal[] = [
   },
   {
     id: "protect", icon: "shield", title: "settings.goal.protect", say: "settings.goal.protectSay",
-    start: ["encryption", "masterPassword", "recoveryCode", "autoLock", "lockPurchases"], tune: ["lockOnSessionLock", "clipboard", "publicNetworks", "streamer", "vaultActivity"], links: ["ev.vault"],
+    start: ["encryption", "masterPassword", "recoveryCode", "autoLock", "lockPurchases", "macPermissions"], tune: ["lockOnSessionLock", "clipboard", "publicNetworks", "streamer", "vaultActivity"], links: ["ev.vault"],
   },
   { id: "data", icon: "database", title: "settings.goal.data", say: "settings.goal.dataSay", start: ["backup", "autoBackup"], tune: ["config", "dataFolder", "cache"], links: [] },
   {
@@ -41,7 +41,7 @@ const LISTED: readonly Goal[] = [
     start: [], tune: [], links: ["presence", "webhook", "ev.crash", "ev.disconnect", "statusSummary", "reportAt", "acct.discordMuted"],
   },
   { id: "keys", icon: "keyboard", title: "settings.goal.keys", say: "settings.goal.keysSay", start: ["keyToggle", "keyTile", "keyMinimize", "keyNextClient", "keyPrevClient"], tune: [], links: [], end: ["keys"] },
-  { id: "about", icon: "info", title: "settings.goal.about", say: "settings.goal.aboutSay", start: ["selfUpdate"], tune: ["onlineCount", "news", "showSponsor", "rolimons", "verifyCopy", "requests", "version", "replayTour", "support"], links: [] },
+  { id: "about", icon: "info", title: "settings.goal.about", say: "settings.goal.aboutSay", start: ["selfUpdate"], tune: ["releaseChannel", "onlineCount", "news", "showSponsor", "rolimons", "verifyCopy", "requests", "version", "replayTour", "support"], links: [] },
 ];
 
 const placed = new Set(LISTED.flatMap((g) => [...g.start, ...g.tune]));

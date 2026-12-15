@@ -2,6 +2,7 @@ import { useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import type { VaultMode } from "../api";
 import { useOnline, useSettings } from "../data";
+import { usePlatformOs } from "./platform";
 import { fmtNum, t } from "../i18n";
 import { COFFEE, DISCORD_INVITE } from "../features/donate/links";
 import { useSeasonal } from "../features/season/season";
@@ -42,6 +43,7 @@ export function AppMenu({ unlocked, vaultMode, onRefresh, onDonate, onHallOfFame
   onHallOfFame: () => void;
 }) {
   const anchor = useAnchor();
+  const os = usePlatformOs();
   const [open, setOpen] = useState(false);
   const counting = useSettings().data?.onlineCount ?? false;
   const seasonal = useSeasonal();
@@ -78,7 +80,7 @@ export function AppMenu({ unlocked, vaultMode, onRefresh, onDonate, onHallOfFame
       </button>
       <DonateMenu onDonate={onDonate} />
       <Popover id={id} anchor={anchor.name} placement="below-start" role="menu" label="RoALT" onToggle={setOpen} className="w-[260px]">
-        <div className="flex items-center gap-2 px-2.5 pt-1.5 pb-2 text-[13px] text-fg-3" title={!unlocked ? t("vault.title") : vaultMode === "master" ? t("app.vaultUnlockedMaster") : t("app.vaultUnlockedDpapi")}>
+        <div className="flex items-center gap-2 px-2.5 pt-1.5 pb-2 text-[13px] text-fg-3" title={!unlocked ? t("vault.title") : vaultMode === "master" ? t("app.vaultUnlockedMaster") : t(os === "macos" ? "app.vaultUnlockedKeychain" : os === "linux" ? "app.vaultUnlockedLinux" : "app.vaultUnlockedDpapi")}>
           <Icon name="lock" size={14} />
           {t("app.encrypted")}
         </div>

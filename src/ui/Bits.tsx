@@ -1,4 +1,5 @@
 import type { ButtonHTMLAttributes, CSSProperties, ReactNode } from "react";
+import { formatShortcutKey, useIsMac } from "../app/platform";
 import { Icon } from "./Icon";
 
 export function Skeleton({ width, height = 12, radius, className = "" }: { width?: number | string; height?: number; radius?: number; className?: string }) {
@@ -6,10 +7,11 @@ export function Skeleton({ width, height = 12, radius, className = "" }: { width
 }
 
 export function Kbd({ keys }: { keys: string }) {
+  const mac = useIsMac();
   return (
     <span className="inline-flex items-center gap-1" dir="ltr">
       {keys.split("+").map((k) => (
-        <kbd key={k} className="kbd">{k}</kbd>
+        <kbd key={k} className="kbd">{formatShortcutKey(k, mac)}</kbd>
       ))}
     </span>
   );

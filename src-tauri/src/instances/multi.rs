@@ -1,6 +1,26 @@
 // A new client creates the event `ROBLOX_singletonEvent` and closes the running one. Holding a mutex of
 // exactly that name (no prefix, not owned) before it starts makes that creation fail.
 
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Manager};
+
+use super::{Transition, process, replaced};
+use crate::model::{InstanceState, MultiHealth};
+
+#[cfg(target_os = "macos")]
+#[path = "multi_mac.rs"]
+mod mac;
+#[cfg(target_os = "macos")]
+pub use mac::*;
+
+#[cfg(target_os = "linux")]
+#[path = "multi_linux.rs"]
+mod linux;
+#[cfg(target_os = "linux")]
+pub use linux::*;
+
+#[cfg(windows)]
+mod win {
 use std::collections::{BTreeSet, HashMap};
 use std::ffi::c_void;
 use std::fs::{File, OpenOptions};
@@ -21,12 +41,9 @@ use windows::Win32::System::Threading::{
 };
 use windows::core::{HSTRING, Owned};
 
-use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager};
-
-use super::{Transition, process, replaced};
+use super::process;
 use crate::error::{AppError, Result};
-use crate::model::{InstanceState, MultiHealth, MultiInstanceStatus};
+use crate::model::MultiInstanceStatus;
 
 pub const SINGLETON_NAME: &str = "ROBLOX_singletonEvent";
 
@@ -358,10 +375,10 @@ struct HandleEntry {
 // UNICODE_STRING (heads OBJECT_NAME_INFORMATION and OBJECT_TYPE_INFORMATION).
 #[repr(C)]
 #[allow(dead_code)]
-pub(super) struct UnicodeString {
-    pub(super) length: u16,
+pub(crate) struct UnicodeString {
+    pub(in crate::instances) length: u16,
     max: u16,
-    pub(super) buffer: *const u16,
+    pub(in crate::instances) buffer: *const u16,
 }
 
 // `object` reads 0 where Windows hides kernel addresses from callers without admin rights (Windows 11 24H2).
@@ -566,106 +583,12 @@ fn shared_files() -> Vec<PathBuf> {
     vec![dir.join("RobloxCookies.dat"), dir.join("appStorage.json")]
 }
 
-const BUILDS_KEY: &str = "multi_builds";
-const BUILDS_KEPT: usize = 5;
-
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-struct BuildRec {
-    version: String,
-    ok: u32,
-    replaced: u32,
-    last_ok: bool,
-    at: i64,
-}
-
-enum Obs {
-    Ok(u32),
-    Replaced,
-}
-
-fn merged(mut recs: Vec<BuildRec>, version: &str, obs: Obs, now: i64) -> Vec<BuildRec> {
-    let i = recs.iter().position(|r| r.version == version).unwrap_or_else(|| {
-        recs.push(BuildRec { version: version.to_owned(), ok: 0, replaced: 0, last_ok: false, at: now });
-        recs.len() - 1
-    });
-    let r = &mut recs[i];
-    r.at = now;
-    match obs {
-        Obs::Ok(n) => (r.ok, r.last_ok) = (r.ok.max(n), true),
-        Obs::Replaced => (r.replaced, r.last_ok) = (r.replaced + 1, false),
-    }
-    recs.sort_by_key(|r| std::cmp::Reverse(r.at));
-    recs.truncate(BUILDS_KEPT);
-    recs
-}
-
-fn health_of(recs: &[BuildRec], version: Option<&str>) -> MultiHealth {
-    match version.and_then(|v| recs.iter().find(|r| r.version == v)) {
-        Some(r) if r.replaced > 0 && !r.last_ok => MultiHealth::Broken,
-        Some(r) if r.ok >= 2 && r.last_ok => MultiHealth::Ok { clients: r.ok },
-        _ => MultiHealth::Untested,
-    }
-}
-
-fn builds(db: &crate::storage::Db) -> Vec<BuildRec> {
-    db.setting_value(BUILDS_KEY).ok().flatten().and_then(|raw| serde_json::from_str(&raw).ok()).unwrap_or_default()
-}
-
-pub fn health(db: &crate::storage::Db, version: Option<&str>) -> MultiHealth {
-    health_of(&builds(db), version)
-}
-
-fn version_of(pid: u32) -> Option<String> {
-    process::exe_path(pid).and_then(|e| crate::launcher::update::installed_version(&e))
-}
-
-pub fn note(app: &AppHandle, moved: &[Transition]) {
-    let s = app.state::<crate::App>();
-    if moved.is_empty() || !s.multi.is_active() {
-        return;
-    }
-    for t in moved {
-        let (b, a) = (&t.before, &t.after);
-        let seen = if a.state == InstanceState::InGame && b.state != InstanceState::InGame {
-            let together = s.tracker.list().iter().filter(|i| i.state == InstanceState::InGame).count() as u32;
-            if together < 2 {
-                continue;
-            }
-            version_of(a.pid).map(|v| (v, Obs::Ok(together)))
-        } else if a.state == InstanceState::Exited && b.state != InstanceState::Exited && a.note.as_deref() == Some(replaced().as_str()) {
-            let newest = s.tracker.list().into_iter().filter(|i| i.state != InstanceState::Exited).max_by_key(|i| i.started_at);
-            newest
-                .and_then(|i| version_of(i.pid))
-                .or_else(|| crate::launcher::update::installed_version(&crate::launcher::client::find().ok()?.path))
-                .map(|v| (v, Obs::Replaced))
-        } else {
-            None
-        };
-        let Some((version, obs)) = seen else { continue };
-        let recs = builds(&s.db);
-        let before = health_of(&recs, Some(&version));
-        let recs = merged(recs, &version, obs, crate::commands::now_ms());
-        let after = health_of(&recs, Some(&version));
-        if after == before {
-            continue;
-        }
-        let saved = serde_json::to_string(&recs).map_err(|e| e.to_string()).and_then(|raw| s.db.set_setting_value(BUILDS_KEY, Some(&raw)).map_err(|e| e.to_string()));
-        if let Err(e) = saved {
-            log::warn!("could not record multi-instance on {version}: {e}");
-            continue;
-        }
-        log::info!("multi-instance on {version}: {after:?}");
-        crate::launcher::update::publish(app);
-        if after == MultiHealth::Broken && recs.iter().any(|r| r.version == version && r.replaced == 1) {
-            crate::discord::notify(app, crate::discord::Event::MultiBroken { version });
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use windows::Win32::Foundation::ERROR_SHARING_VIOLATION;
+    use std::path::PathBuf;
+    use windows::Win32::Foundation::{ERROR_SHARING_VIOLATION, HANDLE};
     use windows::Win32::System::Threading::{CreateEventW, CreateSemaphoreW, CreateWaitableTimerW};
+    use windows::core::{HSTRING, Owned};
 
     use super::*;
 
@@ -879,6 +802,111 @@ mod tests {
         other.disable();
         std::fs::remove_dir_all(&dir).unwrap();
     }
+}
+}
+
+#[cfg(windows)]
+pub use win::*;
+
+const BUILDS_KEY: &str = "multi_builds";
+const BUILDS_KEPT: usize = 5;
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+struct BuildRec {
+    version: String,
+    ok: u32,
+    replaced: u32,
+    last_ok: bool,
+    at: i64,
+}
+
+enum Obs {
+    Ok(u32),
+    Replaced,
+}
+
+fn merged(mut recs: Vec<BuildRec>, version: &str, obs: Obs, now: i64) -> Vec<BuildRec> {
+    let i = recs.iter().position(|r| r.version == version).unwrap_or_else(|| {
+        recs.push(BuildRec { version: version.to_owned(), ok: 0, replaced: 0, last_ok: false, at: now });
+        recs.len() - 1
+    });
+    let r = &mut recs[i];
+    r.at = now;
+    match obs {
+        Obs::Ok(n) => (r.ok, r.last_ok) = (r.ok.max(n), true),
+        Obs::Replaced => (r.replaced, r.last_ok) = (r.replaced + 1, false),
+    }
+    recs.sort_by_key(|r| std::cmp::Reverse(r.at));
+    recs.truncate(BUILDS_KEPT);
+    recs
+}
+
+fn health_of(recs: &[BuildRec], version: Option<&str>) -> MultiHealth {
+    match version.and_then(|v| recs.iter().find(|r| r.version == v)) {
+        Some(r) if r.replaced > 0 && !r.last_ok => MultiHealth::Broken,
+        Some(r) if r.ok >= 2 && r.last_ok => MultiHealth::Ok { clients: r.ok },
+        _ => MultiHealth::Untested,
+    }
+}
+
+fn builds(db: &crate::storage::Db) -> Vec<BuildRec> {
+    db.setting_value(BUILDS_KEY).ok().flatten().and_then(|raw| serde_json::from_str(&raw).ok()).unwrap_or_default()
+}
+
+pub fn health(db: &crate::storage::Db, version: Option<&str>) -> MultiHealth {
+    health_of(&builds(db), version)
+}
+
+fn version_of(pid: u32) -> Option<String> {
+    process::exe_path(pid).and_then(|e| crate::launcher::update::installed_version(&e))
+}
+
+pub fn note(app: &AppHandle, moved: &[Transition]) {
+    let s = app.state::<crate::App>();
+    if moved.is_empty() || !s.multi.is_active() {
+        return;
+    }
+    for t in moved {
+        let (b, a) = (&t.before, &t.after);
+        let seen = if a.state == InstanceState::InGame && b.state != InstanceState::InGame {
+            let together = s.tracker.list().iter().filter(|i| i.state == InstanceState::InGame).count() as u32;
+            if together < 2 {
+                continue;
+            }
+            version_of(a.pid).map(|v| (v, Obs::Ok(together)))
+        } else if a.state == InstanceState::Exited && b.state != InstanceState::Exited && a.note.as_deref() == Some(replaced().as_str()) {
+            let newest = s.tracker.list().into_iter().filter(|i| i.state != InstanceState::Exited).max_by_key(|i| i.started_at);
+            newest
+                .and_then(|i| version_of(i.pid))
+                .or_else(|| crate::launcher::update::installed_version(&crate::launcher::client::find().ok()?.path))
+                .map(|v| (v, Obs::Replaced))
+        } else {
+            None
+        };
+        let Some((version, obs)) = seen else { continue };
+        let recs = builds(&s.db);
+        let before = health_of(&recs, Some(&version));
+        let recs = merged(recs, &version, obs, crate::commands::now_ms());
+        let after = health_of(&recs, Some(&version));
+        if after == before {
+            continue;
+        }
+        let saved = serde_json::to_string(&recs).map_err(|e| e.to_string()).and_then(|raw| s.db.set_setting_value(BUILDS_KEY, Some(&raw)).map_err(|e| e.to_string()));
+        if let Err(e) = saved {
+            log::warn!("could not record multi-instance on {version}: {e}");
+            continue;
+        }
+        log::info!("multi-instance on {version}: {after:?}");
+        crate::launcher::update::publish(app);
+        if after == MultiHealth::Broken && recs.iter().any(|r| r.version == version && r.replaced == 1) {
+            crate::discord::notify(app, crate::discord::Event::MultiBroken { version });
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
 
     fn rec(version: &str, ok: u32, replaced: u32, last_ok: bool, at: i64) -> BuildRec {
         BuildRec { version: version.into(), ok, replaced, last_ok, at }

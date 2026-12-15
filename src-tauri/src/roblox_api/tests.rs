@@ -1455,6 +1455,15 @@ async fn a_players_groups_badges_and_games_read_leniently() {
     assert_eq!(list.items, [crate::model::PlayerGame { universe_id: 5, place_id: 50, name: "Obby".into(), visits: 24854 }]);
 }
 #[tokio::test]
+async fn reads_the_role_held_in_one_group() {
+    let groups = r#"{"data":[{"group":null},{"group":{"id":9},"role":{"id":1,"name":"Member"}},{"group":{"id":32843330,"name":"RoALT Community"},"role":{"id":826666087,"name":"QA","rank":4}},{"group":{"id":7},"role":null}]}"#;
+    let (base, _reqs) = serve(vec![ok(groups), ok(groups), ok(groups)]);
+    let (c, _) = client(&base);
+    assert_eq!(c.group_role(156, 32843330).await.unwrap(), Some(826666087));
+    assert_eq!(c.group_role(156, 5).await.unwrap(), None, "not a member");
+    assert_eq!(c.group_role(156, 7).await.unwrap(), None, "role hidden");
+}
+#[tokio::test]
 async fn an_icon_still_being_made_leaves_the_answer_incomplete() {
     let pending = r#"{"data":[{"targetId":1,"state":"Completed","imageUrl":"https://tr.rbxcdn.com/1"},{"targetId":2,"state":"Pending","imageUrl":""}]}"#;
     let (base, _reqs) = serve(vec![ok(pending), ok(r#"{"data":[{"targetId":1,"state":"Completed","imageUrl":"https://tr.rbxcdn.com/1"}]}"#)]);

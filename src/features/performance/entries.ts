@@ -11,7 +11,11 @@ export const PERFORMANCE_ENTRIES: readonly Entry[] = [
   { id: "balanced", place: perf, label: "performance.preset.balanced", hint: "performance.tagBalanced", control: { kind: "action" } },
   { id: "defaults", place: perf, label: "performance.preset.defaults", hint: "performance.tagDefaults", control: { kind: "action" } },
   { id: "bench", place: perf, label: "performance.bench.title", hint: "performance.bench.intro", control: { kind: "action" }, aliases: ["benchmark", "measure"] },
-  { id: "osChecks", place: perf, label: "performance.os.title", hint: "performance.os.intro", control: { kind: "action" }, aliases: ["pagefile", "page file", "virtual memory", "power plan", "game bar", "commit"] },
+  {
+    id: "osChecks", place: perf, label: "performance.os.title",
+    hint: (c) => (c.caps.os === "macos" ? "performance.os.introMac" : c.caps.os === "linux" ? "performance.os.introLinux" : "performance.os.intro"),
+    control: { kind: "action" }, aliases: ["pagefile", "page file", "virtual memory", "power plan", "low power mode", "game bar", "commit", "macos", "linux"],
+  },
 
   { id: "fpsCap", place: perf, label: "settings.fpsCap", hint: "performance.hintFps", more: "settings.fpsCapHint", field: "fpsCap", control: { kind: "offOrValue", ...RANGES.fpsCap, unit: { text: "FPS" }, short: { text: "FPS" } }, aliases: ["fps", "frame"] },
   { id: "lowGraphics", place: perf, label: "settings.lowGraphics", hint: "performance.hintLow", more: "settings.lowGraphicsHint", field: "lowGraphics", control: { kind: "switch" }, aliases: ["quality", "gpu"] },
@@ -34,7 +38,7 @@ export const PERFORMANCE_ENTRIES: readonly Entry[] = [
     },
   },
   {
-    id: "renderMode", ...flags, label: "performance.renderMode", hint: "performance.hintRenderMode", field: "renderFlags.mode", aliases: ["d3d11", "vulkan", "opengl", "directx"],
+    id: "renderMode", place: perf, parent: "lighterRendering", when: (c) => c.s.lighterRendering && c.caps.os === "windows", label: "performance.renderMode", hint: "performance.hintRenderMode", field: "renderFlags.mode", aliases: ["d3d11", "vulkan", "opengl", "directx"],
     control: {
       kind: "select",
       options: [
@@ -56,16 +60,16 @@ export const PERFORMANCE_ENTRIES: readonly Entry[] = [
   },
   { id: "minimize", place: perf, label: "settings.minimize", hint: "performance.hintMinimize", more: "settings.minimizeHint", field: "minimizeOnLaunch", control: { kind: "switch" }, aliases: ["hide"] },
   { id: "tinyOnLaunch", place: perf, label: "performance.tinyOnLaunch", hint: "performance.hintTinyOnLaunch", field: "tinyOnLaunch", control: { kind: "switch" }, aliases: ["micro", "small", "tiny window size", "width", "height"] },
-  { id: "mute", place: perf, label: "performance.muteOnLaunch", hint: "performance.hintMuteOnLaunch", field: "muteOnLaunch", control: { kind: "switch" }, aliases: ["sound", "audio"] },
+  { id: "mute", place: perf, when: (c) => c.caps.perClientMute, label: "performance.muteOnLaunch", hint: "performance.hintMuteOnLaunch", field: "muteOnLaunch", control: { kind: "switch" }, aliases: ["sound", "audio"] },
 
   { id: "adaptive", place: perf, label: "settings.adaptive", hint: "performance.adaptiveShort", more: "settings.adaptiveHint", field: "adaptive.enabled", control: { kind: "switch" }, aliases: ["background"] },
   {
     id: "adaptiveBg", place: perf, parent: "adaptive", when: (c) => c.s.adaptive.enabled, label: "settings.inBackground", more: "settings.adaptiveBgHint",
     field: ["adaptive.background.cpuCap", "adaptive.background.eco", "adaptive.background.trimEveryMin"], control: { kind: "custom" }, aliases: ["eco", "efficiency", "cpu"],
   },
-  { id: "fairCap", place: perf, label: "settings.fairCap", hint: "performance.fairCapShort", more: "settings.fairCapHint", field: "fairCap", control: { kind: "switch" }, aliases: ["cpu"] },
-  { id: "loadShield", place: perf, label: "settings.loadShield", hint: "performance.loadShieldShort", more: "settings.loadShieldHint", field: "loadShield", control: { kind: "switch" }, aliases: ["loading", "join", "boost"] },
-  { id: "frameTiming", place: perf, label: "settings.frameTiming", hint: "performance.frameTimingShort", more: "settings.frameTimingHint", field: "frameTiming", control: { kind: "switch" }, aliases: ["fps", "frame rate", "1% low", "stutter", "presentmon"] },
+  { id: "fairCap", place: perf, when: (c) => c.caps.cpuHardCap, label: "settings.fairCap", hint: "performance.fairCapShort", more: "settings.fairCapHint", field: "fairCap", control: { kind: "switch" }, aliases: ["cpu"] },
+  { id: "loadShield", place: perf, when: (c) => c.caps.cpuHardCap, label: "settings.loadShield", hint: "performance.loadShieldShort", more: "settings.loadShieldHint", field: "loadShield", control: { kind: "switch" }, aliases: ["loading", "join", "boost"] },
+  { id: "frameTiming", place: perf, when: (c) => c.caps.frameTiming, label: "settings.frameTiming", hint: "performance.frameTimingShort", more: "settings.frameTimingHint", field: "frameTiming", control: { kind: "switch" }, aliases: ["fps", "frame rate", "1% low", "stutter", "presentmon"] },
   {
     id: "tuner", place: perf, label: "settings.tuner", hint: "performance.tunerShort", more: "settings.tunerHint", field: "tuner.mode",
     control: { kind: "segmented", options: [{ value: "off", label: "common.off" }, { value: "watch", label: "settings.tunerWatch" }, { value: "auto", label: "settings.tunerAuto" }] },
@@ -83,17 +87,17 @@ export const PERFORMANCE_ENTRIES: readonly Entry[] = [
     id: "tunerForget", place: perf, parent: "tuner", when: (c) => c.s.tuner.mode !== "off", label: "settings.tunerForget", hint: "settings.tunerForgetHint", control: { kind: "action" },
     aliases: ["forget", "reset", "relearn", "start over"],
   },
-  { id: "spread", place: perf, label: "settings.spread", more: "settings.spreadHint", field: "autoSpread", control: { kind: "switch" }, aliases: ["affinity", "cores"] },
+  { id: "spread", place: perf, when: (c) => c.caps.coreAffinity, label: "settings.spread", more: "settings.spreadHint", field: "autoSpread", control: { kind: "switch" }, aliases: ["affinity", "cores"] },
   {
-    id: "trim", place: perf, label: "settings.trim", hint: "performance.trimShort", more: ["settings.trimHint", "settings.commitStays"], field: "trimEveryMin",
+    id: "trim", place: perf, when: (c) => c.caps.memoryTrim, label: "settings.trim", hint: "performance.trimShort", more: ["settings.trimHint", "settings.commitStays"], field: "trimEveryMin",
     control: { kind: "offOrValue", ...RANGES.trimMin, unit: "settings.unit.minutes", short: "settings.unit.min" }, aliases: ["ram", "working set"],
   },
   {
-    id: "memThrottle", place: perf, label: "settings.memThrottle", hint: "performance.memThrottleShort", more: ["settings.memThrottleHint", "settings.noMemoryFreed"], field: "memThrottle.mb",
+    id: "memThrottle", place: perf, when: (c) => c.caps.cpuHardCap, label: "settings.memThrottle", hint: "performance.memThrottleShort", more: ["settings.memThrottleHint", "settings.noMemoryFreed"], field: "memThrottle.mb",
     control: { kind: "offOrValue", ...RANGES.memThrottleMb, ...mb }, aliases: ["ram", "commit"],
   },
   {
-    id: "memThrottleCpu", place: perf, parent: "memThrottle", when: (c) => c.s.memThrottle.mb > 0, label: "settings.memThrottleCpu", field: "memThrottle.cpuCap",
+    id: "memThrottleCpu", place: perf, parent: "memThrottle", when: (c) => c.caps.cpuHardCap && c.s.memThrottle.mb > 0, label: "settings.memThrottleCpu", field: "memThrottle.cpuCap",
     control: { kind: "segmented", mono: true, options: [25, 10, 5, 2].map((n) => ({ value: n, label: { key: "settings.percent", params: { n } } })) },
   },
   {
@@ -107,7 +111,7 @@ export const PERFORMANCE_ENTRIES: readonly Entry[] = [
 
   { id: "previewFps", place: perf, label: "dashboard.previewFps", hint: "performance.previewFpsHint", more: "performance.previewFpsMore", field: "local:previewFps", control: { kind: "custom" }, aliases: ["fps", "preview"] },
 
-  { id: "bandwidth", place: perf, label: "settings.bandwidth", more: "settings.bandwidthHint", field: "bandwidthKbps", control: { kind: "custom" }, aliases: ["qos", "upload", "kbps", "network"], risk: "bandwidth" },
+  { id: "bandwidth", place: perf, when: (c) => c.caps.bandwidthLimit, label: "settings.bandwidth", more: "settings.bandwidthHint", field: "bandwidthKbps", control: { kind: "custom" }, aliases: ["qos", "upload", "kbps", "network"], risk: "bandwidth" },
 
   { id: "share", place: perf, label: "performance.shareTitle", hint: "performance.shareHint", control: { kind: "action" }, aliases: ["export", "import", "code", "profile"] },
   { id: "gameRules", place: perf, label: "performance.gameRules", hint: "performance.gameRulesHint", control: { kind: "action" }, aliases: ["game", "per game", "place"] },

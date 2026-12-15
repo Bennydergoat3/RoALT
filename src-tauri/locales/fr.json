@@ -556,5 +556,16 @@
   "Every account it was given fit.": "Tous les comptes qu'on lui a donnés ont tenu.",
   "Find my limit stopped early. Alts that ran with MAIN smooth: {n}.": "Trouver ma limite s'est arrêté tôt. Alts lancés avec un MAIN fluide : {n}.",
   "Find my limit is done. Alts that ran with MAIN smooth: {n}.": "Trouver ma limite est terminé. Alts lancés avec un MAIN fluide : {n}.",
-  "{agent} used {action}": "{agent} a utilisé {action}"
+  "{agent} used {action}": "{agent} a utilisé {action}",
+  "Your QA sign-in ended. Sign in again.": "Ta connexion QA a expiré. Reconnecte-toi.",
+  "This Roblox account isn't QA in RoALT Community.": "Ce compte Roblox n'est pas QA dans RoALT Community.",
+  "Roblox didn't accept the sign-in. Try again.": "Roblox n'a pas accepté la connexion. Réessaie.",
+  "Too many sign-in attempts. Try again in a few minutes.": "Trop de tentatives de connexion. Réessaie dans quelques minutes.",
+  "This QA build was withdrawn.": "Cette version QA a été retirée.",
+  "The downloaded QA build didn't match what the QA server listed.": "La version QA téléchargée ne correspond pas à celle indiquée par le serveur QA.",
+  "RoALT's QA server can't be reached. Try again later.": "Le serveur QA de RoALT est injoignable. Réessaie plus tard.",
+  "Sign-in was cancelled.": "La connexion a été annulée.",
+  "This QA build is locked. Sign in with Roblox, or go back to stable.": "Cette version QA est verrouillée. Connecte-toi avec Roblox ou reviens à la version stable.",
+  "This data was made by a QA build, and stable RoALT can't open it. Keep it and wait for the next stable release, or start fresh.": "Ces données ont été créées par une version QA, et RoALT stable ne peut pas les ouvrir. Garde-les et attends la prochaine version stable, ou repars de zéro.",
+  "RoALT couldn't finish putting back your data from before QA: {why}\n\nRestart RoALT to try again.": "RoALT n'a pas pu finir de remettre tes données d'avant QA : {why}\n\nRedémarre RoALT pour réessayer."
 }

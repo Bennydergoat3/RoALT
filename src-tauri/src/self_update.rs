@@ -1,29 +1,23 @@
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::io::{Read, Write};
-use std::os::windows::fs::OpenOptionsExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 
+use p256::ecdsa::{Signature, VerifyingKey, signature::Verifier};
 use reqwest::Url;
 use reqwest::header::ACCEPT;
 use reqwest::redirect::Policy;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter, Manager};
-use windows::Win32::Security::Cryptography::{
-    BCRYPT_ALG_HANDLE, BCRYPT_ECCPUBLIC_BLOB, BCRYPT_ECDSA_P256_ALGORITHM, BCRYPT_ECDSA_PUBLIC_P256_MAGIC, BCRYPT_FLAGS,
-    BCRYPT_KEY_HANDLE, BCRYPT_OPEN_ALGORITHM_PROVIDER_FLAGS, BCRYPT_SHA256_ALG_HANDLE, BCryptHash, BCryptImportKeyPair,
-    BCryptOpenAlgorithmProvider, BCryptVerifySignature,
-};
-use windows::core::{Owned, PCWSTR};
 
 use crate::App;
 use crate::error::{AppError, Result};
 use crate::commands::{blocking, lock};
-use crate::launcher::update::{FILE_SHARE_READ, TempDir};
+use crate::launcher::update::TempDir;
 use crate::model::{AppUpdate, CopyCheck, CopyState, Feature};
 
 pub const UPDATE_EVENT: &str = "app://update";
@@ -32,7 +26,12 @@ const DEV: bool = option_env!("ROALT_DEV").is_some();
 const LATEST: &str = "https://api.github.com/repos/inspectsoftware/RoALT/releases/latest";
 const TAGGED: &str = "https://api.github.com/repos/inspectsoftware/RoALT/releases/tags/v";
 const SUMS: &str = "SHA256SUMS.txt";
+#[cfg(windows)]
 const APP_EXE: &str = "RoALT.exe";
+#[cfg(target_os = "macos")]
+const APP_EXE: &str = "RoALT-macos";
+#[cfg(target_os = "linux")]
+const APP_EXE: &str = "RoALT-linux";
 const MAX_SUMS: u64 = 16_000;
 const CHECK_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 const MAX_JSON: u64 = 1_000_000;
@@ -40,8 +39,25 @@ const MAX_INSTALLER: u64 = 200_000_000;
 const MAX_SIG: u64 = 4_096;
 const ASSET_HOSTS: [&str; 3] = ["github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"];
 const TEMP_PREFIX: &str = "roalt-update-";
+#[cfg(windows)]
 const INSTALLER_ARGS: [&str; 5] = ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS", "/RELAUNCH"];
+const QA_PUBLIC_KEY: &str = "262c0997744fcd434fd7e863db15d1f28b42ce18d9c877f393a0a70255d7b7d74e12a05c1f0ff7457b64b8c5e8ad8087eb79a1e3509f1a57b5d99f1af8cac8c3";
 const PUBLIC_KEY: &str = "75e2530761806230914528bcedce3565121808e8576bf27eb82864485f7e5cc3031aecb007e08d37cb04bd67809c9b06c901ce058794e536ea6b71a406908623";
+
+fn asset_name(version: &str) -> String {
+    #[cfg(windows)]
+    {
+        format!("RoALT-Setup-{version}.exe")
+    }
+    #[cfg(target_os = "macos")]
+    {
+        format!("RoALT-{version}-macos-universal.app.tar.gz")
+    }
+    #[cfg(target_os = "linux")]
+    {
+        format!("RoALT-{version}-linux-x86_64.AppImage")
+    }
+}
 
 #[derive(Default)]
 pub struct SelfUpdater {
@@ -66,6 +82,28 @@ pub struct Release {
     pub sig: String,
 }
 
+#[derive(Debug, PartialEq)]
+pub enum Offer {
+    Stable(Release),
+    Qa(crate::qa::Build),
+}
+
+impl Offer {
+    fn version(&self) -> &str {
+        match self {
+            Offer::Stable(r) => &r.version,
+            Offer::Qa(b) => &b.version,
+        }
+    }
+
+    fn key(&self) -> [u8; 64] {
+        hex_key(match self {
+            Offer::Stable(_) => PUBLIC_KEY,
+            Offer::Qa(_) => QA_PUBLIC_KEY,
+        })
+    }
+}
+
 #[derive(Deserialize)]
 struct Latest {
     tag_name: String,
@@ -83,7 +121,7 @@ struct Asset {
     browser_download_url: String,
 }
 
-fn version_key(s: &str) -> Option<(u64, u64, u64, bool)> {
+fn version_key(s: &str) -> Option<(u64, u64, u64, bool, u64)> {
     let (core, pre) = match s.split_once('-') {
         Some((c, p)) => (c, Some(p)),
         None => (s, None),
@@ -96,9 +134,27 @@ fn version_key(s: &str) -> Option<(u64, u64, u64, bool)> {
             .then(|| p.parse().ok())
             .flatten()
     };
+    let qa = pre.and_then(|p| p.strip_prefix("qa.")).and_then(num).unwrap_or(0);
     let mut parts = core.split('.');
-    let key = (num(parts.next()?)?, num(parts.next()?)?, num(parts.next()?)?, pre.is_none());
+    let key = (num(parts.next()?)?, num(parts.next()?)?, num(parts.next()?)?, pre.is_none(), qa);
     parts.next().is_none().then_some(key)
+}
+
+fn newer_qa(current: &str, version: &str) -> bool {
+    let is_qa = version.split_once("-qa.").is_some_and(|(_, n)| n.bytes().all(|b| b.is_ascii_digit()));
+    is_qa && version_key(version).zip(version_key(current)).is_some_and(|(new, now)| new.4 > 0 && new > now)
+}
+
+fn best(current: &str, stable: Option<Release>, qa: Option<crate::qa::Build>) -> Option<Offer> {
+    let qa = qa.filter(|b| newer_qa(current, &b.version) && b.size <= crate::qa::MAX_INSTALLER).map(Offer::Qa);
+    match (stable.map(Offer::Stable), qa) {
+        (Some(s), Some(q)) => Some(if version_key(q.version()) > version_key(s.version()) { q } else { s }),
+        (s, q) => s.or(q),
+    }
+}
+
+pub(crate) fn newer_than_this(version: &str) -> bool {
+    version_key(version).zip(version_key(CURRENT)).is_some_and(|(v, now)| v > now)
 }
 
 pub fn newer(current: &str, tag: &str) -> Option<String> {
@@ -136,7 +192,8 @@ pub fn pick(body: &[u8], current: &str) -> Result<Option<Release>> {
                 ok
             })
     };
-    match (url(format!("RoALT-Setup-{version}.exe")), url(format!("RoALT-Setup-{version}.exe.sig"))) {
+    let name = asset_name(&version);
+    match (url(name.clone()), url(format!("{name}.sig"))) {
         (Some(exe), Some(sig)) => Ok(Some(Release { version, exe, sig })),
         _ => Err(failed(tr!("RoALT {version} is out, but without a signed installer. Get it from GitHub Releases.", version = version))),
     }
@@ -179,7 +236,7 @@ pub async fn verify_copy(online: bool) -> Result<CopyCheck> {
         Ok(hex::encode(h.finalize()))
     })
     .await??;
-    let state = if DEV {
+    let state = if DEV || crate::qa::BUILD {
         Some(CopyState::Dev)
     } else if online {
         Some(match published_hash().await? {
@@ -223,57 +280,29 @@ fn base64(text: &str) -> Option<Vec<u8>> {
     Some(out)
 }
 
-fn public_key() -> [u8; 64] {
+pub(crate) fn hex_key(hex: &str) -> [u8; 64] {
     let mut k = [0; 64];
-    for (i, b) in k.iter_mut().enumerate() {
-        *b = u8::from_str_radix(&PUBLIC_KEY[2 * i..2 * i + 2], 16).expect("PUBLIC_KEY is 64 bytes of hex");
-    }
+    hex::decode_to_slice(hex, &mut k).expect("a key is 64 bytes of hex");
     k
 }
 
-// `sig` is IEEE P1363 r‖s, as CNG takes it; `public` is uncompressed X‖Y.
-fn verify(public: &[u8; 64], data: &[u8], sig: &[u8]) -> bool {
-    if sig.len() != 64 {
-        return false;
-    }
-    // BCRYPT_ECCKEY_BLOB { dwMagic, cbKey } and then X, Y.
-    let mut blob = Vec::with_capacity(72);
-    blob.extend_from_slice(&BCRYPT_ECDSA_PUBLIC_P256_MAGIC.to_le_bytes());
-    blob.extend_from_slice(&32u32.to_le_bytes());
-    blob.extend_from_slice(public);
-    let mut hash = [0u8; 32];
-    // SAFETY: every buffer is a live slice with its own length; the handles are used only while their `Owned` wrappers live.
-    unsafe {
-        let st = BCryptHash(BCRYPT_SHA256_ALG_HANDLE, None, data, &mut hash);
-        if st.is_err() {
-            log::warn!("update signature: BCryptHash failed: {:#010x}", st.0);
-            return false;
-        }
-        let mut alg = BCRYPT_ALG_HANDLE::default();
-        let st = BCryptOpenAlgorithmProvider(&mut alg, BCRYPT_ECDSA_P256_ALGORITHM, PCWSTR::null(), BCRYPT_OPEN_ALGORITHM_PROVIDER_FLAGS(0));
-        if st.is_err() {
-            log::warn!("update signature: BCryptOpenAlgorithmProvider failed: {:#010x}", st.0);
-            return false;
-        }
-        let alg = Owned::new(alg);
-        let mut key = BCRYPT_KEY_HANDLE::default();
-        let st = BCryptImportKeyPair(*alg, None, BCRYPT_ECCPUBLIC_BLOB, &mut key, &blob, 0);
-        if st.is_err() {
-            log::warn!("update signature: BCryptImportKeyPair failed: {:#010x}", st.0);
-            return false;
-        }
-        let key = Owned::new(key);
-        BCryptVerifySignature(*key, None, &hash, sig, BCRYPT_FLAGS(0)).is_ok()
-    }
+// `sig` is IEEE P1363 r‖s; `public` is uncompressed X‖Y.
+pub(crate) fn verify(public: &[u8; 64], data: &[u8], sig: &[u8]) -> bool {
+    let Ok(sig) = Signature::from_slice(sig) else { return false };
+    let mut sec1 = [0u8; 65];
+    sec1[0] = 0x04;
+    sec1[1..].copy_from_slice(public);
+    let Ok(vk) = VerifyingKey::from_sec1_bytes(&sec1) else { return false };
+    vk.verify(data, &sig).is_ok()
 }
 
 fn signed_prefix(version: &str) -> Vec<u8> {
-    format!("RoALT-Setup-{version}.exe\n").into_bytes()
+    format!("{}\n", asset_name(version)).into_bytes()
 }
 
 fn write_verified(path: &Path, version: &str, bytes: &[u8], sig: &[u8], key: &[u8; 64]) -> Result<File> {
     File::create_new(path)?.write_all(bytes)?;
-    let mut pinned = OpenOptions::new().read(true).share_mode(FILE_SHARE_READ).open(path)?;
+    let mut pinned = crate::platform::open_pinned_read(path)?;
     let mut signed = signed_prefix(version);
     signed.reserve(bytes.len());
     pinned.read_to_end(&mut signed)?;
@@ -346,12 +375,23 @@ async fn get(http: &reqwest::Client, url: &str, accept: &'static str, max: u64, 
     Ok(out)
 }
 
-async fn latest(http: &reqwest::Client) -> Result<Option<Release>> {
+async fn latest(app: &AppHandle, http: &reqwest::Client) -> Result<Option<Offer>> {
+    let qa = crate::qa::refresh(app).await.inspect_err(|e| log::info!("QA update check failed: {e}")).ok().flatten();
     if DEV {
-        return Ok(None);
+        return Ok(best(CURRENT, None, qa));
     }
-    let body = get(http, LATEST, "application/vnd.github+json", MAX_JSON, Duration::from_secs(20)).await?;
-    pick(&body, CURRENT)
+    let stable = match get(http, LATEST, "application/vnd.github+json", MAX_JSON, Duration::from_secs(20)).await {
+        Ok(body) => pick(&body, CURRENT),
+        Err(e) => Err(e),
+    };
+    match stable {
+        Ok(stable) => Ok(best(CURRENT, stable, qa)),
+        Err(e) if qa.is_some() => {
+            log::info!("update: offering only the QA build, stable unknown: {e}");
+            Ok(best(CURRENT, None, qa))
+        }
+        Err(e) => Err(e),
+    }
 }
 
 pub fn status(s: &App) -> AppUpdate {
@@ -359,7 +399,7 @@ pub fn status(s: &App) -> AppUpdate {
 }
 
 pub async fn check(app: &AppHandle) -> Result<AppUpdate> {
-    let available = latest(&http()?).await?.map(|r| r.version);
+    let available = latest(app, &http()?).await?.map(|o| o.version().to_owned());
     let s = app.state::<App>();
     *lock(&s.self_update.available) = available;
     Ok(status(&s))
@@ -437,11 +477,35 @@ fn sweep() {
 
 pub async fn install(app: &AppHandle) -> Result<()> {
     let s = app.state::<App>();
+    exclusive(app, &s, async {
+        idle(&s)?;
+        let http = http()?;
+        let offer = latest(app, &http).await?.ok_or_else(|| AppError::Invalid(tr!("RoALT is up to date.")))?;
+        let joining = matches!(offer, Offer::Qa(_)) && !crate::qa::BUILD;
+        run_offer(&s, &http, offer, || if joining { crate::qa::joining(&s.db) } else { Ok(()) }).await
+    })
+    .await
+}
+
+pub async fn install_stable(app: &AppHandle, before_run: impl FnOnce(&str) -> Result<()>) -> Result<()> {
+    let s = app.state::<App>();
+    exclusive(app, &s, async {
+        idle(&s)?;
+        let http = http()?;
+        let body = get(&http, LATEST, "application/vnd.github+json", MAX_JSON, Duration::from_secs(20)).await?;
+        let release = pick(&body, "0.0.0")?.ok_or_else(|| AppError::Invalid(tr!("GitHub's answer couldn't be read.")))?;
+        let version = release.version.clone();
+        run_offer(&s, &http, Offer::Stable(release), || before_run(&version)).await
+    })
+    .await
+}
+
+async fn exclusive(app: &AppHandle, s: &App, work: impl std::future::Future<Output = Result<()>>) -> Result<()> {
     s.self_update
         .installing
         .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
         .map_err(|_| AppError::Invalid(tr!("RoALT is already being updated.")))?;
-    let result = run_install(&s).await;
+    let result = work.await;
     match &result {
         Ok(()) => app.exit(0),
         Err(e) => {
@@ -462,32 +526,112 @@ fn idle(s: &App) -> Result<()> {
     Ok(())
 }
 
-async fn run_install(s: &App) -> Result<()> {
-    idle(s)?;
-    let http = http()?;
-    let release = latest(&http).await?.ok_or_else(|| AppError::Invalid(tr!("RoALT is up to date.")))?;
-    *lock(&s.self_update.available) = Some(release.version.clone());
-    let refused = || AppError::Invalid(tr!("The downloaded RoALT installer was not run: its signature file is malformed."));
-    let sig = get(&http, &release.sig, "application/octet-stream", MAX_SIG, Duration::from_secs(30)).await?;
-    let sig = std::str::from_utf8(&sig).ok().and_then(base64).filter(|s| s.len() == 64).ok_or_else(refused)?;
-    let bytes = get(&http, &release.exe, "application/octet-stream", MAX_INSTALLER, Duration::from_secs(600)).await?;
+async fn run_offer(s: &App, http: &reqwest::Client, offer: Offer, before_run: impl FnOnce() -> Result<()>) -> Result<()> {
+    let (key, version) = (offer.key(), offer.version().to_owned());
+    *lock(&s.self_update.available) = Some(version.clone());
+    let (bytes, sig) = match offer {
+        Offer::Stable(release) => {
+            let refused = || AppError::Invalid(tr!("The downloaded RoALT installer was not run: its signature file is malformed."));
+            let sig = get(http, &release.sig, "application/octet-stream", MAX_SIG, Duration::from_secs(30)).await?;
+            let sig = std::str::from_utf8(&sig).ok().and_then(base64).filter(|s| s.len() == 64).ok_or_else(refused)?;
+            (get(http, &release.exe, "application/octet-stream", MAX_INSTALLER, Duration::from_secs(600)).await?, sig)
+        }
+        Offer::Qa(build) => crate::qa::download(s, &build, &asset_name(&version)).await?,
+    };
 
     let dir = TempDir::new(TEMP_PREFIX)?;
-    let exe = dir.0.join(format!("RoALT-Setup-{}.exe", release.version));
-    let (checked, version) = (exe.clone(), release.version.clone());
-    let pinned = blocking(move || write_verified(&checked, &version, &bytes, &sig, &public_key())).await??;
+    let file_path = dir.0.join(asset_name(&version));
+    let (checked, signed) = (file_path.clone(), version.clone());
+    let pinned = blocking(move || write_verified(&checked, &signed, &bytes, &sig, &key)).await??;
     idle(s)?;
-    log::info!("running RoALT {}'s installer (signature checked)", release.version);
-    Command::new(&exe)
-        .args(INSTALLER_ARGS)
-        .current_dir(&dir.0)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|e| AppError::Internal(tr!("Could not start RoALT's installer: {why}", why = e)))?;
-    std::mem::forget((pinned, dir));
+    before_run()?;
+    log::info!("installing RoALT {version} (signature checked)");
+    #[cfg(windows)]
+    {
+        Command::new(&file_path)
+            .args(INSTALLER_ARGS)
+            .current_dir(&dir.0)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| AppError::Internal(tr!("Could not start RoALT's installer: {why}", why = e)))?;
+        std::mem::forget((pinned, dir));
+    }
+    #[cfg(target_os = "macos")]
+    {
+        drop(pinned);
+        let stage = dir.0.join("stage");
+        std::fs::create_dir_all(&stage)?;
+        let status = Command::new("/usr/bin/tar")
+            .args(["-xzf"])
+            .arg(&file_path)
+            .arg("-C")
+            .arg(&stage)
+            .status()
+            .map_err(|e| AppError::Internal(tr!("Could not start RoALT's installer: {why}", why = e)))?;
+        let new_app = stage.join("RoALT.app");
+        if !status.success() || !new_app.is_dir() {
+            return Err(AppError::Internal(tr!("Could not start RoALT's installer: {why}", why = "archive extraction failed")));
+        }
+        let target = current_app_bundle().ok_or_else(|| {
+            AppError::Invalid(tr!("RoALT {version} is out, but without a signed installer. Get it from GitHub Releases.", version = version))
+        })?;
+        let backup = target.with_extension("app.old");
+        let _ = std::fs::remove_dir_all(&backup);
+        std::fs::rename(&target, &backup).map_err(|e| AppError::Internal(tr!("Could not start RoALT's installer: {why}", why = e)))?;
+        if let Err(e) = std::fs::rename(&new_app, &target).or_else(|_| copy_dir_all(&new_app, &target)) {
+            let _ = std::fs::rename(&backup, &target);
+            return Err(AppError::Internal(tr!("Could not start RoALT's installer: {why}", why = e)));
+        }
+        let _ = std::fs::remove_dir_all(&backup);
+        let _ = Command::new("/usr/bin/open")
+            .args(["-n"])
+            .arg(&target)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn();
+    }
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        drop(pinned);
+        let target = std::env::var_os("APPIMAGE").filter(|v| !v.is_empty()).map(std::path::PathBuf::from).ok_or_else(|| {
+            AppError::Invalid(format!(
+                "RoALT {} is available. Update via your package manager (.deb/.rpm) or GitHub Releases.",
+                version
+            ))
+        })?;
+        let parent = target.parent().ok_or_else(|| AppError::Internal("AppImage folder is unknown.".into()))?;
+        let staged = parent.join(format!(".roalt-update-{}.AppImage", std::process::id()));
+        std::fs::copy(&file_path, &staged).map_err(|e| AppError::Internal(tr!("Could not start RoALT's installer: {why}", why = e)))?;
+        let _ = std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755));
+        std::fs::rename(&staged, &target).map_err(|e| {
+            let _ = std::fs::remove_file(&staged);
+            AppError::Internal(tr!("Could not start RoALT's installer: {why}", why = e))
+        })?;
+        let _ = Command::new(&target)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn();
+    }
     Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn current_app_bundle() -> Option<std::path::PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let contents = exe.parent()?.parent()?;
+    let app = contents.parent()?;
+    app.extension().is_some_and(|e| e == "app").then(|| app.to_path_buf())
+}
+
+#[cfg(target_os = "macos")]
+fn copy_dir_all(src: &Path, dst: &Path) -> std::io::Result<()> {
+    let status = Command::new("/bin/cp").args(["-R"]).arg(src).arg(dst).status()?;
+    if status.success() { Ok(()) } else { Err(std::io::Error::other("cp -R failed")) }
 }
 
 #[cfg(test)]
@@ -527,15 +671,75 @@ mod tests {
         assert!(version_key(CURRENT).is_some(), "this build's own version reads");
     }
 
+    #[test]
+    fn qa_versions_order_by_their_number() {
+        for (current, version, want) in [
+            ("1.7.0", "1.8.0-qa.1", true),
+            ("1.8.0-qa.2", "1.8.0-qa.3", true),
+            ("1.8.0-qa.9", "1.8.0-qa.10", true),
+            ("1.8.0-qa.3", "1.9.0-qa.1", true),
+            ("1.8.0-qa.3", "1.8.0-qa.3", false),
+            ("1.8.0-qa.3", "1.8.0-qa.2", false),
+            ("1.8.0", "1.8.0-qa.4", false),
+            ("1.8.1", "1.8.0-qa.9", false),
+            ("1.7.0", "1.8.0", false),
+            ("1.7.0", "1.8.0-beta.1", false),
+            ("1.7.0", "1.8.0-qa.0", false),
+            ("1.7.0", "1.8.0-qa.01", false),
+            ("1.7.0", "1.8.0-qa.1/../x", false),
+            ("1.7.0", "1.8.0-qa.x", false),
+            ("1.7.0", "v1.8.0-qa.1", false),
+        ] {
+            assert_eq!(newer_qa(current, version), want, "{current} → {version}");
+        }
+        assert_eq!(newer("1.8.0-qa.3", "v1.8.0").as_deref(), Some("1.8.0"), "the release a QA build leads up to");
+    }
+
+    fn qa(version: &str) -> crate::qa::Build {
+        crate::qa::Build { version: version.into(), notes: String::new(), size: 10, sha256: "00".repeat(32) }
+    }
+
+    fn stable(version: &str) -> Release {
+        Release { version: version.into(), exe: String::new(), sig: String::new() }
+    }
+
+    #[test]
+    fn offers_the_highest_of_stable_qa_and_the_running_build() {
+        let pick = |current, s: Option<&str>, q: Option<&str>| best(current, s.map(stable), q.map(qa)).map(|o| o.version().to_owned());
+        assert_eq!(pick("1.7.0", Some("1.7.1"), Some("1.8.0-qa.1")).as_deref(), Some("1.8.0-qa.1"));
+        assert_eq!(pick("1.8.0-qa.3", Some("1.8.0"), Some("1.8.0-qa.4")).as_deref(), Some("1.8.0"), "the release beats its QA builds");
+        assert_eq!(pick("1.7.0", Some("1.7.1"), None).as_deref(), Some("1.7.1"));
+        assert_eq!(pick("1.8.0-qa.3", None, Some("1.8.0-qa.3")), None, "already on it");
+        assert_eq!(pick("1.8.0-qa.2", None, Some("1.8.0-qa.3")).as_deref(), Some("1.8.0-qa.3"));
+        let mut huge = qa("1.8.0-qa.5");
+        huge.size = crate::qa::MAX_INSTALLER + 1;
+        assert_eq!(best("1.7.0", None, Some(huge)), None, "bigger than any installer");
+    }
+
+    #[test]
+    fn qa_builds_are_checked_with_the_qa_key_only() {
+        assert_eq!(Offer::Stable(stable("1.7.1")).key(), hex_key(PUBLIC_KEY));
+        assert_eq!(Offer::Qa(qa("1.8.0-qa.1")).key(), hex_key(QA_PUBLIC_KEY));
+        assert_ne!(hex_key(QA_PUBLIC_KEY), hex_key(PUBLIC_KEY));
+        let (key, sig) = (hex_key(QA_PUBLIC_KEY), base64(SIGNATURE).unwrap());
+        assert!(!verify(&key, MESSAGE, &sig), "the test key's signature isn't the QA key's");
+        let mut sec1 = vec![4u8];
+        sec1.extend_from_slice(&key);
+        assert!(VerifyingKey::from_sec1_bytes(&sec1).is_ok(), "QA_PUBLIC_KEY is a point on the curve");
+    }
+
     fn fixture() -> Value {
         let path = format!("{}/../docs/research/fixtures/github-releases-latest.json", env!("CARGO_MANIFEST_DIR"));
         serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
     }
 
     fn with_sig(mut v: Value) -> Value {
+        let name = asset_name("0.5.1");
+        v["assets"][0]["name"] = name.clone().into();
+        v["assets"][0]["browser_download_url"] = format!("https://github.com/inspectsoftware/RoALT/releases/download/v0.5.1/{name}").into();
         let mut sig = v["assets"][0].clone();
-        sig["name"] = "RoALT-Setup-0.5.1.exe.sig".into();
-        sig["browser_download_url"] = "https://github.com/inspectsoftware/RoALT/releases/download/v0.5.1/RoALT-Setup-0.5.1.exe.sig".into();
+        sig["name"] = format!("{name}.sig").into();
+        sig["browser_download_url"] = format!("https://github.com/inspectsoftware/RoALT/releases/download/v0.5.1/{name}.sig").into();
         v["assets"].as_array_mut().unwrap().push(sig);
         v
     }
@@ -552,13 +756,14 @@ mod tests {
         let e = pick(&body(&recorded), "0.5.0").unwrap_err().to_string();
         assert!(e.contains("without a signed installer"), "{e}");
 
+        let name = asset_name("0.5.1");
         let signed = with_sig(recorded);
         assert_eq!(
             pick(&body(&signed), "0.5.0").unwrap(),
             Some(Release {
                 version: "0.5.1".into(),
-                exe: "https://github.com/inspectsoftware/RoALT/releases/download/v0.5.1/RoALT-Setup-0.5.1.exe".into(),
-                sig: "https://github.com/inspectsoftware/RoALT/releases/download/v0.5.1/RoALT-Setup-0.5.1.exe.sig".into(),
+                exe: format!("https://github.com/inspectsoftware/RoALT/releases/download/v0.5.1/{name}"),
+                sig: format!("https://github.com/inspectsoftware/RoALT/releases/download/v0.5.1/{name}.sig"),
             })
         );
         for flag in ["draft", "prerelease"] {
@@ -566,8 +771,9 @@ mod tests {
             v[flag] = true.into();
             assert_eq!(pick(&body(&v), "0.5.0").unwrap(), None, "{flag}");
         }
+        let lower_name = name.to_ascii_lowercase();
         for (field, value) in [
-            ("name", "roalt-setup-0.5.1.exe"),
+            ("name", lower_name.as_str()),
             ("browser_download_url", "http://github.com/inspectsoftware/RoALT/releases/download/v0.5.1/RoALT-Setup-0.5.1.exe"),
             ("browser_download_url", "https://evil.example/RoALT-Setup-0.5.1.exe"),
             ("browser_download_url", "https://github.com.evil.example/RoALT-Setup-0.5.1.exe"),
@@ -605,21 +811,16 @@ mod tests {
     fn reads_the_app_hash_from_the_sums() {
         let h = "ab".repeat(32);
         let sums = format!(
-            "{}  RoALT-Setup-1.5.1.exe
-{}  RoALT-Setup-1.5.1.exe.sig
-nothex{}  RoALT.exe
-{}  RoALT.exe
-{} *roalt.EXE
-",
+            "{}  RoALT-Setup-1.5.1.exe\n{}  RoALT-Setup-1.5.1.exe.sig\nnothex{}  {APP_EXE}\n{}  {APP_EXE}\n{} *{}\n",
             "cd".repeat(32),
             "ef".repeat(32),
             "0".repeat(58),
             &h[..63],
-            h.to_uppercase()
+            h.to_uppercase(),
+            APP_EXE.to_ascii_lowercase(),
         );
         assert_eq!(listed_hash(&sums, APP_EXE), Some(h));
-        assert_eq!(listed_hash(&format!("{}  RoALT-Setup-1.5.1.exe
-", "cd".repeat(32)), APP_EXE), None);
+        assert_eq!(listed_hash(&format!("{}  RoALT-Setup-1.5.1.exe\n", "cd".repeat(32)), APP_EXE), None);
         assert_eq!(listed_hash("", APP_EXE), None);
     }
 
@@ -664,6 +865,7 @@ nothex{}  RoALT.exe
     #[test]
     fn signatures() {
         let (key, sig) = (test_key(), base64(SIGNATURE).unwrap());
+        #[cfg(windows)]
         assert_eq!([signed_prefix("0.6.0"), DATA.to_vec()].concat(), MESSAGE);
         assert!(verify(&key, MESSAGE, &sig));
         assert!(!verify(&key, b"RoALT-Setup-0.6.0.exe\nRoALT self-update test vectoR", &sig), "other data");
@@ -673,18 +875,20 @@ nothex{}  RoALT.exe
         assert!(!verify(&key, MESSAGE, &flipped), "changed signature");
         assert!(!verify(&key, MESSAGE, &sig[..63]), "short signature");
         assert!(!verify(&key, MESSAGE, &[0; 64]), "zero signature");
-        assert!(!verify(&public_key(), MESSAGE, &sig), "the release key didn't sign it");
+        assert!(!verify(&hex_key(PUBLIC_KEY), MESSAGE, &sig), "the release key didn't sign it");
         let mut other = key;
         other[63] ^= 1;
         assert!(!verify(&other, MESSAGE, &sig), "not a point on the curve");
     }
 
+    #[cfg(windows)]
     #[test]
     fn the_file_is_checked_as_written_and_stays_locked() {
+        use std::fs::OpenOptions;
         let dir = TempDir::new("roalt-update-test-").unwrap();
         let sig = base64(SIGNATURE).unwrap();
         let exe = dir.0.join("setup.exe");
-        assert!(write_verified(&exe, "0.6.0", DATA, &sig, &public_key()).is_err(), "signed by the test key, not the release key");
+        assert!(write_verified(&exe, "0.6.0", DATA, &sig, &hex_key(PUBLIC_KEY)).is_err(), "signed by the test key, not the release key");
         assert!(write_verified(&exe, "0.6.0", DATA, &sig, &test_key()).is_err(), "never over an existing file");
         let renamed = dir.0.join("renamed.exe");
         assert!(write_verified(&renamed, "0.9.0", DATA, &sig, &test_key()).is_err(), "0.6.0's installer offered as 0.9.0");

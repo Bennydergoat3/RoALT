@@ -53,7 +53,7 @@ fn catalog(i: usize) -> &'static Catalog {
 
 fn resolve(pref: &str) -> usize {
     let pick = |tag: &str| {
-        let base = tag.split(['-', '_']).next().unwrap_or("").to_ascii_lowercase();
+        let base = tag.split(['-', '_', '.', '@']).next().unwrap_or("").to_ascii_lowercase();
         LANGS.iter().position(|l| *l == base)
     };
     let own = pick(pref);
@@ -72,13 +72,7 @@ pub fn current() -> &'static str {
 }
 
 fn system_language() -> String {
-    use windows::Win32::Globalization::{GetUserDefaultUILanguage, LCIDToLocaleName};
-    let mut buf = [0u16; 85];
-    let n = unsafe { LCIDToLocaleName(GetUserDefaultUILanguage() as u32, Some(&mut buf), 0) };
-    if n == 0 {
-        log::debug!("LCIDToLocaleName failed: {}", windows::core::Error::from_thread());
-    }
-    String::from_utf16_lossy(&buf[..(n.max(1) as usize - 1)])
+    crate::platform::system_language()
 }
 
 fn category(lang: &str, n: u64) -> &'static str {

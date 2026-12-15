@@ -19,7 +19,9 @@ mod model;
 mod mods;
 mod network;
 mod performance;
+mod platform;
 mod preflight;
+mod qa;
 mod roblox_api;
 mod rpc;
 mod session;
@@ -113,7 +115,7 @@ pub struct Location {
 }
 
 pub fn default_dir() -> PathBuf {
-    std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("RoALT")
+    platform::default_data_dir()
 }
 
 pub fn data_dir_overridden() -> bool {
@@ -162,8 +164,27 @@ pub fn write_location(l: &Location) -> std::io::Result<()> {
     std::fs::rename(tmp, dir.join(LOCATION))
 }
 
+fn normalize_path(p: &Path) -> PathBuf {
+    use std::path::Component;
+    let mut out = PathBuf::new();
+    for c in p.components() {
+        match c {
+            Component::CurDir => {}
+            Component::ParentDir => match out.components().next_back() {
+                Some(Component::Normal(_)) => {
+                    out.pop();
+                }
+                Some(Component::RootDir | Component::Prefix(_)) => {}
+                _ => out.push(c.as_os_str()),
+            },
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
+}
+
 fn path_key(p: &Path) -> Vec<String> {
-    let p = std::path::absolute(p).unwrap_or_else(|_| p.to_owned());
+    let p = normalize_path(&std::path::absolute(p).unwrap_or_else(|_| p.to_owned()));
     p.components().map(|c| c.as_os_str().to_string_lossy().to_lowercase()).collect()
 }
 
@@ -180,7 +201,7 @@ pub fn move_target(current: &Path, path: &str) -> Result<PathBuf> {
     if !path.is_absolute() {
         return refuse(tr!("Pick a full folder path, like D:\\RoALT."));
     }
-    let target = std::path::absolute(path)?;
+    let target = normalize_path(&std::path::absolute(path)?);
     if same_dir(&target, current) {
         return refuse(tr!("RoALT already keeps its data there."));
     }
@@ -224,7 +245,10 @@ fn remove_old_db(data_dir: &Path, old: &Path) -> bool {
 fn main_window(app: &AppHandle, data_dir: &Path, skip_splash: bool, seasonal: bool, hidden: bool) -> std::result::Result<(), String> {
     let failed = |e: tauri::Error| -> ! {
         log::error!("main window failed: {e}");
-        fatal_webview2()
+        #[cfg(windows)]
+        fatal_webview2();
+        #[cfg(not(windows))]
+        fatal(&tr!("RoALT failed to start: {why}", why = e));
     };
     let bg = Color(10, 10, 10, 255);
 
@@ -232,10 +256,29 @@ fn main_window(app: &AppHandle, data_dir: &Path, skip_splash: bool, seasonal: bo
         .title("RoALT")
         .inner_size(splash::DEFAULT.0, splash::DEFAULT.1)
         .visible(false)
-        .decorations(false)
         .background_color(bg)
-        .data_directory(data_dir.join("webview"))
         .on_navigation(in_app);
+    #[cfg(windows)]
+    {
+        builder = builder.decorations(false).data_directory(data_dir.join("webview"));
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = data_dir;
+        builder = builder
+            .decorations(true)
+            .title_bar_style(tauri::TitleBarStyle::Overlay)
+            .hidden_title(true);
+    }
+    #[cfg(target_os = "linux")]
+    {
+        builder = builder.decorations(false).data_directory(data_dir.join("webview"));
+        if std::env::var("WEBKIT_DISABLE_COMPOSITING_MODE").as_deref() == Ok("1")
+            || std::env::var("WEBKIT_DISABLE_DMABUF_RENDERER").as_deref() == Ok("1")
+        {
+            builder = builder.initialization_script("window.__ROALT_VIEW_TRANSITIONS = false;");
+        }
+    }
     if skip_splash || hidden {
         builder = builder.initialization_script("window.__ROALT_SKIP_SPLASH = true;");
     }
@@ -275,6 +318,11 @@ fn main_only(handler: impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'stati
             invoke.resolver.reject("not allowed");
             return true;
         }
+        let app = invoke.message.webview_ref().app_handle().clone();
+        if app.try_state::<App>().is_some_and(|s| qa::refuses(&s.db, invoke.message.command())) {
+            invoke.resolver.reject(tr!("This QA build is locked. Sign in with Roblox, or go back to stable."));
+            return true;
+        }
         handler(invoke)
     }
 }
@@ -295,20 +343,7 @@ pub fn restrict_file_to_user(file: &Path) {
 }
 
 fn restrict_path(path: &Path, is_dir: bool) {
-    use std::os::windows::process::CommandExt;
-    let root = std::env::var_os("SystemRoot").map(PathBuf::from).unwrap_or_else(|| r"C:\Windows".into());
-    let user = std::env::var("USERNAME").unwrap_or_default();
-    let flags = if is_dir { "(OI)(CI)F" } else { "F" };
-    let done = std::process::Command::new(root.join(r"System32\icacls.exe"))
-        .arg(path)
-        .args(["/inheritance:r", "/grant:r", &format!("{user}:{flags}"), &format!("*S-1-5-18:{flags}"), &format!("*S-1-5-32-544:{flags}")])
-        .creation_flags(0x0800_0000)
-        .output();
-    match done {
-        Ok(o) if o.status.success() => {}
-        Ok(o) => log::warn!("could not restrict {}: icacls exit {:?}", path.display(), o.status.code()),
-        Err(e) => log::warn!("could not restrict {}: {e}", path.display()),
-    }
+    platform::restrict_path(path, is_dir);
 }
 
 pub(crate) fn vault_held_open(app: &AppHandle) -> bool {
@@ -350,7 +385,6 @@ static LOG_DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 
 fn fatal(message: &str) -> ! {
     use std::io::Write;
-    use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
     log::error!("{message}");
     // Before the log plugin exists `log::error!` goes nowhere, so append the line directly.
     if let Some(dir) = LOG_DIR.get()
@@ -358,11 +392,11 @@ fn fatal(message: &str) -> ! {
     {
         let _ = writeln!(f, "[fatal] {message}");
     }
-    // SAFETY: a plain modal message box with no owner window.
-    unsafe { MessageBoxW(None, &windows::core::HSTRING::from(message), windows::core::w!("RoALT"), MB_ICONERROR | MB_OK) };
+    platform::alert_error(message);
     std::process::exit(1)
 }
 
+#[cfg(windows)]
 fn fatal_webview2() -> ! {
     use windows::Win32::UI::Shell::ShellExecuteW;
     use windows::Win32::UI::WindowsAndMessaging::{IDYES, MB_ICONERROR, MB_YESNO, MessageBoxW, SW_SHOWNORMAL};
@@ -404,7 +438,6 @@ fn panic_hook() {
 }
 
 fn set_aside_unreadable(data_dir: &Path) -> bool {
-    use windows::Win32::UI::WindowsAndMessaging::{IDYES, MB_ICONWARNING, MB_YESNO, MessageBoxW};
     let secs = commands::now_secs();
     let aside = data_dir.join(format!("unreadable-{secs}"));
     let text = tr!(
@@ -413,9 +446,7 @@ fn set_aside_unreadable(data_dir: &Path) -> bool {
          database? The old files are kept in {path}.",
         path = aside.display()
     );
-    // SAFETY: a plain modal message box with no owner window.
-    let answer = unsafe { MessageBoxW(None, &windows::core::HSTRING::from(text), windows::core::w!("RoALT"), MB_ICONWARNING | MB_YESNO) };
-    if answer != IDYES {
+    if !platform::confirm_warning(&text) {
         return false;
     }
     let moved = std::fs::create_dir_all(&aside).and_then(|()| {
@@ -430,11 +461,18 @@ fn set_aside_unreadable(data_dir: &Path) -> bool {
 
 fn init(app: &TauriApp, data_dir: &Path, moved_from: Option<&Path>) -> std::result::Result<(), String> {
     let db_path = data_dir.join(DB_FILE);
+    let restored = qa::apply_pending_restore(data_dir)
+        .map_err(|e| tr!("RoALT couldn't finish putting back your data from before QA: {why}
+
+Restart RoALT to try again.", why = e.message()))?;
     let db = match storage::Db::open(&db_path) {
         Err(AppError::Crypto) if set_aside_unreadable(data_dir) => storage::Db::open(&db_path),
         r => r,
     }
     .map_err(|e| tr!("RoALT can't open its database {path}: {why}", path = db_path.display(), why = e.message()))?;
+    if restored {
+        qa::after_restore(&db);
+    }
     let record = db.vault_record().map_err(|e| e.message())?;
     let moved_from = moved_from.filter(|_| record.is_some());
     let vault = match record {
@@ -447,9 +485,14 @@ fn init(app: &TauriApp, data_dir: &Path, moved_from: Option<&Path>) -> std::resu
             )
         })?,
         None => {
-            let (v, rec) = vault::Vault::create().map_err(|e| e.message())?;
-            db.save_vault_record(&rec).map_err(|e| e.message())?;
-            v
+            if !vault::os_keyring_available() {
+                log::info!("no OS keyring available: starting in master-password setup mode");
+                vault::Vault::create_pending_master()
+            } else {
+                let (v, rec) = vault::Vault::create().map_err(|e| e.message())?;
+                db.save_vault_record(&rec).map_err(|e| e.message())?;
+                v
+            }
         }
     };
     if let Some(old) = moved_from {
@@ -529,10 +572,15 @@ fn init(app: &TauriApp, data_dir: &Path, moved_from: Option<&Path>) -> std::resu
             commands::notice(&handle, true, e.message());
         });
     }
+    #[cfg(target_os = "macos")]
+    if let Err(e) = platform::setup_app_menu(app.handle()) {
+        log::warn!("no macOS app menu: {e}");
+    }
     if let Err(e) = tray::setup(app.handle()) {
         log::warn!("no tray icon: {e}");
     }
     self_update::spawn(app.handle().clone());
+    qa::spawn(app.handle().clone());
     app.manage(splash::Pending::default());
     if quiet {
         // WebView2 starting alongside the client nearly doubled its start-up.
@@ -547,19 +595,23 @@ fn init(app: &TauriApp, data_dir: &Path, moved_from: Option<&Path>) -> std::resu
         main_window(app.handle(), data_dir, settings.skip_splash, settings.seasonal, false)?;
     }
     spawn_auto_lock(app.handle().clone());
-    instances::afk::spawn(app.handle().clone());
-    session::spawn(app.handle().clone());
-    network::spawn(app.handle().clone());
-    launcher::client_settings::spawn(app.handle().clone());
-    discord::spawn(app.handle().clone());
-    remote::spawn(app.handle().clone());
-    mcp::spawn(app.handle().clone());
-    watch::spawn(app.handle().clone());
-    rpc::spawn(app.handle().clone());
-    launcher::update::spawn(app.handle().clone());
-    remind_bandwidth(app.handle().clone());
     watchdog::spawn(app.handle().clone());
-    autobackup::spawn(app.handle().clone());
+    if qa::start(&app.state::<App>().db) {
+        log::warn!("QA: this QA build is locked; background work stays off until it signs in");
+    } else {
+        instances::afk::spawn(app.handle().clone());
+        session::spawn(app.handle().clone());
+        network::spawn(app.handle().clone());
+        launcher::client_settings::spawn(app.handle().clone());
+        discord::spawn(app.handle().clone());
+        remote::spawn(app.handle().clone());
+        mcp::spawn(app.handle().clone());
+        watch::spawn(app.handle().clone());
+        rpc::spawn(app.handle().clone());
+        launcher::update::spawn(app.handle().clone());
+        remind_bandwidth(app.handle().clone());
+        autobackup::spawn(app.handle().clone());
+    }
     let sweep_app = app.handle().clone();
     let sweep_dir = data_dir.to_owned();
     let _ = std::thread::Builder::new().name("startup-sweep".into()).spawn(move || {
@@ -597,6 +649,8 @@ pub(crate) fn exit_cleanup(app: &AppHandle) {
     cookie_export::delete_all();
     launcher::client_settings::restore(&s.db);
     launcher::flags::restore();
+    #[cfg(target_os = "linux")]
+    launcher::client::cleanup_profile_secrets();
 }
 
 // Windows drops the bandwidth policy when it restarts, and setting it again needs admin rights.
@@ -718,12 +772,50 @@ fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
     }
 }
 
+#[cfg(target_os = "linux")]
+fn configure_desktop_graphics() {
+    if std::env::var("ROALT_DESKTOP_GRAPHICS").as_deref() == Ok("0") {
+        return;
+    }
+    let force = std::env::var("ROALT_DESKTOP_GRAPHICS").as_deref() == Ok("1");
+    let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty())
+        || std::env::var("XDG_SESSION_TYPE").is_ok_and(|v| v.eq_ignore_ascii_case("wayland"));
+    if !force && !wayland {
+        return;
+    }
+    // SAFETY: called at the very start of `main()` before spawning threads or initializing GTK/WebKit.
+    unsafe {
+        if std::env::var_os("GDK_BACKEND").is_none()
+            && std::env::var_os("DISPLAY").is_some_and(|v| !v.is_empty())
+        {
+            std::env::set_var("GDK_BACKEND", "x11");
+            std::env::set_var("ROALT_SET_GDK_BACKEND", "1");
+        }
+        if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
+            std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+            std::env::set_var("ROALT_SET_WEBKIT_DMABUF", "1");
+        }
+        if std::env::var_os("WEBKIT_DISABLE_COMPOSITING_MODE").is_none() {
+            std::env::set_var("WEBKIT_DISABLE_COMPOSITING_MODE", "1");
+            std::env::set_var("ROALT_SET_WEBKIT_COMPOSITING", "1");
+        }
+        let nvidia = Path::new("/proc/driver/nvidia/version").exists();
+        let no_dri = std::fs::read_dir("/dev/dri").is_err();
+        if (nvidia || no_dri) && std::env::var_os("LIBGL_ALWAYS_SOFTWARE").is_none() {
+            std::env::set_var("LIBGL_ALWAYS_SOFTWARE", "1");
+            std::env::set_var("ROALT_SET_LIBGL_SW", "1");
+        }
+    }
+}
+
 fn main() {
     if std::env::args().nth(1).as_deref() == Some(mcp::ARG) {
         std::process::exit(mcp::bridge());
     }
     watchdog::wait_for_previous();
     webview::clear_webview2_env();
+    #[cfg(target_os = "linux")]
+    configure_desktop_graphics();
     i18n::set("");
     let (data_dir, moved_from) = data_dir().unwrap_or_else(|e| fatal(&e));
     if let Err(e) = std::fs::create_dir_all(&data_dir) {
@@ -912,6 +1004,10 @@ fn main() {
             commands::online_ping,
             commands::self_update_status,
             commands::self_update_check,
+            commands::qa_status,
+            commands::qa_sign_in,
+            commands::qa_sign_out,
+            commands::qa_back_to_stable,
             commands::self_update_install,
             commands::data_dir_info,
             commands::data_dir_open,
@@ -986,10 +1082,28 @@ fn main() {
             commands::remote_device_update,
             commands::remote_set_paused,
             commands::remote_push_test,
+            commands::platform_caps,
+            commands::macos_permissions,
+            commands::macos_request_permission,
         ]))
         .build(tauri::generate_context!())
         .unwrap_or_else(|e| fatal(&tr!("RoALT failed to start: {why}", why = e)))
         .run(|app, event| {
+            #[cfg(target_os = "macos")]
+            match &event {
+                tauri::RunEvent::Reopen { has_visible_windows, .. } => {
+                    if !has_visible_windows {
+                        tray::show_main(app);
+                    }
+                }
+                tauri::RunEvent::Opened { urls } => {
+                    let args: Vec<String> = urls.iter().map(ToString::to_string).collect();
+                    if commands::open_link(app, args) {
+                        tray::show_main(app);
+                    }
+                }
+                _ => {}
+            }
             // Before the Exit event: the clipboard plugin has cleaned up by then.
             if let tauri::RunEvent::ExitRequested { code, api, .. } = &event {
                 watchdog::exiting();
@@ -1072,20 +1186,20 @@ mod tests {
         touch(&current.join("roalt.db"));
         let refused = |p: &Path| matches!(move_target(&current, &p.display().to_string()), Err(AppError::Invalid(_)));
 
-        assert!(matches!(move_target(&current, r"relative\folder"), Err(AppError::Invalid(_))));
+        assert!(matches!(move_target(&current, "relative/folder"), Err(AppError::Invalid(_))));
         assert!(matches!(move_target(&current, ""), Err(AppError::Invalid(_))));
         assert!(refused(&current));
         assert!(refused(&tmp.join("current")));
-        assert!(refused(&tmp.join(r"current\.\")));
+        assert!(refused(&tmp.join("current").join(".")));
         assert!(refused(&current.join("sub")));
-        assert!(refused(&tmp.join(r"other\..\CURRENT\sub")));
+        assert!(refused(&tmp.join("other").join("..").join("CURRENT").join("sub")));
         for f in DB_FILES {
             let taken = tmp.join(format!("taken-{f}"));
             touch(&taken.join(f));
             assert!(refused(&taken), "{f}");
         }
 
-        let new = tmp.join(r"a\..\new");
+        let new = tmp.join("a").join("..").join("new");
         assert_eq!(move_target(&current, &format!("  {}  ", new.display())).unwrap(), tmp.join("new"));
         let existing = tmp.join("existing");
         touch(&existing.join("notes.txt"));
@@ -1098,26 +1212,29 @@ mod tests {
     fn a_finished_move_deletes_only_the_old_database() {
         let tmp = temp_dir();
         let (old, new) = (tmp.join("old"), tmp.join("new"));
-        for f in DB_FILES.iter().chain(&["notes.txt", r"logs\roalt.log", r"webview\x", r"snapshots\roalt-v1.db"]) {
+        for f in DB_FILES.iter().chain(&["notes.txt", "logs/roalt.log", "webview/x", "snapshots/roalt-v1.db"]) {
             touch(&old.join(f));
             touch(&new.join(f));
         }
         let left = |dir: &Path| DB_FILES.iter().filter(|f| dir.join(f).exists()).count();
 
-        assert!(remove_old_db(&new, &tmp.join(r"NEW\.\")));
+        assert!(remove_old_db(&new, &tmp.join("NEW").join(".")));
         assert_eq!(left(&new), DB_FILES.len());
 
-        use std::os::windows::fs::OpenOptionsExt;
-        let held = std::fs::File::options().read(true).share_mode(1).open(old.join(DB_FILE)).unwrap();
-        assert!(!remove_old_db(&new, &old));
-        assert_eq!(left(&old), 1);
-        drop(held);
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            let held = std::fs::File::options().read(true).share_mode(1).open(old.join(DB_FILE)).unwrap();
+            assert!(!remove_old_db(&new, &old));
+            assert_eq!(left(&old), 1);
+            drop(held);
+        }
 
         assert!(remove_old_db(&new, &old));
         assert_eq!(left(&old), 0);
         assert_eq!(left(&new), DB_FILES.len());
-        assert!(old.join("notes.txt").exists() && old.join(r"logs\roalt.log").exists() && old.join(r"webview\x").exists());
-        assert!(!old.join("snapshots").exists() && new.join(r"snapshots\roalt-v1.db").exists());
+        assert!(old.join("notes.txt").exists() && old.join("logs/roalt.log").exists() && old.join("webview/x").exists());
+        assert!(!old.join("snapshots").exists() && new.join("snapshots/roalt-v1.db").exists());
         assert!(remove_old_db(&new, &old));
         std::fs::remove_dir_all(&tmp).unwrap();
     }

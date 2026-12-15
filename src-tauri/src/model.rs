@@ -17,6 +17,7 @@ pub enum VaultMode {
 pub struct VaultStatus {
     pub mode: VaultMode,
     pub locked: bool,
+    pub needs_master_setup: bool,
     pub accounts: u32,
     pub auto_lock_minutes: u32,
     pub has_recovery: bool,
@@ -1862,6 +1863,26 @@ pub struct RobloxLauncher {
     pub current: bool,
 }
 
+#[derive(Serialize, Deserialize, TS, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct QaUser {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Serialize, TS, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct QaStatus {
+    pub visible: bool,
+    pub build: bool,
+    pub user: Option<QaUser>,
+    pub lease_until: Option<i64>,
+    pub locked: bool,
+    pub pre_qa: bool,
+}
+
 #[derive(Serialize, TS, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -1935,6 +1956,7 @@ pub struct Stance {
     pub changed: Option<String>,
 }
 
+#[cfg_attr(target_os = "linux", allow(dead_code))]
 #[derive(Serialize, TS, Clone, Debug, PartialEq)]
 #[serde(tag = "stage", rename_all = "camelCase")]
 #[ts(export)]
@@ -2178,6 +2200,7 @@ pub enum Feature {
     Update,
     Remote,
     Push,
+    Qa,
 }
 
 #[derive(Serialize, TS, Clone, Debug, PartialEq, Eq)]
@@ -2588,6 +2611,54 @@ pub struct Crash {
 pub struct Notice {
     pub error: bool,
     pub message: String,
+}
+
+#[derive(Serialize, Deserialize, TS, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+#[ts(export)]
+pub enum PlatformOs {
+    Windows,
+    Macos,
+    Linux,
+}
+
+#[derive(Serialize, TS, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct PlatformCaps {
+    pub os: PlatformOs,
+    pub multi_instance: bool,
+    pub live_previews: bool,
+    pub overlay_thumbs: bool,
+    pub window_control: bool,
+    pub window_min_resize: bool,
+    pub anti_afk: bool,
+    pub remote_input: bool,
+    pub cpu_hard_cap: bool,
+    pub eco_mode: bool,
+    pub core_affinity: bool,
+    pub memory_trim: bool,
+    pub per_client_mute: bool,
+    pub frame_timing: bool,
+    pub gpu_lanes: bool,
+    pub bandwidth_limit: bool,
+    pub mods: bool,
+    pub ram_import: bool,
+    pub os_biometric: bool,
+    pub os_keyring: bool,
+    pub spend_lock_strict: bool,
+    pub desktop_shortcuts: bool,
+    pub jump_list: bool,
+    pub system_shutdown: bool,
+    pub boot_checks: bool,
+}
+
+#[derive(Serialize, TS, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MacPermissions {
+    pub screen_recording: bool,
+    pub accessibility: bool,
 }
 
 #[cfg(test)]

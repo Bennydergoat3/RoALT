@@ -45,6 +45,7 @@ fn find_ascii_ci(text: &str, key: &str) -> Option<usize> {
 fn mask_user_folder(line: &str) -> String {
     let mut out = mask_user_folder_sep(line, r"\users\");
     out = mask_user_folder_sep(&out, "/users/");
+    out = mask_user_folder_sep(&out, "/home/");
     out
 }
 

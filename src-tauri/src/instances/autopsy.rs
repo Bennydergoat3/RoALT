@@ -1,5 +1,6 @@
 // No exit code: reading it means holding a handle on the client, which Roblox's anti-cheat has flagged.
 
+#[cfg(windows)]
 use std::os::windows::process::CommandExt;
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -14,6 +15,7 @@ const HANDLER_LINES: usize = 5;
 const MAX_LINE: usize = 300;
 // Roblox's crash handler names the client's log in its first lines.
 const HANDLER_HEAD: u64 = 64 * 1024;
+#[cfg(any(windows, test))]
 const CLIENT_EXE: &str = "RobloxPlayerBeta.exe";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -130,10 +132,45 @@ fn handler_log(logs: &Path, player_log: &str, since: SystemTime) -> Option<std::
     })
 }
 
+#[cfg(windows)]
 fn windows_faults(c: &Ended) -> Vec<String> {
     faults_of(&fault_events((c.uptime_ms + 60_000).max(60_000)), c.pid)
 }
 
+#[cfg(target_os = "macos")]
+fn windows_faults(c: &Ended) -> Vec<String> {
+    let Some(home) = crate::platform::home_dir() else { return Vec::new() };
+    let dir = home.join("Library").join("Logs").join("DiagnosticReports");
+    let since = UNIX_EPOCH + Duration::from_millis(c.started_at.max(0) as u64);
+    let Ok(entries) = std::fs::read_dir(&dir) else { return Vec::new() };
+    let pid_str = c.pid.to_string();
+    entries
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if !name.starts_with("RobloxPlayer") || !(name.ends_with(".ips") || name.ends_with(".crash")) {
+                return None;
+            }
+            let meta = e.metadata().ok()?;
+            if meta.modified().ok()? < since {
+                return None;
+            }
+            let head = std::fs::read_to_string(e.path()).ok()?;
+            let head: String = head.chars().take(4096).collect();
+            let pid_match = head.contains(&format!("\"pid\" : {pid_str}"))
+                || head.contains(&format!("\"pid\":{pid_str}"))
+                || head.contains(&format!("[{pid_str}]"));
+            pid_match.then(|| format!("macOS crash report {name}, {} KB", meta.len() >> 10))
+        })
+        .collect()
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn windows_faults(_c: &Ended) -> Vec<String> {
+    Vec::new()
+}
+
+#[cfg(windows)]
 fn fault_events(ms: i64) -> String {
     let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
     let out = std::process::Command::new(Path::new(&root).join(r"System32\wevtutil.exe"))
@@ -154,6 +191,7 @@ fn fault_events(ms: i64) -> String {
     }
 }
 
+#[cfg(any(windows, test))]
 fn faults_of(xml: &str, pid: u32) -> Vec<String> {
     let field = |event: &str, name: &str| {
         let open = format!("<Data Name='{name}'>");
@@ -223,6 +261,7 @@ mod tests {
         assert!(faults_of("", 1).is_empty());
     }
 
+    #[cfg(windows)]
     #[test]
     #[ignore]
     fn asks_windows() {

@@ -1,65 +1,115 @@
 // Windows.Graphics.Capture, not PrintWindow with PW_RENDERFULLCONTENT: that made Roblox windows flash white.
 // Before Windows 11 capture draws a yellow frame around the window: the desktop dashboard uses `thumbs` there.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
+#[cfg(windows)]
+use std::collections::HashSet;
+#[cfg(windows)]
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+#[cfg(windows)]
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+#[cfg(windows)]
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock};
+#[cfg(windows)]
 use std::time::{Duration, Instant};
 
+#[cfg(windows)]
 use windows::Graphics::Capture::{Direct3D11CaptureFrame, Direct3D11CaptureFramePool, GraphicsCaptureAccess, GraphicsCaptureAccessKind, GraphicsCaptureItem, GraphicsCaptureSession};
+#[cfg(windows)]
 use windows::Graphics::DirectX::Direct3D11::IDirect3DDevice;
+#[cfg(windows)]
 use windows::Graphics::DirectX::DirectXPixelFormat;
+#[cfg(windows)]
 use windows::Graphics::SizeInt32;
+#[cfg(windows)]
 use windows::Security::Authorization::AppCapabilityAccess::AppCapabilityAccessStatus;
+#[cfg(windows)]
 use windows::Win32::Foundation::{HMODULE, HWND, RECT};
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct3D11::{
     D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE, D3D11_BOX, D3D11_CPU_ACCESS_READ, D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_MAP_FLAG_DO_NOT_WAIT, D3D11_MAP_READ,
     D3D11_MAPPED_SUBRESOURCE, D3D11_RESOURCE_MISC_GENERATE_MIPS, D3D11_SDK_VERSION, D3D11_TEXTURE2D_DESC, D3D11_USAGE, D3D11_USAGE_DEFAULT, D3D11_USAGE_STAGING,
     D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext, ID3D11ShaderResourceView, ID3D11Texture2D,
 };
+#[cfg(windows)]
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC};
+#[cfg(windows)]
 use windows::Win32::Graphics::Dxgi::{DXGI_ERROR_WAS_STILL_DRAWING, IDXGIDevice};
+#[cfg(windows)]
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
+#[cfg(windows)]
 use windows::Win32::System::WinRT::Direct3D11::{CreateDirect3D11DeviceFromDXGIDevice, IDirect3DDxgiInterfaceAccess};
+#[cfg(windows)]
 use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemInterop;
+#[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::IsWindow;
+#[cfg(windows)]
 use windows::core::{Interface, Result, factory};
 
-use super::window::{Shot, Thumb};
+use super::window::Shot;
+#[cfg(windows)]
+use super::window::Thumb;
 
+#[cfg(target_os = "macos")]
+#[path = "capture_mac.rs"]
+mod mac;
+#[cfg(target_os = "macos")]
+pub use mac::{last, request, unsupported};
+
+#[cfg(target_os = "linux")]
+#[path = "capture_linux.rs"]
+mod linux;
+#[cfg(target_os = "linux")]
+pub use linux::{last, request, unsupported};
+
+#[cfg(windows)]
 const IDLE: Duration = Duration::from_secs(5);
+#[cfg(windows)]
 const SOON: Duration = Duration::from_millis(15);
+#[cfg(windows)]
 const FIRST_WAIT: Duration = Duration::from_secs(1);
+#[cfg(windows)]
 const RETRY: Duration = Duration::from_secs(5);
+#[cfg(windows)]
 const FORMAT: DirectXPixelFormat = DirectXPixelFormat::B8G8R8A8UIntNormalized;
 
+#[cfg(windows)]
 struct Request {
     hwnd: isize,
     max_w: u32,
     remote: bool,
 }
 
+#[cfg(windows)]
 static SHOTS: LazyLock<Mutex<HashMap<isize, Pictures>>> = LazyLock::new(Mutex::default);
+#[cfg(windows)]
 static NEXT_SEQ: AtomicU32 = AtomicU32::new(1);
+#[cfg(windows)]
 static UNAVAILABLE: AtomicBool = AtomicBool::new(false);
+#[cfg(windows)]
 static BORDERED: AtomicBool = AtomicBool::new(false);
 
+#[cfg(windows)]
 fn barred(remote: bool) -> bool {
     UNAVAILABLE.load(Ordering::Relaxed) || (!remote && BORDERED.load(Ordering::Relaxed))
 }
+#[cfg(windows)]
 static NO_GPU: AtomicBool = AtomicBool::new(false);
+#[cfg(windows)]
 static REFUSED: LazyLock<Mutex<HashMap<isize, Instant>>> = LazyLock::new(Mutex::default);
 
+#[cfg_attr(target_os = "linux", allow(dead_code))]
 #[derive(Default)]
-struct Pictures {
+pub(super) struct Pictures {
     width: u32,
     by_level: HashMap<u32, Shot>,
 }
 
+#[cfg_attr(target_os = "linux", allow(dead_code))]
 impl Pictures {
-    fn put(&mut self, width: u32, level: u32, shot: Shot) {
+    pub(super) fn put(&mut self, width: u32, level: u32, shot: Shot) {
         if self.width != width {
             self.by_level.clear();
             self.width = width;
@@ -67,7 +117,7 @@ impl Pictures {
         self.by_level.insert(level, shot);
     }
 
-    fn pick(&self, max_w: Option<u32>, remote: bool) -> Option<&Shot> {
+    pub(super) fn pick(&self, max_w: Option<u32>, remote: bool) -> Option<&Shot> {
         let newest = |w: u32| self.by_level.values().filter(|s| s.thumb.width <= w).max_by_key(|s| s.seq);
         let Some(w) = max_w else { return newest(u32::MAX) };
         self.by_level
@@ -78,14 +128,17 @@ impl Pictures {
     }
 }
 
+#[cfg(windows)]
 fn shots() -> MutexGuard<'static, HashMap<isize, Pictures>> {
     SHOTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+#[cfg(windows)]
 fn refused() -> MutexGuard<'static, HashMap<isize, Instant>> {
     REFUSED.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+#[cfg(windows)]
 pub fn request(hwnd: HWND, max_w: u32, remote: bool) {
     if barred(remote) {
         return;
@@ -105,6 +158,7 @@ pub fn request(hwnd: HWND, max_w: u32, remote: bool) {
     }
 }
 
+#[cfg(windows)]
 pub fn last(hwnd: HWND, max_w: Option<u32>, remote: bool) -> Option<Shot> {
     if barred(remote) {
         return None;
@@ -112,16 +166,19 @@ pub fn last(hwnd: HWND, max_w: Option<u32>, remote: bool) -> Option<Shot> {
     shots().get(&(hwnd.0 as isize)).and_then(|p| p.pick(max_w, remote)).cloned()
 }
 
+#[cfg(windows)]
 pub fn unsupported(hwnd: HWND, remote: bool) -> bool {
     barred(remote) || NO_GPU.load(Ordering::Relaxed) || refused().contains_key(&(hwnd.0 as isize))
 }
 
+#[cfg(windows)]
 struct Gpu {
     device: ID3D11Device,
     context: ID3D11DeviceContext,
     winrt: IDirect3DDevice,
 }
 
+#[cfg(windows)]
 struct Capture {
     pool: Direct3D11CaptureFramePool,
     session: GraphicsCaptureSession,
@@ -135,12 +192,14 @@ struct Capture {
     pending: Option<Direct3D11CaptureFrame>,
 }
 
+#[cfg(windows)]
 impl Capture {
     fn waiting(&self) -> bool {
         self.pending.is_some() || (!self.framed && self.started.elapsed() < FIRST_WAIT)
     }
 }
 
+#[cfg(windows)]
 struct Mips {
     width: u32,
     height: u32,
@@ -149,6 +208,7 @@ struct Mips {
     view: ID3D11ShaderResourceView,
 }
 
+#[cfg(windows)]
 struct Level {
     staging: ID3D11Texture2D,
     width: u32,
@@ -156,6 +216,7 @@ struct Level {
     unread: bool,
 }
 
+#[cfg(windows)]
 fn run(requests: &Receiver<Request>) {
     // SAFETY: this thread's own COM apartment, for the capture API; never the UI thread's.
     if let Err(e) = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.ok() {
@@ -227,6 +288,7 @@ fn run(requests: &Receiver<Request>) {
     }
 }
 
+#[cfg(windows)]
 fn close(c: &Capture) {
     if let Some(f) = &c.pending {
         let _ = f.Close();
@@ -236,6 +298,7 @@ fn close(c: &Capture) {
 }
 
 // Borderless access is also what lets `SetIsBorderRequired` work.
+#[cfg(windows)]
 fn borderless() -> bool {
     GraphicsCaptureSession::IsSupported()
         .inspect_err(|e| log::warn!("live previews: capture support unknown: {e}"))
@@ -246,6 +309,7 @@ fn borderless() -> bool {
             .is_ok_and(|s| s == AppCapabilityAccessStatus::Allowed)
 }
 
+#[cfg(windows)]
 fn new_gpu() -> Result<Gpu> {
     let (mut device, mut context) = (None, None);
     // SAFETY: plain device creation; both out-pointers are locals.
@@ -269,6 +333,7 @@ fn new_gpu() -> Result<Gpu> {
     Ok(Gpu { device, context, winrt })
 }
 
+#[cfg(windows)]
 fn serve(gpu: &Gpu, captures: &mut HashMap<isize, Capture>, hwnd: isize, widths: HashSet<u32>) {
     if let std::collections::hash_map::Entry::Vacant(slot) = captures.entry(hwnd) {
         if refused().get(&hwnd).is_some_and(|at| at.elapsed() < RETRY) {
@@ -294,6 +359,7 @@ fn serve(gpu: &Gpu, captures: &mut HashMap<isize, Capture>, hwnd: isize, widths:
     step(gpu, hwnd, c);
 }
 
+#[cfg(windows)]
 fn step(gpu: &Gpu, hwnd: isize, c: &mut Capture) {
     if c.pending.is_some() {
         read_back(gpu, hwnd, c);
@@ -324,6 +390,7 @@ fn step(gpu: &Gpu, hwnd: isize, c: &mut Capture) {
     }
 }
 
+#[cfg(windows)]
 fn read_back(gpu: &Gpu, hwnd: isize, c: &mut Capture) {
     let source_w = c.mips.as_ref().map_or(0, |m| m.width);
     for (&level, s) in c.levels.iter_mut().filter(|(_, s)| s.unread) {
@@ -354,6 +421,7 @@ fn read_back(gpu: &Gpu, hwnd: isize, c: &mut Capture) {
     }
 }
 
+#[cfg(any(windows, test))]
 fn rgba_of(data: &[u8], pitch: usize, w: usize, h: usize) -> Vec<u8> {
     let mut out = Vec::with_capacity(w * h * 4);
     for y in 0..h {
@@ -364,6 +432,7 @@ fn rgba_of(data: &[u8], pitch: usize, w: usize, h: usize) -> Vec<u8> {
     out
 }
 
+#[cfg(windows)]
 fn start(gpu: &Gpu, hwnd: HWND) -> Result<Capture> {
     let interop = factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?;
     // SAFETY: a capture item for a window handle; fails for a window that is gone.
@@ -380,6 +449,7 @@ fn start(gpu: &Gpu, hwnd: HWND) -> Result<Capture> {
     Ok(Capture { pool, session, size, mips: None, levels: HashMap::new(), wants: HashMap::new(), used: now, started: now, framed: false, pending: None })
 }
 
+#[cfg(windows)]
 fn copy(gpu: &Gpu, hwnd: HWND, c: &mut Capture, frame: &Direct3D11CaptureFrame) -> Result<bool> {
     let content = frame.ContentSize()?;
     if content.Width != c.size.Width || content.Height != c.size.Height {
@@ -423,10 +493,12 @@ fn copy(gpu: &Gpu, hwnd: HWND, c: &mut Capture, frame: &Direct3D11CaptureFrame) 
     Ok(true)
 }
 
+#[cfg(windows)]
 fn whole(content: SizeInt32) -> D3D11_BOX {
     D3D11_BOX { left: 0, top: 0, front: 0, right: content.Width.max(0) as u32, bottom: content.Height.max(0) as u32, back: 1 }
 }
 
+#[cfg(windows)]
 fn client_box(frame: RECT, client: RECT, content: SizeInt32) -> D3D11_BOX {
     let (cw, ch) = (content.Width.max(0), content.Height.max(0));
     let (left, top) = ((client.left - frame.left).clamp(0, cw), (client.top - frame.top).clamp(0, ch));
@@ -437,7 +509,8 @@ fn client_box(frame: RECT, client: RECT, content: SizeInt32) -> D3D11_BOX {
     D3D11_BOX { left: left as u32, top: top as u32, front: 0, right: right as u32, bottom: bottom as u32, back: 1 }
 }
 
-fn level_for(w: u32, max_w: u32) -> u32 {
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+pub(super) fn level_for(w: u32, max_w: u32) -> u32 {
     let mut level = 0;
     while (w >> level) > max_w.max(1) && (w >> (level + 1)) > 0 {
         level += 1;
@@ -445,6 +518,7 @@ fn level_for(w: u32, max_w: u32) -> u32 {
     level
 }
 
+#[cfg(windows)]
 fn texture(w: u32, h: u32, mips: u32, usage: D3D11_USAGE, bind: u32, cpu: u32, misc: u32) -> D3D11_TEXTURE2D_DESC {
     D3D11_TEXTURE2D_DESC {
         Width: w,
@@ -460,6 +534,7 @@ fn texture(w: u32, h: u32, mips: u32, usage: D3D11_USAGE, bind: u32, cpu: u32, m
     }
 }
 
+#[cfg(windows)]
 fn mips(gpu: &Gpu, width: u32, height: u32, count: u32) -> Result<Mips> {
     let desc = texture(width, height, count, D3D11_USAGE_DEFAULT, (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0) as u32, 0, D3D11_RESOURCE_MISC_GENERATE_MIPS.0 as u32);
     let (mut texture, mut view) = (None, None);
@@ -473,6 +548,7 @@ fn mips(gpu: &Gpu, width: u32, height: u32, count: u32) -> Result<Mips> {
     Ok(Mips { width, height, count, texture: texture.ok_or_else(none)?, view: view.ok_or_else(none)? })
 }
 
+#[cfg(windows)]
 fn staging(gpu: &Gpu, width: u32, height: u32) -> Result<ID3D11Texture2D> {
     let desc = texture(width, height, 1, D3D11_USAGE_STAGING, 0, D3D11_CPU_ACCESS_READ.0 as u32, 0);
     let mut staging = None;
@@ -486,16 +562,22 @@ mod tests {
     use std::sync::Arc;
     use std::time::Instant;
 
+    #[cfg(windows)]
     use windows::Graphics::SizeInt32;
+    #[cfg(windows)]
     use windows::Win32::Foundation::RECT;
 
-    use super::{Pictures, Shot, Thumb, client_box, last, level_for, request, rgba_of};
+    #[cfg(windows)]
+    use super::{client_box, last, request};
+    use super::{Pictures, Shot, level_for, rgba_of};
+    use crate::instances::window::Thumb;
 
     #[test]
     fn rows_turn_opaque_rgba_without_their_padding() {
         assert_eq!(rgba_of(&[1, 2, 3, 0, 9, 9, 9, 9, 4, 5, 6, 7], 8, 1, 2), [3, 2, 1, 255, 6, 5, 4, 255]);
     }
 
+    #[cfg(windows)]
     #[test]
     #[ignore]
     fn captures_a_real_window() {
@@ -531,6 +613,7 @@ mod tests {
         assert!(t.rgba.chunks(4).any(|p| p[..3] != t.rgba[..3]), "not one flat colour");
     }
 
+    #[cfg(windows)]
     #[test]
     #[ignore]
     fn measures_flashes() {
@@ -573,6 +656,7 @@ mod tests {
         assert_eq!(p.pick(Some(480), true).map(|s| s.seq), None, "the old size's pictures are gone");
     }
 
+    #[cfg(windows)]
     #[test]
     fn the_client_area_is_cut_out_of_the_frame() {
         let size = SizeInt32 { Width: 816, Height: 639 };

@@ -32,6 +32,7 @@ pub struct Db {
     conn: Mutex<Connection>,
     settings_change: Mutex<()>,
     file: Option<PathBuf>,
+    found_version: i64,
 }
 
 pub fn key_path(db: &Path) -> PathBuf {
@@ -129,6 +130,23 @@ impl Db {
         Db::init(conn, Some(path.to_owned()))
     }
 
+    pub fn schema_version(&self) -> Result<i64> {
+        Ok(self.conn().query_row("PRAGMA user_version", [], |r| r.get(0))?)
+    }
+
+    pub fn found_version(&self) -> i64 {
+        self.found_version
+    }
+
+    pub fn snapshot_as(&self, name: &str) -> Result<PathBuf> {
+        let file = self.file.as_ref().ok_or_else(|| AppError::Internal("an in-memory database has no snapshots".into()))?;
+        let dir = snapshot_dir(file);
+        std::fs::create_dir_all(&dir)?;
+        let to = dir.join(name);
+        export_to(&self.conn(), file, &to)?;
+        Ok(to)
+    }
+
     pub fn open_in_memory() -> Result<Db> {
         Db::init(Connection::open_in_memory()?, None)
     }
@@ -136,13 +154,12 @@ impl Db {
     fn init(mut conn: Connection, file: Option<PathBuf>) -> Result<Db> {
         conn.busy_timeout(Duration::from_secs(5))?;
         conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA secure_delete = ON;")?;
-        if let Some(file) = &file {
-            let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-            if (1..STEPS.len() as i64).contains(&version)
-                && let Err(e) = snapshot(&conn, file, version)
-            {
-                log::error!("no snapshot before migrating the database from version {version}: {e}");
-            }
+        let found_version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        if let Some(file) = &file
+            && (1..STEPS.len() as i64).contains(&found_version)
+            && let Err(e) = snapshot(&conn, file, found_version)
+        {
+            log::error!("no snapshot before migrating the database from version {found_version}: {e}");
         }
         migrations().to_latest(&mut conn).map_err(|e| {
             log::error!("database migration failed: {e}");
@@ -153,7 +170,7 @@ impl Db {
                 e => AppError::Storage(e.to_string()),
             }
         })?;
-        let db = Db { conn: Mutex::new(conn), settings_change: Mutex::new(()), file };
+        let db = Db { conn: Mutex::new(conn), settings_change: Mutex::new(()), file, found_version };
         db.public_guard_off_once()?;
         db.background_cover_once()?;
         db.tuner_from_main_first_once()?;
@@ -1866,6 +1883,14 @@ mod tests {
             .to_vec();
         assert_eq!(stale_snapshots(&names, 3), ["roalt-v22-20261130-235959.db"]);
         assert!(stale_snapshots(&names[..3], 3).is_empty());
+    }
+
+    #[test]
+    fn pruning_never_takes_the_qa_snapshots() {
+        let names: Vec<String> = ["roalt-preqa-v20-20200101-000000.db", "roalt-qa-left-20200101-000000.db", "roalt-v1-20261201-090000.db", "roalt-v2-20261202-090000.db", "roalt-v3-20261203-090000.db"]
+            .map(String::from)
+            .to_vec();
+        assert_eq!(stale_snapshots(&names, 1), ["roalt-v1-20261201-090000.db", "roalt-v2-20261202-090000.db"]);
     }
 
     #[test]

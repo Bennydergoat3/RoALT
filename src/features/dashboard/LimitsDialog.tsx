@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import "./dashboard.css";
 import { api, type Instance, type Limits } from "../../api";
-import { useInstances, useSettings } from "../../data";
+import { useInstances, usePlatformCaps, useSettings } from "../../data";
 import { t } from "../../i18n";
 import { Disclosure } from "../../ui/Bits";
 import { NumberField, Segmented, Switch } from "../../ui/controls";
@@ -29,6 +29,7 @@ export function LimitsDialog({ instanceId, name, alsoIds = [], onClose }: { inst
 }
 
 function LimitsBody({ inst, alsoIds }: { inst: Instance; alsoIds: string[] }) {
+  const caps = usePlatformCaps();
   const all = useInstances().data ?? [];
   const runningCount = all.filter(isRunning).length;
   const set = (patch: Partial<Limits>) => api.instanceSetLimits(inst.id, { ...inst.limits, ...patch }).catch(toastError);
@@ -55,7 +56,7 @@ function LimitsBody({ inst, alsoIds }: { inst: Instance; alsoIds: string[] }) {
     api.instanceMicro(inst.id, on, [winW, winH]).then(([w, h]) => {
       if (on && (w > winW || h > winH)) toast(t("dashboard.microKept", { w, h }));
     }, toastError);
-  const classes = useQuery({ queryKey: ["topology"], queryFn: api.cpuTopology, staleTime: Infinity }).data ?? [];
+  const classes = useQuery({ queryKey: ["topology"], queryFn: api.cpuTopology, enabled: caps.coreAffinity, staleTime: Infinity }).data ?? [];
   const eClass = Math.min(...classes);
   const mask = inst.limits.affinity ?? allCores;
   const toggleCore = (c: number) => {
@@ -73,35 +74,39 @@ function LimitsBody({ inst, alsoIds }: { inst: Instance; alsoIds: string[] }) {
   return (
     <div className="flex flex-col gap-4 px-[22px] pb-5">
       {inst.throttled && inst.appliedLimits.cpuCap !== null && <p role="status" className="alert">{t("launch.running.throttled")}</p>}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span>{t("launch.limits.cpu")}</span>
-        <Segmented
-          mono
-          label={t("launch.limits.cpu")}
-          value={inst.limits.cpuCap ?? 0}
-          options={CAPS.map((c) => ({ value: c, label: c ? t("settings.percent", { n: c }) : t("common.off") }))}
-          onChange={(c) => set({ cpuCap: c || null })}
-        />
-      </div>
+      {caps.cpuHardCap && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span>{t("launch.limits.cpu")}</span>
+          <Segmented
+            mono
+            label={t("launch.limits.cpu")}
+            value={inst.limits.cpuCap ?? 0}
+            options={CAPS.map((c) => ({ value: c, label: c ? t("settings.percent", { n: c }) : t("common.off") }))}
+            onChange={(c) => set({ cpuCap: c || null })}
+          />
+        </div>
+      )}
       <div className="flex items-center justify-between gap-2">
         <span>{t("launch.limits.eco")}</span>
         <Switch label={t("launch.limits.eco")} checked={inst.limits.eco} onChange={(eco) => set({ eco })} />
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span>{t("launch.limits.trim")}</span>
-        <span className="flex flex-wrap items-center gap-2">
-          <Segmented
-            mono
-            label={t("launch.limits.trimEvery")}
-            value={inst.limits.trimEveryMin ?? -1}
-            options={TRIMS.map((m) => ({ value: m, label: m < 0 ? t("common.default") : m ? t("settings.minutesShort", { n: m }) : t("common.off") }))}
-            onChange={(m) => set({ trimEveryMin: m < 0 ? null : m })}
-          />
-          <button className="btn btn-sm" disabled={trimming} onClick={trimNow}>
-            {trimming ? t("launch.limits.trimming") : t("launch.limits.trimNow")}
-          </button>
-        </span>
-      </div>
+      {caps.memoryTrim && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span>{t("launch.limits.trim")}</span>
+          <span className="flex flex-wrap items-center gap-2">
+            <Segmented
+              mono
+              label={t("launch.limits.trimEvery")}
+              value={inst.limits.trimEveryMin ?? -1}
+              options={TRIMS.map((m) => ({ value: m, label: m < 0 ? t("common.default") : m ? t("settings.minutesShort", { n: m }) : t("common.off") }))}
+              onChange={(m) => set({ trimEveryMin: m < 0 ? null : m })}
+            />
+            <button className="btn btn-sm" disabled={trimming} onClick={trimNow}>
+              {trimming ? t("launch.limits.trimming") : t("launch.limits.trimNow")}
+            </button>
+          </span>
+        </div>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span>{t("launch.limits.windowSize")}</span>
         <span className="flex flex-wrap items-center gap-2">
@@ -111,29 +116,31 @@ function LimitsBody({ inst, alsoIds }: { inst: Instance; alsoIds: string[] }) {
           {inst.micro && <button className="btn btn-sm" onClick={() => void resize(false)}>{t("dashboard.normalSize")}</button>}
         </span>
       </div>
-      <fieldset className="flex flex-col gap-1.5">
-        <legend className="flex w-full items-center justify-between gap-2">
-          {t("launch.limits.cores")}
-          {inst.limits.affinity !== null && (
-            <button type="button" className="btn btn-sm" onClick={() => set({ affinity: null })}>{t("launch.limits.allCores")}</button>
-          )}
-        </legend>
-        {classes.length > 0 && <p className="text-xs text-fg-3">{t("launch.limits.hybridHint")}</p>}
-        <div className="flex flex-wrap gap-2 mt-1.5">
-          {Array.from({ length: CORES }, (_, c) => (
-            <label key={c} className="flex items-center gap-1.5 w-14 text-xs text-fg-2 tabular-nums">
-              <input type="checkbox" className="cb" checked={hasCore(mask, c)} onChange={() => toggleCore(c)} />
-              {c}
-              {c < classes.length && (
-                <>
-                  <span aria-hidden="true">{classes[c] === eClass ? "E" : "P"}</span>
-                  <span className="sr-only">{t(classes[c] === eClass ? "launch.limits.eCore" : "launch.limits.pCore")}</span>
-                </>
-              )}
-            </label>
-          ))}
-        </div>
-      </fieldset>
+      {caps.coreAffinity && (
+        <fieldset className="flex flex-col gap-1.5">
+          <legend className="flex w-full items-center justify-between gap-2">
+            {t("launch.limits.cores")}
+            {inst.limits.affinity !== null && (
+              <button type="button" className="btn btn-sm" onClick={() => set({ affinity: null })}>{t("launch.limits.allCores")}</button>
+            )}
+          </legend>
+          {classes.length > 0 && <p className="text-xs text-fg-3">{t("launch.limits.hybridHint")}</p>}
+          <div className="flex flex-wrap gap-2 mt-1.5">
+            {Array.from({ length: CORES }, (_, c) => (
+              <label key={c} className="flex items-center gap-1.5 w-14 text-xs text-fg-2 tabular-nums">
+                <input type="checkbox" className="cb" checked={hasCore(mask, c)} onChange={() => toggleCore(c)} />
+                {c}
+                {c < classes.length && (
+                  <>
+                    <span aria-hidden="true">{classes[c] === eClass ? "E" : "P"}</span>
+                    <span className="sr-only">{t(classes[c] === eClass ? "launch.limits.eCore" : "launch.limits.pCore")}</span>
+                  </>
+                )}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      )}
       <div className="flex items-center justify-between gap-2">
         <span className="flex flex-col">
           <span>{t("launch.limits.antiAfk")}</span>

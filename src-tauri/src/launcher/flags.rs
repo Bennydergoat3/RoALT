@@ -291,6 +291,7 @@ mod tests {
         let _left_behind = apply(&exe, &r).expect("written");
         let flagged = std::fs::read(&file).unwrap();
         let kept = std::fs::read(file.with_file_name(SAVED)).unwrap();
+        #[cfg(windows)]
         {
             use std::os::windows::fs::OpenOptionsExt;
             let _held = std::fs::OpenOptions::new().read(true).share_mode(1).open(&file).unwrap();
@@ -298,6 +299,8 @@ mod tests {
             assert_eq!(std::fs::read(&file).unwrap(), flagged);
             assert_eq!(std::fs::read(file.with_file_name(SAVED)).unwrap(), kept);
         }
+        #[cfg(not(windows))]
+        let _ = (&flagged, &kept);
         assert!(put_back_at(&file));
         assert_eq!(std::fs::read(&file).unwrap(), own);
 

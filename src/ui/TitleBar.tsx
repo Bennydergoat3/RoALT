@@ -1,27 +1,33 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { getCurrentWindow, type Window } from "@tauri-apps/api/window";
 import { CaptionGlyph } from "./Icon";
+import { useIsMac } from "../app/platform";
 import { t } from "../i18n";
 
 export function TitleBar({ start, tools, islandSlot }: { start: ReactNode; tools: ReactNode; islandSlot: (el: HTMLDivElement | null) => void }) {
   const win = useMemo(() => getCurrentWindow(), []);
+  const mac = useIsMac();
   const maximized = useMaximized(win);
 
   return (
-    <header className="titlebar" dir="ltr" data-tauri-drag-region="deep">
+    <header className="titlebar" dir="ltr" data-os={mac ? "macos" : undefined} data-tauri-drag-region="deep">
       <div className="titlebar-start">{start}</div>
       <div className="titlebar-center" ref={islandSlot} />
       <div className="titlebar-end">
         {tools}
-        <button type="button" className="caption-btn" aria-label={t("ui.minimize")} onClick={() => win.minimize()}>
-          <CaptionGlyph name="minimize" />
-        </button>
-        <button type="button" className="caption-btn" aria-label={maximized ? t("ui.restore") : t("ui.maximize")} onClick={() => win.toggleMaximize()}>
-          <CaptionGlyph name={maximized ? "restore" : "maximize"} />
-        </button>
-        <button type="button" className="caption-btn caption-close" aria-label={t("ui.closeWindow")} onClick={() => win.close()}>
-          <CaptionGlyph name="close" />
-        </button>
+        {!mac && (
+          <>
+            <button type="button" className="caption-btn" aria-label={t("ui.minimize")} onClick={() => win.minimize()}>
+              <CaptionGlyph name="minimize" />
+            </button>
+            <button type="button" className="caption-btn" aria-label={maximized ? t("ui.restore") : t("ui.maximize")} onClick={() => win.toggleMaximize()}>
+              <CaptionGlyph name={maximized ? "restore" : "maximize"} />
+            </button>
+            <button type="button" className="caption-btn caption-close" aria-label={t("ui.closeWindow")} onClick={() => win.close()}>
+              <CaptionGlyph name="close" />
+            </button>
+          </>
+        )}
       </div>
     </header>
   );
@@ -50,6 +56,7 @@ function useMaximized(win: Window) {
 }
 
 export function WindowEdge() {
+  const mac = useIsMac();
   const maximized = useMaximized(useMemo(() => getCurrentWindow(), []));
   const [focused, setFocused] = useState(() => document.hasFocus());
 
@@ -64,6 +71,6 @@ export function WindowEdge() {
     };
   }, []);
 
-  if (maximized) return null;
+  if (mac || maximized) return null;
   return <div className={`window-edge ${focused ? "focused" : ""}`} aria-hidden="true" />;
 }

@@ -47,7 +47,20 @@ struct Kept {
 }
 
 fn file() -> Option<PathBuf> {
-    std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("Roblox").join("GlobalBasicSettings_13.xml"))
+    #[cfg(windows)]
+    {
+        std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("Roblox").join("GlobalBasicSettings_13.xml"))
+    }
+    #[cfg(target_os = "macos")]
+    {
+        crate::platform::home_dir().map(|h| h.join("Library").join("Roblox").join("GlobalBasicSettings_13.xml"))
+    }
+    #[cfg(target_os = "linux")]
+    {
+        crate::platform::home_dir()
+            .map(|h| h.join(".var/app/org.vinegarhq.Sober/data/sober/appData/GlobalBasicSettings_13.xml"))
+            .filter(|p| p.is_file())
+    }
 }
 
 fn get(text: &str, (tag, name): (&str, &str)) -> Option<i64> {

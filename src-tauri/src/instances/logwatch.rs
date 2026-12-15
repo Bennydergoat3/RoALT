@@ -55,7 +55,25 @@ fn client_initiated(line: &str) -> bool {
 }
 
 pub fn logs_dir() -> Option<PathBuf> {
-    std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("Roblox").join("logs"))
+    #[cfg(windows)]
+    {
+        std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("Roblox").join("logs"))
+    }
+    #[cfg(target_os = "macos")]
+    {
+        crate::platform::home_dir().map(|h| h.join("Library").join("Logs").join("Roblox"))
+    }
+    #[cfg(target_os = "linux")]
+    {
+        Some(
+            std::env::var_os("ROALT_DATA_DIR")
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from)
+                .unwrap_or_else(crate::default_dir)
+                .join("logs")
+                .join("clients"),
+        )
+    }
 }
 
 pub fn find_log(dir: &Path, browser_tracker_id: i64, since: SystemTime) -> Option<PathBuf> {
@@ -305,8 +323,19 @@ pub fn parse_line(line: &str, facts: &mut LogFacts) {
             facts.auth_failed = false;
             facts.reason = None;
         }
-    } else if line.contains("[FLog::Network] Replicator created") || line.contains("[FLog::Network] serverId:") {
+    } else if line.contains("[FLog::Network] Replicator created")
+        || line.contains("[FLog::Network] serverId:")
+        || line.contains("[cordial] game: joined place")
+    {
         facts.in_game = true;
+        if let Some(id) = number_after(line, "joined place ")
+            && id > 0
+        {
+            facts.place_id = Some(id);
+        }
+    } else if line.contains("[cordial] game: left") {
+        facts.disconnected = true;
+        facts.left = true;
     } else if facts.in_game && line.contains(TELEPORT) {
         facts.teleporting = true;
     } else if let Some(m) = DISCONNECTS.iter().find(|m| line.contains(*m)) {
@@ -329,9 +358,14 @@ pub fn parse_line(line: &str, facts: &mut LogFacts) {
 }
 
 const ADAPTER: &str = "[FLog::Graphics] D3D11 Adapter: ";
+const METAL_ADAPTER: &str = "[FLog::Graphics] Metal Device: ";
 
 fn adapter_of(line: &str) -> Option<String> {
-    let name = line[line.find(ADAPTER)? + ADAPTER.len()..].trim();
+    let name = line
+        .find(ADAPTER)
+        .map(|i| &line[i + ADAPTER.len()..])
+        .or_else(|| line.find(METAL_ADAPTER).map(|i| &line[i + METAL_ADAPTER.len()..]))?
+        .trim();
     (!name.is_empty() && !name.starts_with("Vendor ")).then(|| name.chars().take(128).collect())
 }
 
@@ -366,9 +400,7 @@ fn is_guid(s: &str) -> bool {
 }
 
 fn open_shared(path: &Path) -> std::io::Result<File> {
-    use std::os::windows::fs::OpenOptionsExt;
-    // FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE: Roblox keeps writing (and may delete) the file.
-    std::fs::OpenOptions::new().read(true).share_mode(0x1 | 0x2 | 0x4).open(path)
+    crate::platform::open_shared_read(path)
 }
 
 #[cfg(test)]
@@ -659,11 +691,19 @@ mod tests {
         assert_eq!(find_log(&dir, BTID, since), Some(older));
         let newer = write("0.743.0.7431134_20261023T220011Z_Player_44444_last.log", BTID, Duration::from_secs(2));
         assert_eq!(find_log(&dir, BTID, since), Some(newer.clone()));
-        use std::os::windows::fs::FileTimesExt;
-        let earlier = write("0.743.0.7431134_20261023T200000Z_Player_55555_last.log", BTID, Duration::ZERO);
-        let created = std::fs::FileTimes::new().set_created(now - Duration::from_secs(600));
-        File::options().write(true).open(&earlier).unwrap().set_times(created).unwrap();
-        assert_eq!(find_log(&dir, BTID, since), Some(newer));
+        #[cfg(any(windows, target_os = "macos"))]
+        {
+            #[cfg(windows)]
+            use std::os::windows::fs::FileTimesExt;
+            #[cfg(target_os = "macos")]
+            use std::os::macos::fs::FileTimesExt;
+            let earlier = write("0.743.0.7431134_20261023T200000Z_Player_55555_last.log", BTID, Duration::ZERO);
+            let created = std::fs::FileTimes::new().set_created(now - Duration::from_secs(600));
+            File::options().write(true).open(&earlier).unwrap().set_times(created).unwrap();
+            assert_eq!(find_log(&dir, BTID, since), Some(newer));
+        }
+        #[cfg(not(any(windows, target_os = "macos")))]
+        let _ = newer;
         assert!(find_log(&dir, BTID + 1, now + Duration::from_secs(3)).is_some());
         assert_eq!(find_log(&dir.join("missing"), BTID, since), None);
         std::fs::remove_dir_all(&dir).unwrap();
@@ -698,9 +738,13 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    #[cfg(any(windows, target_os = "macos"))]
     #[test]
     fn finds_the_log_by_start_time() {
+        #[cfg(windows)]
         use std::os::windows::fs::FileTimesExt;
+        #[cfg(target_os = "macos")]
+        use std::os::macos::fs::FileTimesExt;
         let dir = temp_dir();
         let start = 1_800_000_000;
         let write = |name: &str, created: u64| {

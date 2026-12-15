@@ -624,5 +624,16 @@
   "Every account it was given fit.": "اتّسع الحاسوب لكل الحسابات التي أُعطيت له.",
   "Find my limit stopped early. Alts that ran with MAIN smooth: {n}.": "توقّف «اعثر على حدّي» مبكرًا. الحسابات الإضافية التي عملت وMAIN سلس: {n}.",
   "Find my limit is done. Alts that ran with MAIN smooth: {n}.": "انتهى «اعثر على حدّي». الحسابات الإضافية التي عملت وMAIN سلس: {n}.",
-  "{agent} used {action}": "استخدم {agent} {action}"
+  "{agent} used {action}": "استخدم {agent} {action}",
+  "Your QA sign-in ended. Sign in again.": "انتهى تسجيل دخولك إلى QA. سجّل الدخول مرة أخرى.",
+  "This Roblox account isn't QA in RoALT Community.": "حساب Roblox هذا ليس QA في RoALT Community.",
+  "Roblox didn't accept the sign-in. Try again.": "لم يقبل Roblox تسجيل الدخول. حاول مرة أخرى.",
+  "Too many sign-in attempts. Try again in a few minutes.": "محاولات تسجيل دخول كثيرة جدًا. حاول بعد بضع دقائق.",
+  "This QA build was withdrawn.": "تم سحب إصدار QA هذا.",
+  "The downloaded QA build didn't match what the QA server listed.": "إصدار QA الذي تم تنزيله لا يطابق ما أدرجه خادم QA.",
+  "RoALT's QA server can't be reached. Try again later.": "تعذّر الوصول إلى خادم QA الخاص بـ RoALT. حاول لاحقًا.",
+  "Sign-in was cancelled.": "تم إلغاء تسجيل الدخول.",
+  "This QA build is locked. Sign in with Roblox, or go back to stable.": "إصدار QA هذا مقفل. سجّل الدخول عبر Roblox، أو عُد إلى الإصدار المستقر.",
+  "This data was made by a QA build, and stable RoALT can't open it. Keep it and wait for the next stable release, or start fresh.": "هذه البيانات أنشأها إصدار QA، ولا يستطيع RoALT المستقر فتحها. احتفظ بها وانتظر الإصدار المستقر التالي، أو ابدأ من جديد.",
+  "RoALT couldn't finish putting back your data from before QA: {why}\n\nRestart RoALT to try again.": "لم يتمكن RoALT من إكمال استعادة بياناتك من قبل QA: {why}\n\nأعد تشغيل RoALT للمحاولة مرة أخرى."
 }
