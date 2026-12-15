@@ -117,6 +117,7 @@ export const EXEMPT: Record<Exempt, Key> = {
   hung: "tuner.exempt.hung",
   manual: "tuner.exempt.manual",
   refused: "tuner.exempt.refused",
+  bench: "tuner.exempt.bench",
 };
 
 const whole = (n: number) => Math.round(n);

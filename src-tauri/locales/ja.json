@@ -550,5 +550,16 @@
   "Sign-in was cancelled.": "サインインはキャンセルされました。",
   "This QA build is locked. Sign in with Roblox, or go back to stable.": "このQAビルドはロックされています。Robloxでサインインするか、安定版に戻してください。",
   "This data was made by a QA build, and stable RoALT can't open it. Keep it and wait for the next stable release, or start fresh.": "このデータはQAビルドで作られたため、安定版のRoALTでは開けません。データを残して次の安定版を待つか、最初からやり直してください。",
-  "RoALT couldn't finish putting back your data from before QA: {why}\n\nRestart RoALT to try again.": "RoALTはQA参加前のデータを元に戻しきれませんでした：{why}\n\nもう一度試すにはRoALTを再起動してください。"
+  "RoALT couldn't finish putting back your data from before QA: {why}\n\nRestart RoALT to try again.": "RoALTはQA参加前のデータを元に戻しきれませんでした：{why}\n\nもう一度試すにはRoALTを再起動してください。",
+  "The benchmark was stopped.": "ベンチマークを停止しました。",
+  "Too many benchmarks from this network in the last hour. Try again later.": "過去 1 時間にこのネットワークからのベンチマークが多すぎます。後でもう一度試してください。",
+  "The benchmark service can't be reached. Run without uploading, or try again later.": "ベンチマークサービスに接続できません。アップロードせずに実行するか、後でもう一度試してください。",
+  "There's no uploaded result to delete.": "削除できるアップロード済みの結果はありません。",
+  "The benchmark isn't available yet.": "ベンチマークはまだ利用できません。",
+  "Close every Roblox client before a benchmark.": "ベンチマークの前にすべての Roblox クライアントを閉じてください。",
+  "A benchmark needs at least two accounts that can sign in.": "ベンチマークには、サインインできるアカウントが 2 つ以上必要です。",
+  "A benchmark is already running.": "ベンチマークはすでに実行中です。",
+  "{name} was closed by the benchmark.": "{name} はベンチマークによって閉じられました。",
+  "The benchmark could not start.": "ベンチマークを開始できませんでした。",
+  "The benchmark service can't be reached.": "ベンチマークサービスに接続できません。"
 }

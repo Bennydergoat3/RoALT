@@ -4687,6 +4687,38 @@ pub fn tuner_stop(s: State<'_, App>) {
     s.tuner.stop();
 }
 
+#[tauri::command(async)]
+pub fn bench_status(s: State<'_, App>) -> crate::bench::Status {
+    crate::bench::run::current(&s)
+}
+
+/// Starts a capacity benchmark and returns once it is under way; it then ends on its own or on Stop.
+#[tauri::command]
+pub async fn bench_start(app: AppHandle, request: crate::bench::Request) -> Result<()> {
+    if BENCHING.load(std::sync::atomic::Ordering::SeqCst) {
+        return Err(AppError::Invalid(tr!("A measurement is already running.")));
+    }
+    let (started, begun) = tokio::sync::oneshot::channel();
+    tauri::async_runtime::spawn(crate::bench::run::run(app, request, started));
+    begun.await.unwrap_or_else(|_| Err(AppError::Invalid(tr!("The benchmark could not start."))))
+}
+
+#[tauri::command]
+pub fn bench_stop() {
+    crate::bench::run::stop();
+}
+
+#[tauri::command]
+pub async fn bench_delete(app: AppHandle) -> Result<()> {
+    crate::bench::run::delete(&app).await
+}
+
+#[tauri::command]
+pub async fn bench_estimate(app: AppHandle, preset: crate::bench::Preset) -> Result<crate::bench::api::Estimate> {
+    let specs = performance_specs(app).await?;
+    crate::bench::api::estimate(preset, &specs).await.map_err(|_| AppError::Wait(tr!("The benchmark service can't be reached.")))
+}
+
 /// Puts a suggestion's pick to use for new alts in its game, or hides it for 24 hours.
 #[tauri::command]
 pub async fn tuner_suggestion(app: AppHandle, s: State<'_, App>, id: String, choice: crate::instances::tuner::SuggestionChoice) -> Result<()> {

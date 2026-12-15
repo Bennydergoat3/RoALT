@@ -4,6 +4,7 @@
 mod i18n;
 mod activity;
 mod autobackup;
+mod bench;
 mod browse;
 mod commands;
 mod cookie_export;
@@ -1075,6 +1076,11 @@ fn main() {
             commands::tuner_check,
             commands::tuner_ramp_start,
             commands::tuner_stop,
+            commands::bench_status,
+            commands::bench_start,
+            commands::bench_stop,
+            commands::bench_delete,
+            commands::bench_estimate,
             commands::tuner_suggestion,
             commands::tuner_pick_remove,
             commands::self_verify,

@@ -567,5 +567,16 @@
   "Sign-in was cancelled.": "Giriş iptal edildi.",
   "This QA build is locked. Sign in with Roblox, or go back to stable.": "Bu QA sürümü kilitli. Roblox ile giriş yap ya da kararlı sürüme dön.",
   "This data was made by a QA build, and stable RoALT can't open it. Keep it and wait for the next stable release, or start fresh.": "Bu veriler bir QA sürümüyle oluşturuldu ve kararlı RoALT bunları açamıyor. Saklayıp sonraki kararlı sürümü bekle ya da sıfırdan başla.",
-  "RoALT couldn't finish putting back your data from before QA: {why}\n\nRestart RoALT to try again.": "RoALT, QA öncesi verilerini geri getirmeyi bitiremedi: {why}\n\nTekrar denemek için RoALT'ı yeniden başlat."
+  "RoALT couldn't finish putting back your data from before QA: {why}\n\nRestart RoALT to try again.": "RoALT, QA öncesi verilerini geri getirmeyi bitiremedi: {why}\n\nTekrar denemek için RoALT'ı yeniden başlat.",
+  "The benchmark was stopped.": "Benchmark durduruldu.",
+  "Too many benchmarks from this network in the last hour. Try again later.": "Son bir saatte bu ağdan çok fazla benchmark yapıldı. Daha sonra tekrar deneyin.",
+  "The benchmark service can't be reached. Run without uploading, or try again later.": "Benchmark hizmetine ulaşılamıyor. Yüklemeden çalıştırın veya daha sonra tekrar deneyin.",
+  "There's no uploaded result to delete.": "Silinecek yüklenmiş bir sonuç yok.",
+  "The benchmark isn't available yet.": "Benchmark henüz kullanılamıyor.",
+  "Close every Roblox client before a benchmark.": "Benchmark'tan önce tüm Roblox istemcilerini kapatın.",
+  "A benchmark needs at least two accounts that can sign in.": "Benchmark için oturum açabilen en az iki hesap gerekir.",
+  "A benchmark is already running.": "Zaten bir benchmark çalışıyor.",
+  "{name} was closed by the benchmark.": "{name} benchmark tarafından kapatıldı.",
+  "The benchmark could not start.": "Benchmark başlatılamadı.",
+  "The benchmark service can't be reached.": "Benchmark hizmetine ulaşılamıyor."
 }

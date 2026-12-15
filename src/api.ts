@@ -1,5 +1,9 @@
 import { invoke as rawInvoke, type InvokeArgs } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type { BenchEstimate } from "./bindings/BenchEstimate";
+import type { BenchPreset } from "./bindings/BenchPreset";
+import type { BenchRequest } from "./bindings/BenchRequest";
+import type { BenchStatus } from "./bindings/BenchStatus";
 import type { AccountInfo } from "./bindings/AccountInfo";
 import type { BrowseNav } from "./bindings/BrowseNav";
 import type { GameSearch } from "./bindings/GameSearch";
@@ -294,6 +298,11 @@ export const api = {
   tunerForget: () => invoke<void>("tuner_forget"),
   tunerCheck: () => invoke<void>("tuner_check"),
   tunerRampStart: (plan: RampPlan) => invoke<void>("tuner_ramp_start", { plan }),
+  benchStatus: () => invoke<BenchStatus>("bench_status"),
+  benchStart: (request: BenchRequest) => invoke<void>("bench_start", { request }),
+  benchStop: () => invoke<void>("bench_stop"),
+  benchDelete: () => invoke<void>("bench_delete"),
+  benchEstimate: (preset: BenchPreset) => invoke<BenchEstimate>("bench_estimate", { preset }),
   tunerStop: () => invoke<void>("tuner_stop"),
   tunerSuggestion: (id: string, choice: SuggestionChoice) => invoke<void>("tuner_suggestion", { id, choice }),
   tunerPickRemove: (universeId: number) => invoke<void>("tuner_pick_remove", { universeId }),
@@ -439,6 +448,7 @@ export const events = {
   onNetwork: (f: (n: NetworkStatus) => void): Promise<UnlistenFn> => listen<NetworkStatus>("app://network", (e) => f(e.payload)),
   onRemoteChanged: (f: () => void): Promise<UnlistenFn> => listen("remote://changed", f),
   onTunerChanged: (f: () => void): Promise<UnlistenFn> => listen("tuner://changed", f),
+  onBenchChanged: (f: () => void): Promise<UnlistenFn> => listen("bench://changed", f),
   onTunerCosts: (f: () => void): Promise<UnlistenFn> => listen("tuner://costs", f),
   onRemotePairing: (f: (e: { outcome: "paired" | "left" | "expired"; label?: string }) => void): Promise<UnlistenFn> =>
     listen<{ outcome: "paired" | "left" | "expired"; label?: string }>("remote://pairing", (e) => f(e.payload)),

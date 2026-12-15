@@ -550,5 +550,16 @@
   "Sign-in was cancelled.": "Login dibatalkan.",
   "This QA build is locked. Sign in with Roblox, or go back to stable.": "Build QA ini terkunci. Masuk dengan Roblox, atau kembali ke versi stabil.",
   "This data was made by a QA build, and stable RoALT can't open it. Keep it and wait for the next stable release, or start fresh.": "Data ini dibuat oleh build QA, dan RoALT stabil tidak bisa membukanya. Simpan dan tunggu rilis stabil berikutnya, atau mulai dari awal.",
-  "RoALT couldn't finish putting back your data from before QA: {why}\n\nRestart RoALT to try again.": "RoALT tidak bisa menyelesaikan pemulihan datamu dari sebelum QA: {why}\n\nMulai ulang RoALT untuk mencoba lagi."
+  "RoALT couldn't finish putting back your data from before QA: {why}\n\nRestart RoALT to try again.": "RoALT tidak bisa menyelesaikan pemulihan datamu dari sebelum QA: {why}\n\nMulai ulang RoALT untuk mencoba lagi.",
+  "The benchmark was stopped.": "Benchmark dihentikan.",
+  "Too many benchmarks from this network in the last hour. Try again later.": "Terlalu banyak benchmark dari jaringan ini dalam satu jam terakhir. Coba lagi nanti.",
+  "The benchmark service can't be reached. Run without uploading, or try again later.": "Layanan benchmark tidak dapat dijangkau. Jalankan tanpa mengunggah, atau coba lagi nanti.",
+  "There's no uploaded result to delete.": "Tidak ada hasil terunggah untuk dihapus.",
+  "The benchmark isn't available yet.": "Benchmark belum tersedia.",
+  "Close every Roblox client before a benchmark.": "Tutup semua klien Roblox sebelum benchmark.",
+  "A benchmark needs at least two accounts that can sign in.": "Benchmark memerlukan minimal dua akun yang bisa masuk.",
+  "A benchmark is already running.": "Benchmark sudah berjalan.",
+  "{name} was closed by the benchmark.": "{name} ditutup oleh benchmark.",
+  "The benchmark could not start.": "Benchmark tidak dapat dimulai.",
+  "The benchmark service can't be reached.": "Layanan benchmark tidak dapat dijangkau."
 }

@@ -584,5 +584,16 @@
   "Sign-in was cancelled.": "Вход отменён.",
   "This QA build is locked. Sign in with Roblox, or go back to stable.": "Эта QA-сборка заблокирована. Войди через Roblox или вернись на стабильную версию.",
   "This data was made by a QA build, and stable RoALT can't open it. Keep it and wait for the next stable release, or start fresh.": "Эти данные создала QA-сборка, и стабильный RoALT не может их открыть. Сохрани их и дождись следующей стабильной версии или начни заново.",
-  "RoALT couldn't finish putting back your data from before QA: {why}\n\nRestart RoALT to try again.": "RoALT не смог до конца вернуть твои данные до QA: {why}\n\nПерезапусти RoALT, чтобы попробовать снова."
+  "RoALT couldn't finish putting back your data from before QA: {why}\n\nRestart RoALT to try again.": "RoALT не смог до конца вернуть твои данные до QA: {why}\n\nПерезапусти RoALT, чтобы попробовать снова.",
+  "The benchmark was stopped.": "Бенчмарк остановлен.",
+  "Too many benchmarks from this network in the last hour. Try again later.": "Слишком много бенчмарков из этой сети за последний час. Повторите позже.",
+  "The benchmark service can't be reached. Run without uploading, or try again later.": "Сервис бенчмарка недоступен. Запустите без загрузки или повторите позже.",
+  "There's no uploaded result to delete.": "Нет загруженного результата для удаления.",
+  "The benchmark isn't available yet.": "Бенчмарк пока недоступен.",
+  "Close every Roblox client before a benchmark.": "Закройте все клиенты Roblox перед бенчмарком.",
+  "A benchmark needs at least two accounts that can sign in.": "Для бенчмарка нужны хотя бы два аккаунта, которые могут войти.",
+  "A benchmark is already running.": "Бенчмарк уже запущен.",
+  "{name} was closed by the benchmark.": "{name} закрыт бенчмарком.",
+  "The benchmark could not start.": "Не удалось запустить бенчмарк.",
+  "The benchmark service can't be reached.": "Сервис бенчмарка недоступен."
 }

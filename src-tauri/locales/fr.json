@@ -567,5 +567,16 @@
   "Sign-in was cancelled.": "La connexion a été annulée.",
   "This QA build is locked. Sign in with Roblox, or go back to stable.": "Cette version QA est verrouillée. Connecte-toi avec Roblox ou reviens à la version stable.",
   "This data was made by a QA build, and stable RoALT can't open it. Keep it and wait for the next stable release, or start fresh.": "Ces données ont été créées par une version QA, et RoALT stable ne peut pas les ouvrir. Garde-les et attends la prochaine version stable, ou repars de zéro.",
-  "RoALT couldn't finish putting back your data from before QA: {why}\n\nRestart RoALT to try again.": "RoALT n'a pas pu finir de remettre tes données d'avant QA : {why}\n\nRedémarre RoALT pour réessayer."
+  "RoALT couldn't finish putting back your data from before QA: {why}\n\nRestart RoALT to try again.": "RoALT n'a pas pu finir de remettre tes données d'avant QA : {why}\n\nRedémarre RoALT pour réessayer.",
+  "The benchmark was stopped.": "Le benchmark a été arrêté.",
+  "Too many benchmarks from this network in the last hour. Try again later.": "Trop de benchmarks depuis ce réseau au cours de la dernière heure. Réessaie plus tard.",
+  "The benchmark service can't be reached. Run without uploading, or try again later.": "Le service de benchmark est injoignable. Lance sans envoyer, ou réessaie plus tard.",
+  "There's no uploaded result to delete.": "Il n'y a aucun résultat envoyé à supprimer.",
+  "The benchmark isn't available yet.": "Le benchmark n'est pas encore disponible.",
+  "Close every Roblox client before a benchmark.": "Ferme tous les clients Roblox avant un benchmark.",
+  "A benchmark needs at least two accounts that can sign in.": "Un benchmark nécessite au moins deux comptes capables de se connecter.",
+  "A benchmark is already running.": "Un benchmark est déjà en cours.",
+  "{name} was closed by the benchmark.": "{name} a été fermé par le benchmark.",
+  "The benchmark could not start.": "Le benchmark n'a pas pu démarrer.",
+  "The benchmark service can't be reached.": "Le service de benchmark est injoignable."
 }

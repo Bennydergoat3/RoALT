@@ -39,6 +39,7 @@ export const qk = {
   bandwidth: ["bandwidth"],
   frameTiming: ["frameTiming"],
   tuner: ["tuner"],
+  bench: ["bench"],
   tunerLog: ["tuner", "log"],
   discord: ["discord"],
   bulk: ["bulk"],

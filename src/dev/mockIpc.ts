@@ -19,6 +19,8 @@ import type { FrameWhy } from "../bindings/FrameWhy";
 import type { CheckResult } from "../bindings/CheckResult";
 import type { RampEnd } from "../bindings/RampEnd";
 import type { RampPlan } from "../bindings/RampPlan";
+import type { BenchRequest } from "../bindings/BenchRequest";
+import type { BenchStatus } from "../bindings/BenchStatus";
 import type { LaunchPick } from "../bindings/LaunchPick";
 import type { SuggestionChoice } from "../bindings/SuggestionChoice";
 import type { TunerPick } from "../bindings/TunerPick";
@@ -182,6 +184,7 @@ const CHECK_MS = 8000;
 const MEASURING = "RoALT is measuring. Wait or press Stop.";
 const CHECK_STEPS = 5;
 let checkRun: { started: number; stopped: boolean } | null = null;
+let benchState: BenchStatus = { running: false, phase: "idle", clients: 0, planned: 0 };
 let checkDone: { atMs: number; check: CheckResult } | null = null;
 function checkProgress(now: number): TunerRun | null {
   if (!checkRun) return null;
@@ -1649,6 +1652,37 @@ async function handle(cmd: string, args: Args): Promise<unknown> {
       return quickCheck();
     case "tuner_ramp_start":
       return findLimit(args.plan as RampPlan);
+    case "bench_status":
+      return { ...benchState };
+    case "bench_start": {
+      const request = args.request as BenchRequest;
+      benchState = { running: true, phase: "measuring", preset: request.preset, clients: 3, planned: 8 };
+      void emit("bench://changed");
+      setTimeout(() => {
+        benchState = {
+          running: false,
+          phase: "done",
+          clients: 6,
+          planned: 8,
+          last: {
+            preset: request.preset, n: 6, more: false, limit: "Ram", stability: 991, battery: false, uploaded: request.upload, at: Date.now(),
+            steps: [1, 2, 3, 4, 5, 6, 7].map((n) => ({ n, fps: n < 7 ? 10 : 7.4, passed: n < 7 })),
+            ...(request.upload ? { runId: "abcdefghabcdefgh", verdict: { status: "verified", reasons: [], settingsCode: "LAB1-eyJmcHNDYXAiOjEwfQ" } } : {}),
+          },
+        };
+        void emit("bench://changed");
+      }, 4000);
+      return null;
+    }
+    case "bench_stop":
+      benchState = { ...benchState, running: false, phase: "idle", error: "The benchmark was stopped." };
+      void emit("bench://changed");
+      return null;
+    case "bench_delete":
+      benchState = { ...benchState, last: undefined };
+      return null;
+    case "bench_estimate":
+      return { nP25: 24, nMedian: 31, samples: 14, uncertainty: "medium", basis: "exact" };
     case "tuner_stop":
       if (checkRun) checkRun.stopped = true;
       if (rampRun) rampRun.stopped = true;

@@ -567,5 +567,16 @@
   "Sign-in was cancelled.": "Inloggningen avbröts.",
   "This QA build is locked. Sign in with Roblox, or go back to stable.": "Den här QA-versionen är låst. Logga in med Roblox eller gå tillbaka till stabil version.",
   "This data was made by a QA build, and stable RoALT can't open it. Keep it and wait for the next stable release, or start fresh.": "Den här datan skapades av en QA-version, och stabila RoALT kan inte öppna den. Behåll den och vänta på nästa stabila version, eller börja om.",
-  "RoALT couldn't finish putting back your data from before QA: {why}\n\nRestart RoALT to try again.": "RoALT kunde inte återställa din data från före QA helt: {why}\n\nStarta om RoALT för att försöka igen."
+  "RoALT couldn't finish putting back your data from before QA: {why}\n\nRestart RoALT to try again.": "RoALT kunde inte återställa din data från före QA helt: {why}\n\nStarta om RoALT för att försöka igen.",
+  "The benchmark was stopped.": "Benchmarken stoppades.",
+  "Too many benchmarks from this network in the last hour. Try again later.": "För många benchmarks från det här nätverket den senaste timmen. Försök igen senare.",
+  "The benchmark service can't be reached. Run without uploading, or try again later.": "Det går inte att nå benchmarktjänsten. Kör utan uppladdning eller försök igen senare.",
+  "There's no uploaded result to delete.": "Det finns inget uppladdat resultat att radera.",
+  "The benchmark isn't available yet.": "Benchmarken är inte tillgänglig än.",
+  "Close every Roblox client before a benchmark.": "Stäng alla Roblox-klienter före en benchmark.",
+  "A benchmark needs at least two accounts that can sign in.": "En benchmark kräver minst två konton som kan logga in.",
+  "A benchmark is already running.": "En benchmark körs redan.",
+  "{name} was closed by the benchmark.": "{name} stängdes av benchmarken.",
+  "The benchmark could not start.": "Benchmarken kunde inte starta.",
+  "The benchmark service can't be reached.": "Det går inte att nå benchmarktjänsten."
 }

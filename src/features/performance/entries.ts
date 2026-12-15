@@ -11,6 +11,7 @@ export const PERFORMANCE_ENTRIES: readonly Entry[] = [
   { id: "balanced", place: perf, label: "performance.preset.balanced", hint: "performance.tagBalanced", control: { kind: "action" } },
   { id: "defaults", place: perf, label: "performance.preset.defaults", hint: "performance.tagDefaults", control: { kind: "action" } },
   { id: "bench", place: perf, label: "performance.bench.title", hint: "performance.bench.intro", control: { kind: "action" }, aliases: ["benchmark", "measure"] },
+  { id: "capacity", place: perf, label: "performance.capacity.title", hint: "performance.capacity.intro", control: { kind: "action" }, aliases: ["benchmark", "capacity", "how many alts", "settings code"] },
   {
     id: "osChecks", place: perf, label: "performance.os.title",
     hint: (c) => (c.caps.os === "macos" ? "performance.os.introMac" : c.caps.os === "linux" ? "performance.os.introLinux" : "performance.os.intro"),

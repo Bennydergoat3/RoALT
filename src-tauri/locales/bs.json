@@ -584,5 +584,16 @@
   "Sign-in was cancelled.": "Prijava je otkazana.",
   "This QA build is locked. Sign in with Roblox, or go back to stable.": "Ova QA verzija je zaključana. Prijavi se putem Robloxa ili se vrati na stabilnu.",
   "This data was made by a QA build, and stable RoALT can't open it. Keep it and wait for the next stable release, or start fresh.": "Ove podatke je napravila QA verzija i stabilni RoALT ih ne može otvoriti. Zadrži ih i sačekaj sljedeću stabilnu verziju, ili počni ispočetka.",
-  "RoALT couldn't finish putting back your data from before QA: {why}\n\nRestart RoALT to try again.": "RoALT nije uspio vratiti tvoje podatke od prije QA: {why}\n\nPonovo pokreni RoALT da pokušaš opet."
+  "RoALT couldn't finish putting back your data from before QA: {why}\n\nRestart RoALT to try again.": "RoALT nije uspio vratiti tvoje podatke od prije QA: {why}\n\nPonovo pokreni RoALT da pokušaš opet.",
+  "The benchmark was stopped.": "Benchmark je zaustavljen.",
+  "Too many benchmarks from this network in the last hour. Try again later.": "Previše benchmarka s ove mreže u posljednjem satu. Pokušajte ponovo kasnije.",
+  "The benchmark service can't be reached. Run without uploading, or try again later.": "Servis za benchmark nije dostupan. Pokrenite bez otpremanja ili pokušajte ponovo kasnije.",
+  "There's no uploaded result to delete.": "Nema otpremljenog rezultata za brisanje.",
+  "The benchmark isn't available yet.": "Benchmark još nije dostupan.",
+  "Close every Roblox client before a benchmark.": "Zatvorite sve Roblox klijente prije benchmarka.",
+  "A benchmark needs at least two accounts that can sign in.": "Za benchmark su potrebna najmanje dva računa koja se mogu prijaviti.",
+  "A benchmark is already running.": "Benchmark je već pokrenut.",
+  "{name} was closed by the benchmark.": "Benchmark je zatvorio {name}.",
+  "The benchmark could not start.": "Benchmark se nije mogao pokrenuti.",
+  "The benchmark service can't be reached.": "Servis za benchmark nije dostupan."
 }

@@ -550,5 +550,16 @@
   "Sign-in was cancelled.": "ยกเลิกการลงชื่อเข้าใช้แล้ว",
   "This QA build is locked. Sign in with Roblox, or go back to stable.": "บิลด์ QA นี้ถูกล็อก ลงชื่อเข้าใช้ด้วย Roblox หรือกลับไปเวอร์ชันเสถียร",
   "This data was made by a QA build, and stable RoALT can't open it. Keep it and wait for the next stable release, or start fresh.": "ข้อมูลนี้สร้างโดยบิลด์ QA และ RoALT เวอร์ชันเสถียรเปิดไม่ได้ เก็บไว้แล้วรอเวอร์ชันเสถียรถัดไป หรือเริ่มใหม่",
-  "RoALT couldn't finish putting back your data from before QA: {why}\n\nRestart RoALT to try again.": "RoALT คืนข้อมูลก่อนเข้าร่วม QA ไม่สำเร็จ: {why}\n\nรีสตาร์ท RoALT เพื่อลองอีกครั้ง"
+  "RoALT couldn't finish putting back your data from before QA: {why}\n\nRestart RoALT to try again.": "RoALT คืนข้อมูลก่อนเข้าร่วม QA ไม่สำเร็จ: {why}\n\nรีสตาร์ท RoALT เพื่อลองอีกครั้ง",
+  "The benchmark was stopped.": "หยุดเบนช์มาร์กแล้ว",
+  "Too many benchmarks from this network in the last hour. Try again later.": "มีเบนช์มาร์กจากเครือข่ายนี้มากเกินไปในชั่วโมงที่ผ่านมา ลองอีกครั้งภายหลัง",
+  "The benchmark service can't be reached. Run without uploading, or try again later.": "เชื่อมต่อบริการเบนช์มาร์กไม่ได้ เรียกใช้โดยไม่อัปโหลด หรือลองอีกครั้งภายหลัง",
+  "There's no uploaded result to delete.": "ไม่มีผลที่อัปโหลดไว้ให้ลบ",
+  "The benchmark isn't available yet.": "เบนช์มาร์กยังไม่พร้อมใช้งาน",
+  "Close every Roblox client before a benchmark.": "ปิดไคลเอนต์ Roblox ทั้งหมดก่อนเบนช์มาร์ก",
+  "A benchmark needs at least two accounts that can sign in.": "เบนช์มาร์กต้องใช้บัญชีที่ลงชื่อเข้าใช้ได้อย่างน้อยสองบัญชี",
+  "A benchmark is already running.": "มีเบนช์มาร์กทำงานอยู่แล้ว",
+  "{name} was closed by the benchmark.": "เบนช์มาร์กปิด {name} แล้ว",
+  "The benchmark could not start.": "เริ่มเบนช์มาร์กไม่ได้",
+  "The benchmark service can't be reached.": "เชื่อมต่อบริการเบนช์มาร์กไม่ได้"
 }

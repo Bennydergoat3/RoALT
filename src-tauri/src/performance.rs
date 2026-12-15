@@ -1,3 +1,5 @@
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use base64::Engine;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -8,6 +10,7 @@ const FORMAT: &str = "roalt-performance";
 const VERSION: u32 = 1;
 pub const MAX_BYTES: usize = 64 * 1024;
 const PREVIEW_FPS: [u32; 6] = [0, 1, 5, 15, 30, 60];
+const SETTINGS_CODE: &str = "LAB1-";
 
 #[derive(Serialize, Deserialize, TS, Clone, Debug, Default, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", default)]
@@ -153,11 +156,20 @@ pub fn layered<'a>(v: &'a Settings, rule: Option<&Profile>, own: Option<&Profile
     }
 }
 
+fn file_of(text: &str) -> Result<File> {
+    let Some(code) = text.trim().strip_prefix(SETTINGS_CODE) else {
+        return serde_json::from_str(text).map_err(|_| not_a_profile());
+    };
+    let json = URL_SAFE_NO_PAD.decode(code).ok().filter(|j| j.first() == Some(&b'{')).ok_or_else(not_a_profile)?;
+    let settings = serde_json::from_slice(&json).map_err(|_| not_a_profile())?;
+    Ok(File { format: FORMAT.into(), version: VERSION, exported_at: 0, settings })
+}
+
 pub fn parse(text: &str, current: &Settings) -> Result<Profile> {
     if text.len() > MAX_BYTES {
         return Err(not_a_profile());
     }
-    let file: File = serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|_| not_a_profile())?;
+    let file = file_of(text.trim_start_matches('\u{feff}'))?;
     if file.format != FORMAT {
         return Err(not_a_profile());
     }
@@ -745,6 +757,21 @@ mod tests {
         assert!(parse(r#"{"format":"roalt-performance","version":1,"settings":{"fpsCap":2}}"#, &s).is_err(), "out of range");
         assert!(parse(r#"{"format":"roalt-performance","version":1,"settings":{"memRestartMb":100}}"#, &s).is_err());
         assert!(parse(&"x".repeat(MAX_BYTES + 1), &s).is_err(), "too big");
+    }
+
+    #[test]
+    fn reads_benchmark_settings_codes() {
+        let s = Settings::default();
+        let parked = parse("LAB1-eyJmcHNDYXAiOjEwLCJsb3dHcmFwaGljcyI6dHJ1ZSwibWluaW1pemVPbkxhdW5jaCI6dHJ1ZSwibXV0ZU9uTGF1bmNoIjp0cnVlfQ", &s).unwrap();
+        assert_eq!((parked.fps_cap, parked.low_graphics, parked.minimize_on_launch, parked.mute_on_launch), (Some(10), Some(true), Some(true), Some(true)));
+        assert_eq!(parked.micro_width, None);
+        let watch = parse("  LAB1-eyJmcHNDYXAiOjE1LCJsb3dHcmFwaGljcyI6dHJ1ZSwidGlueU9uTGF1bmNoIjp0cnVlLCJtaWNyb1dpZHRoIjoyNDAsIm1pY3JvSGVpZ2h0IjoxODAsIm11dGVPbkxhdW5jaCI6dHJ1ZX0\n", &s).unwrap();
+        assert_eq!((watch.micro_width, watch.micro_height, watch.tiny_on_launch), (Some(240), Some(180), Some(true)));
+        for bad in ["LAB1-", "LAB1-!!!", "LAB1-W10", "LAB2-eyJmcHNDYXAiOjEwfQ"] {
+            assert!(parse(bad, &s).is_err(), "{bad}");
+        }
+        let out_of_range = format!("LAB1-{}", URL_SAFE_NO_PAD.encode(r#"{"fpsCap":2}"#));
+        assert!(parse(&out_of_range, &s).is_err());
     }
 
     #[test]

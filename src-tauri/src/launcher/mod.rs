@@ -129,7 +129,8 @@ pub async fn launch(s: &App, account_id: i64, target: &LaunchTarget, fps_cap: Op
         _ => None,
     };
     let account = s.db.effective(account_id)?;
-    let rule = universe_id.and_then(|u| rules.get(&u)).map(|r| &r.profile);
+    let bench = crate::bench::rule_for(join.place_id(), account_id);
+    let rule = bench.as_ref().or_else(|| universe_id.and_then(|u| rules.get(&u)).map(|r| &r.profile));
     let settings = crate::performance::layered(&global, rule, account.profile.as_ref());
     let stored = universe_id.filter(|_| tuned).and_then(|u| s.tuner.launch_pick(s, u));
     let pick = tuner_layer(pick, stored, account.full_quality || s.db.main_account()? == Some(account_id));

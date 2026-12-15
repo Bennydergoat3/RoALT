@@ -567,5 +567,16 @@
   "Sign-in was cancelled.": "Kinansela ang sign-in.",
   "This QA build is locked. Sign in with Roblox, or go back to stable.": "Naka-lock ang QA build na ito. Mag-sign in gamit ang Roblox, o bumalik sa stable.",
   "This data was made by a QA build, and stable RoALT can't open it. Keep it and wait for the next stable release, or start fresh.": "Gawa ng QA build ang data na ito, at hindi ito mabuksan ng stable na RoALT. Itabi ito at hintayin ang susunod na stable release, o magsimula ulit.",
-  "RoALT couldn't finish putting back your data from before QA: {why}\n\nRestart RoALT to try again.": "Hindi natapos ng RoALT ang pagbabalik ng data mo bago ang QA: {why}\n\nI-restart ang RoALT para subukan ulit."
+  "RoALT couldn't finish putting back your data from before QA: {why}\n\nRestart RoALT to try again.": "Hindi natapos ng RoALT ang pagbabalik ng data mo bago ang QA: {why}\n\nI-restart ang RoALT para subukan ulit.",
+  "The benchmark was stopped.": "Itinigil ang benchmark.",
+  "Too many benchmarks from this network in the last hour. Try again later.": "Masyadong maraming benchmark mula sa network na ito sa nakaraang oras. Subukan ulit mamaya.",
+  "The benchmark service can't be reached. Run without uploading, or try again later.": "Hindi maabot ang benchmark service. Patakbuhin nang walang upload, o subukan ulit mamaya.",
+  "There's no uploaded result to delete.": "Walang na-upload na resultang buburahin.",
+  "The benchmark isn't available yet.": "Hindi pa available ang benchmark.",
+  "Close every Roblox client before a benchmark.": "Isara ang lahat ng Roblox client bago mag-benchmark.",
+  "A benchmark needs at least two accounts that can sign in.": "Kailangan ng benchmark ng kahit dalawang account na kayang mag-sign in.",
+  "A benchmark is already running.": "May tumatakbo nang benchmark.",
+  "{name} was closed by the benchmark.": "Isinara ng benchmark ang {name}.",
+  "The benchmark could not start.": "Hindi makapagsimula ang benchmark.",
+  "The benchmark service can't be reached.": "Hindi maabot ang benchmark service."
 }

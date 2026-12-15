@@ -635,5 +635,16 @@
   "Sign-in was cancelled.": "تم إلغاء تسجيل الدخول.",
   "This QA build is locked. Sign in with Roblox, or go back to stable.": "إصدار QA هذا مقفل. سجّل الدخول عبر Roblox، أو عُد إلى الإصدار المستقر.",
   "This data was made by a QA build, and stable RoALT can't open it. Keep it and wait for the next stable release, or start fresh.": "هذه البيانات أنشأها إصدار QA، ولا يستطيع RoALT المستقر فتحها. احتفظ بها وانتظر الإصدار المستقر التالي، أو ابدأ من جديد.",
-  "RoALT couldn't finish putting back your data from before QA: {why}\n\nRestart RoALT to try again.": "لم يتمكن RoALT من إكمال استعادة بياناتك من قبل QA: {why}\n\nأعد تشغيل RoALT للمحاولة مرة أخرى."
+  "RoALT couldn't finish putting back your data from before QA: {why}\n\nRestart RoALT to try again.": "لم يتمكن RoALT من إكمال استعادة بياناتك من قبل QA: {why}\n\nأعد تشغيل RoALT للمحاولة مرة أخرى.",
+  "The benchmark was stopped.": "تم إيقاف اختبار السعة.",
+  "Too many benchmarks from this network in the last hour. Try again later.": "عدد كبير جدًا من اختبارات السعة من هذه الشبكة خلال الساعة الماضية. حاول مجددًا لاحقًا.",
+  "The benchmark service can't be reached. Run without uploading, or try again later.": "تعذّر الوصول إلى خدمة اختبار السعة. شغّل دون رفع، أو حاول مجددًا لاحقًا.",
+  "There's no uploaded result to delete.": "لا توجد نتيجة مرفوعة لحذفها.",
+  "The benchmark isn't available yet.": "اختبار السعة غير متاح بعد.",
+  "Close every Roblox client before a benchmark.": "أغلق كل عملاء Roblox قبل اختبار السعة.",
+  "A benchmark needs at least two accounts that can sign in.": "يحتاج اختبار السعة إلى حسابين على الأقل يمكنهما تسجيل الدخول.",
+  "A benchmark is already running.": "يوجد اختبار سعة قيد التشغيل بالفعل.",
+  "{name} was closed by the benchmark.": "أغلق اختبار السعة {name}.",
+  "The benchmark could not start.": "تعذّر بدء اختبار السعة.",
+  "The benchmark service can't be reached.": "تعذّر الوصول إلى خدمة اختبار السعة."
 }

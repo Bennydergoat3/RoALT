@@ -12,6 +12,7 @@ import { Collapse, ListPresence, prefersReducedMotion, RISE, SPRING, TWEEN } fro
 import { useStored } from "../../ui/stored";
 import { BenchPanel, GameRulesPanel, PERFORMANCE_RENDERERS, PresetsPanel, ReviewProvider, SharePanel } from "../performance/panels";
 import { OsChecksPanel } from "../performance/OsChecks";
+import { CapacityPanel } from "../performance/Capacity";
 import { RemotePanel } from "../remote/RemotePanel";
 import { AREAS, type Panel, type SettingsArea } from "./areas";
 import { GOALS } from "./goals";
@@ -92,7 +93,7 @@ function KeysPanel({ block }: { block?: string }) {
     </SettingSection>
   );
 }
-const PANELS: Record<Panel, ComponentType<{ block?: string }>> = { presets: PresetsPanel, bench: BenchPanel, windows: OsChecksPanel, share: SharePanel, gameRules: GameRulesPanel, remote: RemotePanel, keys: KeysPanel };
+const PANELS: Record<Panel, ComponentType<{ block?: string }>> = { presets: PresetsPanel, bench: BenchPanel, capacity: CapacityPanel, windows: OsChecksPanel, share: SharePanel, gameRules: GameRulesPanel, remote: RemotePanel, keys: KeysPanel };
 const panel = (name: Panel, block?: string) => {
   const Draw = PANELS[name];
   return <Draw key={name} block={block} />;

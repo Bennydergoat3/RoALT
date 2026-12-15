@@ -4,7 +4,7 @@ import { SHORTCUTS } from "./shortcuts";
 
 export type SettingsArea = "performance" | "launching" | "appearance" | "security" | "remote" | "data" | "about" | "shortcuts";
 
-export type Panel = "presets" | "bench" | "windows" | "share" | "gameRules" | "remote" | "keys";
+export type Panel = "presets" | "bench" | "capacity" | "windows" | "share" | "gameRules" | "remote" | "keys";
 
 export type AreaDef = { id: SettingsArea; label: Key; icon: IconName; groups: readonly { label?: Key; ids: readonly string[]; panel?: Panel }[] };
 
@@ -16,6 +16,7 @@ export const AREAS: readonly AreaDef[] = [
     groups: [
       { label: "performance.presets", ids: ["presets", "maxAlts", "balanced", "defaults"], panel: "presets" },
       { label: "performance.bench.title", ids: ["bench"], panel: "bench" },
+      { label: "performance.capacity.title", ids: ["capacity"], panel: "capacity" },
       { label: "performance.os.title", ids: ["osChecks"], panel: "windows" },
       { label: "performance.fineTune", ids: ["fpsCap", "lowGraphics", "lighterRendering", "customFlags", "gpu", "minimize", "tinyOnLaunch", "mute"] },
       { label: "performance.section.cpuMemory", ids: ["tuner", "adaptive", "fairCap", "loadShield", "spread", "trim", "memThrottle", "memRestart", "memPressureClose"] },

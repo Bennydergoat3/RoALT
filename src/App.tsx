@@ -101,6 +101,7 @@ function Root() {
       events.onNetwork((n) => qc.setQueryData(qk.network, n)),
       events.onRemoteChanged(() => void qc.invalidateQueries({ queryKey: qk.remote })),
       events.onTunerChanged(() => void qc.invalidateQueries({ queryKey: qk.tuner })),
+      events.onBenchChanged(() => void qc.invalidateQueries({ queryKey: qk.bench })),
       events.onTunerCosts(() => void qc.invalidateQueries({ queryKey: ["specs"] })),
       events.onAppUpdate((u) => qc.setQueryData(qk.appUpdate, u)),
       events.onQa((q) => qc.setQueryData(qk.qa, q)),

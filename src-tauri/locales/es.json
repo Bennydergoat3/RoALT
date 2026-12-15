@@ -567,5 +567,16 @@
   "Sign-in was cancelled.": "Se canceló el inicio de sesión.",
   "This QA build is locked. Sign in with Roblox, or go back to stable.": "Esta versión QA está bloqueada. Inicia sesión con Roblox o vuelve a la versión estable.",
   "This data was made by a QA build, and stable RoALT can't open it. Keep it and wait for the next stable release, or start fresh.": "Estos datos los creó una versión QA, y RoALT estable no puede abrirlos. Consérvalos y espera la próxima versión estable, o empieza de cero.",
-  "RoALT couldn't finish putting back your data from before QA: {why}\n\nRestart RoALT to try again.": "RoALT no pudo terminar de recuperar tus datos de antes de QA: {why}\n\nReinicia RoALT para intentarlo de nuevo."
+  "RoALT couldn't finish putting back your data from before QA: {why}\n\nRestart RoALT to try again.": "RoALT no pudo terminar de recuperar tus datos de antes de QA: {why}\n\nReinicia RoALT para intentarlo de nuevo.",
+  "The benchmark was stopped.": "Se detuvo el benchmark.",
+  "Too many benchmarks from this network in the last hour. Try again later.": "Demasiados benchmarks desde esta red en la última hora. Inténtalo más tarde.",
+  "The benchmark service can't be reached. Run without uploading, or try again later.": "No se puede contactar con el servicio de benchmark. Ejecuta sin subir o inténtalo más tarde.",
+  "There's no uploaded result to delete.": "No hay ningún resultado subido que borrar.",
+  "The benchmark isn't available yet.": "El benchmark aún no está disponible.",
+  "Close every Roblox client before a benchmark.": "Cierra todos los clientes de Roblox antes de un benchmark.",
+  "A benchmark needs at least two accounts that can sign in.": "Un benchmark necesita al menos dos cuentas que puedan iniciar sesión.",
+  "A benchmark is already running.": "Ya hay un benchmark en curso.",
+  "{name} was closed by the benchmark.": "El benchmark cerró {name}.",
+  "The benchmark could not start.": "No se pudo iniciar el benchmark.",
+  "The benchmark service can't be reached.": "No se puede contactar con el servicio de benchmark."
 }

@@ -567,5 +567,16 @@
   "Sign-in was cancelled.": "Die Anmeldung wurde abgebrochen.",
   "This QA build is locked. Sign in with Roblox, or go back to stable.": "Dieser QA-Build ist gesperrt. Melde dich mit Roblox an oder geh zurück zur stabilen Version.",
   "This data was made by a QA build, and stable RoALT can't open it. Keep it and wait for the next stable release, or start fresh.": "Diese Daten stammen von einem QA-Build, und die stabile Version von RoALT kann sie nicht öffnen. Behalte sie und warte auf die nächste stabile Version, oder starte neu.",
-  "RoALT couldn't finish putting back your data from before QA: {why}\n\nRestart RoALT to try again.": "RoALT konnte deine Daten von vor QA nicht vollständig zurückholen: {why}\n\nStarte RoALT neu, um es erneut zu versuchen."
+  "RoALT couldn't finish putting back your data from before QA: {why}\n\nRestart RoALT to try again.": "RoALT konnte deine Daten von vor QA nicht vollständig zurückholen: {why}\n\nStarte RoALT neu, um es erneut zu versuchen.",
+  "The benchmark was stopped.": "Der Benchmark wurde gestoppt.",
+  "Too many benchmarks from this network in the last hour. Try again later.": "Zu viele Benchmarks aus diesem Netzwerk in der letzten Stunde. Versuch es später noch einmal.",
+  "The benchmark service can't be reached. Run without uploading, or try again later.": "Der Benchmark-Dienst ist nicht erreichbar. Starte ohne Hochladen oder versuch es später noch einmal.",
+  "There's no uploaded result to delete.": "Es gibt kein hochgeladenes Ergebnis zum Löschen.",
+  "The benchmark isn't available yet.": "Der Benchmark ist noch nicht verfügbar.",
+  "Close every Roblox client before a benchmark.": "Schließe vor einem Benchmark alle Roblox-Clients.",
+  "A benchmark needs at least two accounts that can sign in.": "Ein Benchmark braucht mindestens zwei Konten, die sich anmelden können.",
+  "A benchmark is already running.": "Es läuft bereits ein Benchmark.",
+  "{name} was closed by the benchmark.": "{name} wurde vom Benchmark geschlossen.",
+  "The benchmark could not start.": "Der Benchmark konnte nicht starten.",
+  "The benchmark service can't be reached.": "Der Benchmark-Dienst ist nicht erreichbar."
 }

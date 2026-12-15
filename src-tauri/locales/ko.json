@@ -550,5 +550,16 @@
   "Sign-in was cancelled.": "로그인이 취소되었습니다.",
   "This QA build is locked. Sign in with Roblox, or go back to stable.": "이 QA 빌드는 잠겨 있습니다. Roblox로 로그인하거나 안정 버전으로 돌아가세요.",
   "This data was made by a QA build, and stable RoALT can't open it. Keep it and wait for the next stable release, or start fresh.": "이 데이터는 QA 빌드가 만들었기 때문에 안정 버전 RoALT에서 열 수 없습니다. 데이터를 유지하고 다음 안정 버전을 기다리거나 새로 시작하세요.",
-  "RoALT couldn't finish putting back your data from before QA: {why}\n\nRestart RoALT to try again.": "RoALT가 QA 이전 데이터를 끝까지 되돌리지 못했습니다: {why}\n\n다시 시도하려면 RoALT를 재시작하세요."
+  "RoALT couldn't finish putting back your data from before QA: {why}\n\nRestart RoALT to try again.": "RoALT가 QA 이전 데이터를 끝까지 되돌리지 못했습니다: {why}\n\n다시 시도하려면 RoALT를 재시작하세요.",
+  "The benchmark was stopped.": "벤치마크를 중지했어요.",
+  "Too many benchmarks from this network in the last hour. Try again later.": "최근 1시간 동안 이 네트워크에서 벤치마크가 너무 많았어요. 나중에 다시 시도하세요.",
+  "The benchmark service can't be reached. Run without uploading, or try again later.": "벤치마크 서비스에 연결할 수 없어요. 업로드 없이 실행하거나 나중에 다시 시도하세요.",
+  "There's no uploaded result to delete.": "삭제할 업로드된 결과가 없어요.",
+  "The benchmark isn't available yet.": "벤치마크를 아직 사용할 수 없어요.",
+  "Close every Roblox client before a benchmark.": "벤치마크 전에 모든 Roblox 클라이언트를 닫으세요.",
+  "A benchmark needs at least two accounts that can sign in.": "벤치마크에는 로그인할 수 있는 계정이 2개 이상 필요해요.",
+  "A benchmark is already running.": "벤치마크가 이미 실행 중이에요.",
+  "{name} was closed by the benchmark.": "벤치마크가 {name}을(를) 닫았어요.",
+  "The benchmark could not start.": "벤치마크를 시작할 수 없었어요.",
+  "The benchmark service can't be reached.": "벤치마크 서비스에 연결할 수 없어요."
 }

@@ -103,6 +103,7 @@ pub enum Exempt {
     Hung,
     Manual,
     Refused,
+    Bench,
 }
 
 /// What the Tuner does to one alt right now: its hold-back level (0 to 3), the CPU cap that level set, or why it is left alone.
@@ -2392,6 +2393,7 @@ pub fn tick(s: &crate::App, v: &Settings, tick: u64) -> Ticked {
     let full_quality = if seen.is_empty() { Vec::new() } else { super::limits::played(s) };
     let front = super::process::foreground_pid();
     let uncapped = s.limiter.uncapped();
+    let benching = crate::bench::run::running();
     let mut live_guard = lock(&s.tuner.live);
     let live = &mut *live_guard;
     let read_cpu = !seen.is_empty() && live.cpu_at.is_none_or(|t| now.saturating_duration_since(t) >= if fast { CPU_FAST } else { CPU_SLOW });
@@ -2419,7 +2421,7 @@ pub fn tick(s: &crate::App, v: &Settings, tick: u64) -> Ticked {
         .map(|c| AltIn {
             id: c.id.clone(),
             account_id: c.account_id,
-            exempt: exempt_of(c.held, full_quality.contains(&c.account_id), c.loads, c.hung, front == Some(c.pid), &c.limits),
+            exempt: exempt_of(c.held, full_quality.contains(&c.account_id), c.loads, c.hung, front == Some(c.pid), &c.limits).or(benching.then_some(Exempt::Bench)),
             cpu_pct: readings.get(&c.id).and_then(|r| r.0),
             uncapped: uncapped.contains(&c.id),
             ready: c.in_game_at.is_some() && !c.loads,
@@ -2530,7 +2532,7 @@ pub fn tick(s: &crate::App, v: &Settings, tick: u64) -> Ticked {
         let mut usage = None;
         for c in seen.iter().filter(|_| read_cpu).filter(|c| Some(c.account_id) != main_account) {
             let Some((_, r)) = readings.get(&c.id) else { continue };
-            let eligible = input.alts.iter().any(|a| a.id == c.id && a.exempt.is_none());
+            let eligible = input.alts.iter().any(|a| a.id == c.id && matches!(a.exempt, None | Some(Exempt::Bench)));
             let key = (steady && eligible).then(|| costs::lane(c.gpu, c.gpu_adapter.as_deref(), pair)).flatten().map(|lane| BucketKey {
                 fps: FpsBucket::of(c.fps_in_force.map(u32::from)),
                 lane,

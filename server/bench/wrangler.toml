@@ -1,0 +1,18 @@
+name = "roalt-bench"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[observability]
+enabled = false
+
+[vars]
+WORKLOAD_HASH = "lab-scene-1"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "roalt-bench"
+database_id = "c874d83c-40e2-4f6b-a266-7fbcbc8e8f2a"
+
+[triggers]
+crons = ["17 * * * *"]

@@ -550,5 +550,16 @@
   "Sign-in was cancelled.": "Đã hủy đăng nhập.",
   "This QA build is locked. Sign in with Roblox, or go back to stable.": "Bản QA này đã bị khóa. Hãy đăng nhập bằng Roblox hoặc quay lại bản ổn định.",
   "This data was made by a QA build, and stable RoALT can't open it. Keep it and wait for the next stable release, or start fresh.": "Dữ liệu này do bản QA tạo ra và RoALT bản ổn định không mở được. Hãy giữ lại và chờ bản ổn định tiếp theo, hoặc bắt đầu lại.",
-  "RoALT couldn't finish putting back your data from before QA: {why}\n\nRestart RoALT to try again.": "RoALT không thể khôi phục xong dữ liệu trước khi tham gia QA: {why}\n\nKhởi động lại RoALT để thử lại."
+  "RoALT couldn't finish putting back your data from before QA: {why}\n\nRestart RoALT to try again.": "RoALT không thể khôi phục xong dữ liệu trước khi tham gia QA: {why}\n\nKhởi động lại RoALT để thử lại.",
+  "The benchmark was stopped.": "Đã dừng benchmark.",
+  "Too many benchmarks from this network in the last hour. Try again later.": "Có quá nhiều benchmark từ mạng này trong một giờ qua. Thử lại sau.",
+  "The benchmark service can't be reached. Run without uploading, or try again later.": "Không kết nối được dịch vụ benchmark. Hãy chạy không tải lên, hoặc thử lại sau.",
+  "There's no uploaded result to delete.": "Không có kết quả đã tải lên để xóa.",
+  "The benchmark isn't available yet.": "Benchmark chưa khả dụng.",
+  "Close every Roblox client before a benchmark.": "Hãy đóng mọi client Roblox trước khi benchmark.",
+  "A benchmark needs at least two accounts that can sign in.": "Benchmark cần ít nhất hai tài khoản đăng nhập được.",
+  "A benchmark is already running.": "Đang có một benchmark chạy.",
+  "{name} was closed by the benchmark.": "{name} đã bị benchmark đóng.",
+  "The benchmark could not start.": "Không thể bắt đầu benchmark.",
+  "The benchmark service can't be reached.": "Không kết nối được dịch vụ benchmark."
 }

@@ -550,5 +550,16 @@
   "Sign-in was cancelled.": "登录已取消。",
   "This QA build is locked. Sign in with Roblox, or go back to stable.": "此 QA 版本已锁定。请使用 Roblox 登录，或返回稳定版。",
   "This data was made by a QA build, and stable RoALT can't open it. Keep it and wait for the next stable release, or start fresh.": "此数据由 QA 版本创建，稳定版 RoALT 无法打开。保留数据并等待下一个稳定版，或者重新开始。",
-  "RoALT couldn't finish putting back your data from before QA: {why}\n\nRestart RoALT to try again.": "RoALT 未能完成恢复你加入 QA 之前的数据：{why}\n\n请重启 RoALT 再试一次。"
+  "RoALT couldn't finish putting back your data from before QA: {why}\n\nRestart RoALT to try again.": "RoALT 未能完成恢复你加入 QA 之前的数据：{why}\n\n请重启 RoALT 再试一次。",
+  "The benchmark was stopped.": "基准测试已停止。",
+  "Too many benchmarks from this network in the last hour. Try again later.": "过去一小时内来自此网络的基准测试过多。请稍后重试。",
+  "The benchmark service can't be reached. Run without uploading, or try again later.": "无法连接基准测试服务。请不上传运行，或稍后重试。",
+  "There's no uploaded result to delete.": "没有可删除的已上传结果。",
+  "The benchmark isn't available yet.": "基准测试暂不可用。",
+  "Close every Roblox client before a benchmark.": "基准测试前请关闭所有 Roblox 客户端。",
+  "A benchmark needs at least two accounts that can sign in.": "基准测试至少需要两个能登录的账号。",
+  "A benchmark is already running.": "已有基准测试在运行。",
+  "{name} was closed by the benchmark.": "{name} 已被基准测试关闭。",
+  "The benchmark could not start.": "基准测试无法启动。",
+  "The benchmark service can't be reached.": "无法连接基准测试服务。"
 }

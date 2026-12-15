@@ -584,5 +584,16 @@
   "Sign-in was cancelled.": "Logowanie zostało anulowane.",
   "This QA build is locked. Sign in with Roblox, or go back to stable.": "Ta wersja QA jest zablokowana. Zaloguj się przez Roblox albo wróć do wersji stabilnej.",
   "This data was made by a QA build, and stable RoALT can't open it. Keep it and wait for the next stable release, or start fresh.": "Te dane utworzyła wersja QA i stabilny RoALT nie może ich otworzyć. Zachowaj je i poczekaj na kolejną wersję stabilną albo zacznij od nowa.",
-  "RoALT couldn't finish putting back your data from before QA: {why}\n\nRestart RoALT to try again.": "RoALT nie zdołał przywrócić Twoich danych sprzed QA: {why}\n\nUruchom RoALT ponownie, aby spróbować jeszcze raz."
+  "RoALT couldn't finish putting back your data from before QA: {why}\n\nRestart RoALT to try again.": "RoALT nie zdołał przywrócić Twoich danych sprzed QA: {why}\n\nUruchom RoALT ponownie, aby spróbować jeszcze raz.",
+  "The benchmark was stopped.": "Benchmark został zatrzymany.",
+  "Too many benchmarks from this network in the last hour. Try again later.": "Za dużo benchmarków z tej sieci w ciągu ostatniej godziny. Spróbuj ponownie później.",
+  "The benchmark service can't be reached. Run without uploading, or try again later.": "Nie można połączyć się z usługą benchmarku. Uruchom bez wysyłania albo spróbuj ponownie później.",
+  "There's no uploaded result to delete.": "Nie ma wysłanego wyniku do usunięcia.",
+  "The benchmark isn't available yet.": "Benchmark nie jest jeszcze dostępny.",
+  "Close every Roblox client before a benchmark.": "Zamknij wszystkie klienty Roblox przed benchmarkiem.",
+  "A benchmark needs at least two accounts that can sign in.": "Benchmark wymaga co najmniej dwóch kont, które mogą się zalogować.",
+  "A benchmark is already running.": "Benchmark już trwa.",
+  "{name} was closed by the benchmark.": "Benchmark zamknął {name}.",
+  "The benchmark could not start.": "Nie udało się uruchomić benchmarku.",
+  "The benchmark service can't be reached.": "Nie można połączyć się z usługą benchmarku."
 }

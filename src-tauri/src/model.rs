@@ -2201,6 +2201,7 @@ pub enum Feature {
     Remote,
     Push,
     Qa,
+    Bench,
 }
 
 #[derive(Serialize, TS, Clone, Debug, PartialEq, Eq)]

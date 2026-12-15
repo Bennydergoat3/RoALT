@@ -567,5 +567,16 @@
   "Sign-in was cancelled.": "O login foi cancelado.",
   "This QA build is locked. Sign in with Roblox, or go back to stable.": "Esta versão QA está bloqueada. Entre com o Roblox ou volte para a versão estável.",
   "This data was made by a QA build, and stable RoALT can't open it. Keep it and wait for the next stable release, or start fresh.": "Estes dados foram criados por uma versão QA, e o RoALT estável não consegue abri-los. Mantenha-os e espere a próxima versão estável, ou comece do zero.",
-  "RoALT couldn't finish putting back your data from before QA: {why}\n\nRestart RoALT to try again.": "O RoALT não conseguiu terminar de restaurar seus dados de antes do QA: {why}\n\nReinicie o RoALT para tentar de novo."
+  "RoALT couldn't finish putting back your data from before QA: {why}\n\nRestart RoALT to try again.": "O RoALT não conseguiu terminar de restaurar seus dados de antes do QA: {why}\n\nReinicie o RoALT para tentar de novo.",
+  "The benchmark was stopped.": "O benchmark foi interrompido.",
+  "Too many benchmarks from this network in the last hour. Try again later.": "Benchmarks demais desta rede na última hora. Tente de novo mais tarde.",
+  "The benchmark service can't be reached. Run without uploading, or try again later.": "Não foi possível acessar o serviço de benchmark. Execute sem enviar ou tente de novo mais tarde.",
+  "There's no uploaded result to delete.": "Não há resultado enviado para excluir.",
+  "The benchmark isn't available yet.": "O benchmark ainda não está disponível.",
+  "Close every Roblox client before a benchmark.": "Feche todos os clientes do Roblox antes de um benchmark.",
+  "A benchmark needs at least two accounts that can sign in.": "Um benchmark precisa de pelo menos duas contas que consigam fazer login.",
+  "A benchmark is already running.": "Já há um benchmark em execução.",
+  "{name} was closed by the benchmark.": "{name} foi fechado pelo benchmark.",
+  "The benchmark could not start.": "Não foi possível iniciar o benchmark.",
+  "The benchmark service can't be reached.": "Não foi possível acessar o serviço de benchmark."
 }
