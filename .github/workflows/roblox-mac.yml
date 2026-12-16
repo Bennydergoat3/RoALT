@@ -1,0 +1,28 @@
+name: Roblox on macOS
+
+on:
+  push:
+    branches: ["release/**"]
+    paths:
+      - scripts/macos-live.sh
+      - .github/workflows/roblox-mac.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  live:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: bash scripts/macos-live.sh live 2>&1 | tee live.txt
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: roblox-mac
+          path: |
+            live
+            live.txt
+          retention-days: 3
