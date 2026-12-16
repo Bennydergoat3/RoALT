@@ -1,0 +1,41 @@
+name: Sober probe
+
+on:
+  push:
+    branches: ["release/**"]
+    paths:
+      - scripts/sober-probe.sh
+      - .github/workflows/sober.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Sober
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak passt xvfb dbus-x11 imagemagick x11-utils openbox mesa-vulkan-drivers
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user --noninteractive -y flathub org.vinegarhq.Sober
+      - name: Probe
+        run: |
+          xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- bash -c 'openbox & bash scripts/sober-probe.sh probe' | tee probe.txt
+          rm -rf probe/second-home
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: sober-${{ matrix.os }}
+          path: |
+            probe
+            probe.txt
+          retention-days: 3
