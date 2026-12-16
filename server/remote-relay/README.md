@@ -45,6 +45,7 @@ cargo test
 | `RELAY_MAX_CONNS_PER_IP` | `32` | Concurrent connections per IPv4 address or IPv6 /64. |
 | `RELAY_MIN_APP_VERSION` | empty | Lowest RoALT version (`major.minor.patch`) a PC may connect with. |
 | `RELAY_TRUSTED_PROXIES` | empty | Comma-separated peer IPs whose `X-Real-IP` is trusted, in addition to loopback. From any other peer the header is ignored and the TCP peer address is used. |
+| `RELAY_ALLOWED_ORIGINS` | empty | Comma-separated `https://` origins (no path) of dashboards you host, accepted in addition to `https://remote.roalt.dev` and localhost. Browsers send `Origin`; it keeps other websites from opening sockets, it is not authentication. |
 
 **Memory sizing.** Per connection, the worst case is the one message its writer is sending (at most 257 KiB, already out of the queue budgets) plus a 257 KiB frame being read, plus kernel socket buffers. Compose caps those at 256 KiB each way (`net.ipv4.tcp_rmem` / `tcp_wmem` in `sysctls`; socket memory counts against the container), so about 1 MiB per connection. The outbound budget (256 MiB in all) counts each queued message at its length plus 256 bytes, which covers what the relay keeps per message, so even a queue of tiny frames stays inside it; shedding never raises it, it only decides whose bytes go first. The relay's own messages and the replies a client provoked add at most 64 KiB per socket. Address groups take about 300 bytes each, at most 16 per allowed connection (about 15 MiB at 3072). With compose's `RELAY_MAX_CONNS=3072`: 3072 × (1 MiB + 64 KiB) + 256 MiB + 15 MiB ≈ 3.5 GiB, plus about 200 MiB of per-connection overhead, hence `mem_limit: 4g`. Queue pressure costs at most one ranking of the sockets holding queued frames every 5 ms; admission searches are paid for out of the newcomer's own connect budget. Every PC with Remote on and a device paired holds one connection around the clock, so a relay of 3072 serves about 2500 such PCs plus their open dashboards; run more relays (or raise both limits) before that. Raise `RELAY_MAX_CONNS` and `mem_limit` together, and keep `ulimits.nofile` above `RELAY_MAX_CONNS`.
 
@@ -111,5 +112,16 @@ remote.roalt.dev {
 - `log_skip` (Caddy 2.9+; `skip_log` before) keeps relay connections out of the access log.
 - `/sw.js` is the dashboard's service worker (alerts and their inbox). `no-cache` makes browsers check it on every visit, or an old worker sticks. `default-src 'self'` already allows it, and the relay needs no change: PCs post alerts straight to the push services.
 - `header_up X-Real-IP {remote_host}` overwrites any client-sent value. The relay ignores every other forwarding header.
-- The CSP allows only same-origin scripts and styles, and only the production relay socket. Do not widen `connect-src`. The hosted dashboard ignores `?relay=`, and QR links never carry a relay; custom relays are for local dev builds only.
+- The CSP allows only same-origin scripts and styles, and only the production relay socket. Do not widen `connect-src`. The hosted dashboard ignores `?relay=` and only talks to the official relay. A custom relay needs a dashboard you host yourself (below).
 - `roalt.dev` keeps serving the marketing site and must no longer serve the dashboard or proxy `/ws/remote`.
+
+## Self-hosting
+
+Every RoALT build can use your own relay (Settings › Developer › Remote relay). Serve the relay and a dashboard from one host:
+
+1. Run the relay as above with `RELAY_ALLOWED_ORIGINS=https://relay.example`.
+2. Build `web/remote` (`npm ci && npm run build`) and serve `dist/` at `https://relay.example/`. A dashboard on any host other than `remote.roalt.dev` connects to `wss://<its host>/ws/remote`, or to a `?relay=wss://…` you give it.
+3. Proxy `/ws/remote` to the relay and serve the dashboard, as in the Caddy block above with `relay.example` in place of `remote.roalt.dev`. Name the socket in the CSP: `connect-src 'self' wss://relay.example` (not every browser lets `'self'` cover `wss:`).
+4. In RoALT, set the relay to `wss://relay.example/ws/remote`. Pairing QR codes then open `https://relay.example/`.
+
+Phones paired on another relay go offline until you switch back or pair them again: each relay gets its own PC id.

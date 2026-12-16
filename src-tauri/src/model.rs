@@ -246,6 +246,15 @@ pub enum McpAccess {
 #[derive(Serialize, Deserialize, TS, Clone, Copy, Debug, PartialEq, Eq, Default)]
 #[serde(rename_all = "lowercase")]
 #[ts(export)]
+pub enum Launcher {
+    #[default]
+    Aerozine,
+    Roblox,
+}
+
+#[derive(Serialize, Deserialize, TS, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+#[ts(export)]
 pub enum TabLayout {
     #[default]
     Top,
@@ -337,7 +346,7 @@ pub struct Settings {
     pub window_layout: WindowLayout,
     pub window_titles: WindowTitles,
     pub streamer_mode: bool,
-    pub layout_monitor: String,
+    pub launch_monitor: String,
     pub keep_spots: bool,
     pub mem_restart_mb: u32,
     pub mem_throttle: MemThrottle,
@@ -355,7 +364,7 @@ pub struct Settings {
     pub discord: DiscordEvents,
     pub auto_update: bool,
     pub restart_fleet_for_updates: bool,
-    pub ask_browser_links: bool,
+    pub launcher: Launcher,
     pub self_update: bool,
     pub discord_presence: bool,
     pub discord_rpc: DiscordRpc,
@@ -541,7 +550,7 @@ pub struct RemotePairPending {
 #[ts(export)]
 pub struct RemotePairSession {
     pub pair_id: String,
-    pub qr_url: String,
+    pub qr_url: Option<String>,
     pub manual_code: String,
     #[ts(type = "number")]
     pub expires_at: i64,
@@ -563,7 +572,6 @@ pub struct RemoteStatus {
     pub watching: u32,
     pub paused: bool,
     pub pairing: Option<RemotePairSession>,
-    pub custom_relay: bool,
 }
 
 #[derive(Serialize, TS, Clone, Debug, PartialEq)]
@@ -923,7 +931,7 @@ impl Default for Settings {
             window_layout: WindowLayout::Off,
             window_titles: WindowTitles::Off,
             streamer_mode: false,
-            layout_monitor: String::new(),
+            launch_monitor: String::new(),
             keep_spots: false,
             mem_restart_mb: 0,
             mem_throttle: MemThrottle::default(),
@@ -941,7 +949,7 @@ impl Default for Settings {
             discord: DiscordEvents::default(),
             auto_update: false,
             restart_fleet_for_updates: false,
-            ask_browser_links: false,
+            launcher: Launcher::Aerozine,
             self_update: true,
             discord_presence: true,
             discord_rpc: DiscordRpc::default(),
@@ -1054,7 +1062,7 @@ pub struct SettingsPatch {
     #[ts(optional)]
     pub streamer_mode: Option<bool>,
     #[ts(optional)]
-    pub layout_monitor: Option<String>,
+    pub launch_monitor: Option<String>,
     #[ts(optional)]
     pub keep_spots: Option<bool>,
     #[ts(optional)]
@@ -1088,7 +1096,7 @@ pub struct SettingsPatch {
     #[ts(optional)]
     pub restart_fleet_for_updates: Option<bool>,
     #[ts(optional)]
-    pub ask_browser_links: Option<bool>,
+    pub launcher: Option<Launcher>,
     #[ts(optional)]
     pub self_update: Option<bool>,
     #[ts(optional)]
@@ -1842,25 +1850,6 @@ pub enum MultiHealth {
     Untested,
     Ok { clients: u32 },
     Broken,
-}
-
-#[derive(Serialize, TS, Clone, Copy, Debug, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub enum LauncherKind {
-    Roblox,
-    Bootstrapper,
-    Roalt,
-}
-
-#[derive(Serialize, TS, Clone, Debug, PartialEq)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub struct RobloxLauncher {
-    pub kind: LauncherKind,
-    pub name: String,
-    pub path: String,
-    pub current: bool,
 }
 
 #[derive(Serialize, Deserialize, TS, Clone, Debug, PartialEq, Eq)]

@@ -251,7 +251,6 @@
   "Open that ro.blox.com link in your browser, then paste the roblox.com link it goes to.": "Buksan ang ro.blox.com link na iyon sa browser mo, tapos i-paste ang roblox.com link na pupuntahan nito.",
   "That ro.blox.com link wraps another ro.blox.com link.": "May isa pang ro.blox.com link sa loob ng ro.blox.com link na iyon.",
   "A bootstrapper (e.g. Bloxstrap) manages this Roblox install and keeps it up to date; RoALT leaves it alone.": "Isang bootstrapper (hal. Bloxstrap) ang namamahala at nag-a-update sa Roblox install na ito; hindi ito gagalawin ng RoALT.",
-  "That launcher isn't installed anymore. Pick another one.": "Hindi na naka-install ang launcher na iyan. Pumili ng iba.",
   "Could not change which program opens Roblox links: {why}": "Hindi mapalitan kung aling program ang nagbubukas ng mga Roblox link: {why}",
   "Roblox is already being installed.": "Ini-install na ang Roblox.",
   "Roblox has an update, and your bootstrapper (e.g. Bloxstrap) would close every running client to install it. Close your clients first, then launch.": "May update ang Roblox, at isasara ng bootstrapper mo (hal. Bloxstrap) ang lahat ng tumatakbong client para i-install ito. Isara muna ang mga client mo, tapos mag-launch.",
@@ -582,5 +581,9 @@
   "A benchmark is already running.": "May tumatakbo nang benchmark.",
   "{name} was closed by the benchmark.": "Isinara ng benchmark ang {name}.",
   "The benchmark could not start.": "Hindi makapagsimula ang benchmark.",
-  "The benchmark service can't be reached.": "Hindi maabot ang benchmark service."
+  "The benchmark service can't be reached.": "Hindi maabot ang benchmark service.",
+  "Invalid relay URL.": "Hindi valid ang relay URL.",
+  "Relay URL must use wss:// (or ws://localhost for local testing).": "Dapat gumamit ang relay URL ng wss:// (o ws://localhost para sa lokal na pagsubok).",
+  "A custom relay's URL must end in /ws/remote.": "Dapat magtapos sa /ws/remote ang URL ng sarili mong relay.",
+  "Play links on the Roblox website no longer open RoALT. Launches from RoALT use Aerozine.": "Hindi na binubuksan ng mga Play link sa website ng Roblox ang RoALT. Ang mga paglunsad mula sa RoALT ay gumagamit ng Aerozine."
 }

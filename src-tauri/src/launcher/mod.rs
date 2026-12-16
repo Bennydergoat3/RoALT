@@ -1,5 +1,6 @@
 pub mod authenticode;
 pub mod bulk;
+pub mod card;
 pub mod client;
 pub mod client_settings;
 pub mod flags;

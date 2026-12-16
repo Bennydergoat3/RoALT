@@ -19,6 +19,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "aerozine"
+version = "0.1.0"
+dependencies = [
+ "image",
+ "log",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "time",
+ "tokio",
+ "windows",
+ "windows-numerics",
+]
+
+[[package]]
 name = "aes"
 version = "0.9.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4013,6 +4028,7 @@ dependencies = [
 name = "roalt"
 version = "1.8.0"
 dependencies = [
+ "aerozine",
  "aes-gcm",
  "argon2",
  "base64 0.22.1",

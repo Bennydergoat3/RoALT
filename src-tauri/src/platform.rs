@@ -426,19 +426,6 @@ pub fn on_ac_power() -> Option<bool> {
     }
 }
 
-pub fn open_shared_read(path: &Path) -> std::io::Result<File> {
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::OpenOptionsExt;
-        // FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE: Roblox keeps writing (and may delete) the file.
-        OpenOptions::new().read(true).share_mode(0x1 | 0x2 | 0x4).open(path)
-    }
-    #[cfg(not(windows))]
-    {
-        OpenOptions::new().read(true).open(path)
-    }
-}
-
 pub fn open_pinned_read(path: &Path) -> std::io::Result<File> {
     #[cfg(windows)]
     {

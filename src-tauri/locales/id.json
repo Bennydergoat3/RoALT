@@ -237,7 +237,6 @@
   "Open that ro.blox.com link in your browser, then paste the roblox.com link it goes to.": "Buka tautan ro.blox.com itu di browser Anda, lalu tempel tautan roblox.com yang dituju.",
   "That ro.blox.com link wraps another ro.blox.com link.": "Tautan ro.blox.com itu membungkus tautan ro.blox.com lain.",
   "A bootstrapper (e.g. Bloxstrap) manages this Roblox install and keeps it up to date; RoALT leaves it alone.": "Bootstrapper (misalnya Bloxstrap) mengelola instalasi Roblox ini dan menjaganya tetap terbaru; RoALT membiarkannya.",
-  "That launcher isn't installed anymore. Pick another one.": "Peluncur itu sudah tidak terpasang. Pilih yang lain.",
   "Could not change which program opens Roblox links: {why}": "Tidak bisa mengubah program yang membuka tautan Roblox: {why}",
   "Roblox is already being installed.": "Roblox sedang dipasang.",
   "Roblox was updated to {version}.": "Roblox diperbarui ke {version}.",
@@ -565,5 +564,9 @@
   "A benchmark is already running.": "Benchmark sudah berjalan.",
   "{name} was closed by the benchmark.": "{name} ditutup oleh benchmark.",
   "The benchmark could not start.": "Benchmark tidak dapat dimulai.",
-  "The benchmark service can't be reached.": "Layanan benchmark tidak dapat dijangkau."
+  "The benchmark service can't be reached.": "Layanan benchmark tidak dapat dijangkau.",
+  "Invalid relay URL.": "URL relay tidak valid.",
+  "Relay URL must use wss:// (or ws://localhost for local testing).": "URL relay harus memakai wss:// (atau ws://localhost untuk uji lokal).",
+  "A custom relay's URL must end in /ws/remote.": "URL relay sendiri harus diakhiri /ws/remote.",
+  "Play links on the Roblox website no longer open RoALT. Launches from RoALT use Aerozine.": "Tautan Main di situs Roblox tidak lagi membuka RoALT. Peluncuran dari RoALT memakai Aerozine."
 }

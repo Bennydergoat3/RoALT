@@ -126,10 +126,10 @@ pub(super) fn text(t: impl Into<String>) -> Value {
 fn allowed(access: McpAccess, name: &str) -> Result<(), String> {
     let need = need_of(name).ok_or_else(|| format!("There is no tool called {name}."))?;
     if access == McpAccess::Off {
-        return Err("AI agent access is off. Ask the user to turn it on in RoALT Settings > Remote > AI agents.".to_owned());
+        return Err("AI agent access is off. Ask the user to turn it on in RoALT Settings > Developer > AI agents.".to_owned());
     }
     if need > access {
-        return Err(format!("The user allowed {access:?} access, and this tool needs {need:?}. Ask the user to raise it in RoALT Settings > Remote > AI agents."));
+        return Err(format!("The user allowed {access:?} access, and this tool needs {need:?}. Ask the user to raise it in RoALT Settings > Developer > AI agents."));
     }
     Ok(())
 }

@@ -46,6 +46,11 @@ pub const PLACE_UNIVERSE: &str = "https://apis.roblox.com/universes/v1/places/{}
 pub const PLACE_ICONS: &str =
     "https://thumbnails.roblox.com/v1/places/gameicons?placeIds={}&returnPolicy=PlaceHolder&size=150x150&format=Png&isCircular=false";
 
+pub const PLACE_ICON_LARGE: &str =
+    "https://thumbnails.roblox.com/v1/places/gameicons?placeIds={}&returnPolicy=PlaceHolder&size=512x512&format=Png&isCircular=false";
+pub const GAME_BANNERS: &str =
+    "https://thumbnails.roblox.com/v1/games/multiget/thumbnails?universeIds={}&countPerUniverse=1&defaults=true&size=768x432&format=Png&isCircular=false";
+
 pub const EXPLORE_SORTS: &str = "https://apis.roblox.com/explore-api/v1/get-sorts?sessionId={}&device=computer";
 pub const GAME_ICONS: &str = "https://thumbnails.roblox.com/v1/games/icons?universeIds={}&returnPolicy=PlaceHolder&size=150x150&format=Png&isCircular=false";
 /// Undocumented.

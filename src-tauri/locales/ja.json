@@ -251,7 +251,6 @@
   "Open that ro.blox.com link in your browser, then paste the roblox.com link it goes to.": "その ro.blox.com リンクをブラウザーで開き、移動先の roblox.com リンクを貼り付けてください。",
   "That ro.blox.com link wraps another ro.blox.com link.": "その ro.blox.com リンクは別の ro.blox.com リンクを含んでいます。",
   "A bootstrapper (e.g. Bloxstrap) manages this Roblox install and keeps it up to date; RoALT leaves it alone.": "ブートストラッパー (Bloxstrap など) がこの Roblox を管理して最新に保っているので、RoALT は手を加えません。",
-  "That launcher isn't installed anymore. Pick another one.": "そのランチャーはもうインストールされていません。別のものを選んでください。",
   "Could not change which program opens Roblox links: {why}": "Roblox のリンクを開くプログラムを変更できませんでした: {why}",
   "Roblox is already being installed.": "Roblox はすでにインストール中です。",
   "Roblox has an update, and your bootstrapper (e.g. Bloxstrap) would close every running client to install it. Close your clients first, then launch.": "Roblox に更新があり、インストールするとブートストラッパー (Bloxstrap など) が実行中のクライアントをすべて閉じます。先にクライアントを閉じてから起動してください。",
@@ -565,5 +564,9 @@
   "A benchmark is already running.": "ベンチマークはすでに実行中です。",
   "{name} was closed by the benchmark.": "{name} はベンチマークによって閉じられました。",
   "The benchmark could not start.": "ベンチマークを開始できませんでした。",
-  "The benchmark service can't be reached.": "ベンチマークサービスに接続できません。"
+  "The benchmark service can't be reached.": "ベンチマークサービスに接続できません。",
+  "Invalid relay URL.": "リレーの URL が無効です。",
+  "Relay URL must use wss:// (or ws://localhost for local testing).": "リレーの URL は wss:// を使ってください（ローカルでのテストには ws://localhost）。",
+  "A custom relay's URL must end in /ws/remote.": "自分のリレーの URL は /ws/remote で終わる必要があります。",
+  "Play links on the Roblox website no longer open RoALT. Launches from RoALT use Aerozine.": "Roblox サイトのプレイリンクで RoALT は開かなくなりました。RoALT からの起動には Aerozine を使います。"
 }

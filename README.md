@@ -415,7 +415,7 @@ In **Settings → Launching**, turn on **Auto-rejoin** (and, if you like, **Auto
 <br>
 
 RoALT can be an MCP server, so AI apps such as Claude Desktop, Claude Code, Cursor or VS Code can see and run your
-clients. It is **off** by default. In **Settings › Remote › AI agents (MCP)**, pick how far an agent may go:
+clients. It is **off** by default. In **Settings › Developer › AI agents (MCP)**, pick how far an agent may go:
 
 | Level | The agent can |
 |---|---|
@@ -466,7 +466,7 @@ too slow for fast games. **Roblox's rules ban bots**: accounts an agent plays on
 
 #### ✅ What RoALT does
 
-- Talks **only** to `*.roblox.com` and `*.rbxcdn.com`, plus GitHub for RoALT updates and for News' list of RoALT releases (each can be turned off; an update downloads from `github.com` and GitHub's `objects.githubusercontent.com` / `release-assets.githubusercontent.com`), RoALT's online counter (`roalt-online.roalt-counterlive.workers.dev`, can be turned off), the Remote relay (`wss://remote.roalt.dev/ws/remote`, only while Remote is on and a device is paired or pairing), the QA service (`roalt-qa.roalt-counterlive.workers.dev`, or `qa.roalt.dev` when that can't be reached, only after a QA tester signs in under Settings › About › Release channel), the benchmark service (`roalt-bench.roalt-counterlive.workers.dev`, only when you ask for a capacity estimate or pick **Run and upload** under Performance › Capacity benchmark; it gets your CPU, GPU, RAM and the run's frame-rate figures, never account names, user IDs or cookies), `roalt.dev` for the sponsor (can be turned off) and, while Settings › About is open, the supporter names, Rolimons' public item list (only with Rolimons values on), your Discord webhook, and, only with **Send alerts to paired devices** on and a device that turned alerts on, that device's browser push service (`fcm.googleapis.com`, `updates.push.services.mozilla.com`, `web.push.apple.com` or `*.notify.windows.com`). *(Embedded Roblox webviews restrict top-level navigation to Roblox/sign-in hosts; third-party subresources embedded by Roblox's own web pages load as in any browser.)*
+- Talks **only** to `*.roblox.com` and `*.rbxcdn.com`, plus GitHub for RoALT updates and for News' list of RoALT releases (each can be turned off; an update downloads from `github.com` and GitHub's `objects.githubusercontent.com` / `release-assets.githubusercontent.com`), RoALT's online counter (`roalt-online.roalt-counterlive.workers.dev`, can be turned off), the Remote relay (`wss://remote.roalt.dev/ws/remote`, or a relay you set under Settings › Developer, only while Remote is on and a device is paired or pairing), the QA service (`roalt-qa.roalt-counterlive.workers.dev`, or `qa.roalt.dev` when that can't be reached, only after a QA tester signs in under Settings › About › Release channel), Aerozine's region table (`aerozine-geo.roalt-counterlive.workers.dev`, at most weekly while launches go through Aerozine; for a datacenter it doesn't know yet it gets that DatacenterId and the game server's /24, once, never your own address or account), the benchmark service (`roalt-bench.roalt-counterlive.workers.dev`, only when you ask for a capacity estimate or pick **Run and upload** under Performance › Capacity benchmark; it gets your CPU, GPU, RAM and the run's frame-rate figures, never account names, user IDs or cookies), `roalt.dev` for the sponsor (can be turned off) and, while Settings › About is open, the supporter names, Rolimons' public item list (only with Rolimons values on), your Discord webhook, and, only with **Send alerts to paired devices** on and a device that turned alerts on, that device's browser push service (`fcm.googleapis.com`, `updates.push.services.mozilla.com`, `web.push.apple.com` or `*.notify.windows.com`). *(Embedded Roblox webviews restrict top-level navigation to Roblox/sign-in hosts; third-party subresources embedded by Roblox's own web pages load as in any browser.)*
 - Encrypts every cookie with **AES-256-GCM** under a key protected by **Windows DPAPI** (stops another PC or Windows user, not software running as you), plus your master password if you set one (locks the key whenever RoALT is locked).
 - Encrypts the **whole database** too (SQLCipher, AES-256), with its own DPAPI-protected key: a copied `roalt.db` can't be read on another PC or Windows account.
 - Signs you in through **Roblox's own page**, in a browser profile of its own that keeps no Roblox, Google or Apple sign-in once the window closes. Besides Roblox, that window opens only Google's and Apple's sign-in pages (`accounts.google.com`, `appleid.apple.com`), when you pick them.
@@ -797,7 +797,8 @@ npm run tauri dev        # run the app with hot reload
 | `npm run bindings` | Regenerates the TypeScript types in `src/bindings/` from the Rust types. Run it after changing a `#[ts(export)]` type. |
 | `powershell -ExecutionPolicy Bypass -File scripts\build-installer.ps1` | Release build plus installer: `dist-installer\RoALT-Setup-<version>.exe` and its SHA-256. |
 | `…\build-installer.ps1 -Dev` | Also copies it to your Downloads folder as `RoALT-Setup-<version>-dev-<stamp>.exe`, one per change, and keeps its exe and PDB in `installers\<that name>-symbols\`. |
-| `…\build-installer.ps1 -Qa` | The QA team's build, `RoALT-Setup-<version>-qa-<stamp>.exe` in Downloads: as `-Dev`, and the first-run setup replays every time RoALT starts. |
+| `…\push-qa.ps1 -Notes "…"` | Builds the next QA version with the quick `qa` Cargo profile, signs it and publishes it to the QA channel. `-Full` compiles it exactly like a release. |
+| `…\build-installer.ps1 -Qa` | Only the build step of `push-qa.ps1`: `dist-installer\RoALT-Setup-<version>-qa.<n>.exe` and its signature. Takes `-Full` too. |
 
 > [!TIP]
 > Set `ROALT_DATA_DIR` to a scratch folder to run a build without touching your real accounts.
@@ -827,7 +828,7 @@ npm run tauri dev        # run the app with hot reload
 ├─ web/remote/             Remote dashboard (remote.roalt.dev), deployed apart from the app
 ├─ server/                 online-counter/ (Cloudflare Worker) · remote-relay/ (Remote's relay, Docker)
 ├─ installer/RoALT.iss     Inno Setup script
-├─ scripts/                build-installer.ps1 · check-i18n.mjs · check-ipc.mjs · test-*.mjs
+├─ scripts/                build-installer.ps1 · push-qa.ps1 · check-i18n.mjs · check-ipc.mjs · test-*.mjs
 ├─ docs/                   images/ · research/fixtures/ (recorded Roblox responses the tests read, no real cookies)
 └─ .github/workflows/      ci.yml · release.yml · winget.yml
 ```

@@ -78,6 +78,8 @@ pub struct Party {
     pub name: Option<String>,
     #[serde(rename = "type")]
     pub kind: Option<String>,
+    #[serde(rename = "hasVerifiedBadge", default)]
+    pub verified: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -86,6 +88,7 @@ pub struct GameDetails {
     pub root_place_id: i64,
     pub name: String,
     pub creator: String,
+    pub creator_verified: bool,
     pub playing: i64,
     pub visits: i64,
     pub max_players: i32,
@@ -354,6 +357,21 @@ pub struct Thumbnail {
     pub target_id: i64,
     pub state: String,
     /// `""` while Pending; Blocked may carry a placeholder.
+    pub image_url: Option<String>,
+}
+
+#[derive(Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct BannerRow {
+    pub universe_id: i64,
+    #[serde(default)]
+    pub thumbnails: Vec<BannerThumb>,
+}
+
+#[derive(Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct BannerThumb {
+    pub state: String,
     pub image_url: Option<String>,
 }
 

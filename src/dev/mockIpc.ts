@@ -3,7 +3,7 @@ import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import type {
   AccountInfo, AccountStatus, AccountSummary, AccountValue, ActivityEvent, BulkProgress, BulkRequest, BulkStage, Crash, Favourite, GameInfo, GameServer, GameStats, Group, Instance, LimitedItem, MacPermissions, PlayerStats, RolimonsItem,
   JoinCandidate, LaunchTarget, MultiInstanceStatus, NightReport, ParsedInput, Presence, PrivateServer, PrivateServerPage, ServerOrder, ServerPage,
-  RobloxClient, RobloxLauncher, SecurityEvent, Settings, VaultMode,
+  RobloxClient, SecurityEvent, Settings, VaultMode,
 } from "../api";
 import { LINUX_CAPS, MACOS_CAPS, WINDOWS_CAPS } from "../app/platform";
 import type { GpuAdapter } from "../bindings/GpuAdapter";
@@ -91,8 +91,8 @@ let settings: Settings = {
   adaptive: { enabled: false, background: { cpuCap: 25, eco: true, trimEveryMin: null, affinity: null } }, bandwidthKbps: 0,
   antiAfk: { enabled: false, intervalMin: 15 },
   discord: { crash: true, hang: true, memRestart: true, disconnect: true, restart: true, breaker: true, batchDone: true, launch: false, signIn: true, throttle: false, update: true, pc: false, statusEveryMin: 0, ping: "", pingLevel: "urgent", reportAt: "", vault: false, tuner: false },
-  autoUpdate: false, restartFleetForUpdates: false, stuckDetect: false, selfUpdate: true, tabLayout: "top", discordPresence: true, discordRpc: { showGame: true, showCount: true, showElapsed: true, showButtons: true, customDetails: "", customState: "", activity: "playing", statusText: "app", image: "logo", imageUrl: "", imageText: "", idleDetails: "", idleState: "", onlyInGame: false, button1Label: "", button1Url: "", button2Label: "", button2Url: "" }, onlineCount: true, news: true, restartEveryH: 0, closeAfterH: 0, showSponsor: true, signInWatch: true, refreshSessions: false, mcpAccess: "off", toggleHotkey: "", tileHotkey: "", minimizeHotkey: "", nextClientHotkey: "", prevClientHotkey: "", minimizeOnLaunch: false, microWidth: 320, microHeight: 240, tinyOnLaunch: false, panicHotkey: "", cleanLogs: false, fpsCap: 0, lowGraphics: true, skipSplash: false, seasonal: true, protectMain: true, muteOnLaunch: false, windowLayout: "off", windowTitles: "off", streamerMode: false, layoutMonitor: "", keepSpots: false, lighterRendering: true, renderFlags: { msaa: "x1", texture: "lowest", mode: "default", graySky: false, noGrass: true, lowestFrm: true, pauseVoxelizer: false },
-  askBrowserLinks: false, customFlags: {}, customFlagsScope: "global", lockPurchases: true, rolimonsValues: false,
+  autoUpdate: false, restartFleetForUpdates: false, stuckDetect: false, selfUpdate: true, tabLayout: "top", discordPresence: true, discordRpc: { showGame: true, showCount: true, showElapsed: true, showButtons: true, customDetails: "", customState: "", activity: "playing", statusText: "app", image: "logo", imageUrl: "", imageText: "", idleDetails: "", idleState: "", onlyInGame: false, button1Label: "", button1Url: "", button2Label: "", button2Url: "" }, onlineCount: true, news: true, restartEveryH: 0, closeAfterH: 0, showSponsor: true, signInWatch: true, refreshSessions: false, mcpAccess: "off", toggleHotkey: "", tileHotkey: "", minimizeHotkey: "", nextClientHotkey: "", prevClientHotkey: "", minimizeOnLaunch: false, microWidth: 320, microHeight: 240, tinyOnLaunch: false, panicHotkey: "", cleanLogs: false, fpsCap: 0, lowGraphics: true, skipSplash: false, seasonal: true, protectMain: true, muteOnLaunch: false, windowLayout: "off", windowTitles: "off", streamerMode: false, launchMonitor: "", keepSpots: false, lighterRendering: true, renderFlags: { msaa: "x1", texture: "lowest", mode: "default", graySky: false, noGrass: true, lowestFrm: true, pauseVoxelizer: false },
+  launcher: "aerozine", customFlags: {}, customFlagsScope: "global", lockPurchases: true, rolimonsValues: false,
   allowPublicNetworks: true, language: "", modsOn: true, modsAck: false, onboarded: false,
   remote: { enabled: false, pcName: "", blockOnPublicNetwork: false, relayUrl: "wss://remote.roalt.dev/ws/remote", allowViewPreviews: true, alerts: false },
   autoBackup: { everyDays: 0, keep: 5, folder: "" },
@@ -119,12 +119,6 @@ let robloxClient: RobloxClient = {
   build: "version-5e1f0c9a7d3b4e21",
   multi: new URLSearchParams(location.search).has("multiBroken") ? { state: "broken" } : { state: "ok", clients: 3 },
 };
-let launchers: RobloxLauncher[] = [
-  { kind: "roblox", name: "Roblox", path: robloxClient.path ?? "", current: false },
-  { kind: "bootstrapper", name: "Bloxstrap", path: "C:\\Users\\you\\AppData\\Local\\Bloxstrap\\Bloxstrap.exe", current: true },
-  { kind: "bootstrapper", name: "Fishstrap", path: "C:\\Users\\you\\AppData\\Local\\Fishstrap\\Fishstrap.exe", current: false },
-  { kind: "roalt", name: "RoALT", path: "C:\\Users\\you\\AppData\\Local\\Programs\\RoALT\\RoALT.exe", current: false },
-];
 const APP_VERSION: string = import.meta.env.APP_VERSION;
 const NEXT_VERSION = APP_VERSION.replace(/^(\d+)\.(\d+)\..*$/, (_, a, b) => `${a}.${Number(b) + 1}.0`);
 const DEMO = import.meta.env.MODE === "demo";
@@ -1867,16 +1861,7 @@ async function handle(cmd: string, args: Args): Promise<unknown> {
       location.reload();
       return new Promise(() => {});
     case "roblox_client":
-      return { ...robloxClient, bootstrapper: launchers.some((l) => l.current && l.kind === "bootstrapper") };
-    case "roblox_launchers":
-      return launchers.map((l) => ({ ...l }));
-    case "roblox_launcher_set": {
-      const { path } = args as { path: string };
-      if (!launchers.some((l) => l.path === path)) return fail("invalid", "That launcher isn't installed anymore. Pick another one.");
-      await sleep(300);
-      launchers = launchers.map((l) => ({ ...l, current: l.path === path }));
-      return launchers.map((l) => ({ ...l }));
-    }
+      return { ...robloxClient };
     case "roblox_install": {
       if (installing) return fail("invalid", "Roblox is already being installed.");
       if (instances.some((i) => i.state !== "exited") || strangerRunning) return fail("invalid", "Close every Roblox client first: installing Roblox ends them.");

@@ -353,7 +353,6 @@ pub fn client(s: &App) -> RobloxClient {
 
 pub fn publish(app: &AppHandle) -> RobloxClient {
     let s = app.state::<App>();
-    super::links::reclaim(&s);
     let c = client(&s);
     let mut sent = lock(&s.update.sent);
     if sent.as_ref() != Some(&c) {

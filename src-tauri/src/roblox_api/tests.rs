@@ -1116,6 +1116,7 @@ async fn games_read_the_browser_fields_leniently() {
         root_place_id: 2753915549,
         name: "Blox Fruits".into(),
         creator: "Gamer Robot Inc".into(),
+        creator_verified: true,
         playing: 193096,
         visits: 65079604670,
         max_players: 12,
@@ -1574,4 +1575,19 @@ async fn not_approved_sends_the_cookie() {
     let req = reqs.recv().unwrap();
     assert_eq!(first_line(&req), "GET /v1/not-approved HTTP/1.1");
     assert!(has(&req, "\r\ncookie: .ROBLOSECURITY=OLD\r\n"));
+}
+
+#[test]
+fn a_banner_is_the_universes_first_finished_rbxcdn_image() {
+    let json = r#"{"data":[
+        {"universeId":9,"error":null,"thumbnails":[{"targetId":1,"state":"Completed","imageUrl":"https://tr.rbxcdn.com/other/768/432/Image/Png/noFilter"}]},
+        {"universeId":383310974,"error":null,"thumbnails":[
+            {"targetId":2,"state":"Pending","imageUrl":""},
+            {"targetId":3,"state":"Completed","imageUrl":"https://tr.rbxcdn.com/180DAY-ec5a/768/432/Image/Png/noFilter","version":"TN3"}]}]}"#;
+    let rows: Data<types::BannerRow> = serde_json::from_str(json).unwrap();
+    assert_eq!(banner_of(rows, 383_310_974).as_deref(), Some("https://tr.rbxcdn.com/180DAY-ec5a/768/432/Image/Png/noFilter"));
+    let elsewhere: Data<types::BannerRow> = serde_json::from_str(r#"{"data":[{"universeId":5,"thumbnails":[{"state":"Completed","imageUrl":"https://evil.example/x.png"}]}]}"#).unwrap();
+    assert_eq!(banner_of(elsewhere, 5), None, "only Roblox's CDN");
+    let none: Data<types::BannerRow> = serde_json::from_str(r#"{"data":[{"universeId":5,"thumbnails":[]}]}"#).unwrap();
+    assert_eq!(banner_of(none, 5), None);
 }

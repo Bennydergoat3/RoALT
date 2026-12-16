@@ -46,6 +46,7 @@ sha2 = "0.10"
 base64 = "0.22"
 hex = "0.4"
 jpeg-encoder = { version = "0.6", features = ["simd"] }
+aerozine = { path = "../../Aerozine/crates/aerozine" }
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [
@@ -204,3 +205,11 @@ lto = true
 opt-level = "s"
 panic = "unwind"
 strip = true
+
+[profile.qa]
+inherits = "release"
+codegen-units = 256
+lto = false
+incremental = true
+strip = "none"
+debug = "line-tables-only"

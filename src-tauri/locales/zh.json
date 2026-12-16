@@ -251,7 +251,6 @@
   "Open that ro.blox.com link in your browser, then paste the roblox.com link it goes to.": "请在浏览器中打开该 ro.blox.com 链接，然后粘贴它跳转到的 roblox.com 链接。",
   "That ro.blox.com link wraps another ro.blox.com link.": "该 ro.blox.com 链接里包着另一个 ro.blox.com 链接。",
   "A bootstrapper (e.g. Bloxstrap) manages this Roblox install and keeps it up to date; RoALT leaves it alone.": "此 Roblox 安装由引导程序（如 Bloxstrap）管理并保持更新；RoALT 不会改动它。",
-  "That launcher isn't installed anymore. Pick another one.": "该启动器已不再安装。请选择另一个。",
   "Could not change which program opens Roblox links: {why}": "无法更改打开 Roblox 链接的程序：{why}",
   "Roblox is already being installed.": "Roblox 已在安装中。",
   "Roblox has an update, and your bootstrapper (e.g. Bloxstrap) would close every running client to install it. Close your clients first, then launch.": "Roblox 有更新，你的引导程序（如 Bloxstrap）安装时会关闭所有运行中的客户端。请先关闭客户端，然后再启动。",
@@ -565,5 +564,9 @@
   "A benchmark is already running.": "已有基准测试在运行。",
   "{name} was closed by the benchmark.": "{name} 已被基准测试关闭。",
   "The benchmark could not start.": "基准测试无法启动。",
-  "The benchmark service can't be reached.": "无法连接基准测试服务。"
+  "The benchmark service can't be reached.": "无法连接基准测试服务。",
+  "Invalid relay URL.": "中继 URL 无效。",
+  "Relay URL must use wss:// (or ws://localhost for local testing).": "中继 URL 必须使用 wss://（本地测试可用 ws://localhost）。",
+  "A custom relay's URL must end in /ws/remote.": "自建中继的 URL 必须以 /ws/remote 结尾。",
+  "Play links on the Roblox website no longer open RoALT. Launches from RoALT use Aerozine.": "Roblox 网站上的开始游戏链接不再打开 RoALT。从 RoALT 启动使用 Aerozine。"
 }

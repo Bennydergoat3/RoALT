@@ -76,7 +76,6 @@ struct ActivePairing {
     pair_id: String,
     manual_code: String,
     qr_secret: Zeroizing<[u8; 32]>,
-    qr_url: String,
     expires_at: i64,
     joiner: Option<Uuid>,
     stage: PairStage,
@@ -111,8 +110,7 @@ impl ActivePairing {
     fn new(expires_at: i64) -> Self {
         let pair_id = random_pair_id();
         let qr_secret = Zeroizing::new(random_bytes::<32>());
-        let qr_url = qr_url(&pair_id, &qr_secret);
-        Self { pair_id, manual_code: random_manual_code(), qr_secret, qr_url, expires_at, joiner: None, stage: PairStage::Open, renewals: 0 }
+        Self { pair_id, manual_code: random_manual_code(), qr_secret, expires_at, joiner: None, stage: PairStage::Open, renewals: 0 }
     }
 
     fn strand(&mut self) -> bool {
@@ -124,8 +122,20 @@ impl ActivePairing {
     }
 }
 
-fn qr_url(pair_id: &str, qr_secret: &[u8; 32]) -> String {
-    format!("{WEB_BASE_URL}#pair={pair_id}.{}", URL_SAFE_NO_PAD.encode(qr_secret))
+fn qr_url(relay_url: &str, pair_id: &str, qr_secret: &[u8; 32]) -> Option<String> {
+    Some(format!("{}#pair={pair_id}.{}", dashboard_for(relay_url)?, URL_SAFE_NO_PAD.encode(qr_secret)))
+}
+
+fn dashboard_for(relay_url: &str) -> Option<String> {
+    if is_official_relay(relay_url) {
+        return Some(WEB_BASE_URL.into());
+    }
+    let u = url::Url::parse(relay_url).ok().filter(|u| u.scheme() == "wss")?;
+    let host = u.host_str()?;
+    Some(match u.port() {
+        Some(port) => format!("https://{host}:{port}/"),
+        None => format!("https://{host}/"),
+    })
 }
 
 struct ViewerSession {
@@ -383,28 +393,28 @@ fn is_official_relay(relay_url: &str) -> bool {
     relay_url == RemoteSettings::default().relay_url
 }
 
-pub const CUSTOM_RELAY: bool = cfg!(debug_assertions) || option_env!("ROALT_DEV").is_some();
-
 pub fn validate_relay_url(raw: &str) -> Result<String> {
-    relay_url_for(raw, CUSTOM_RELAY)
-}
-
-fn relay_url_for(raw: &str, custom: bool) -> Result<String> {
     let s = raw.trim();
-    if !custom || s.is_empty() || s == LEGACY_RELAY_URL {
+    if s.is_empty() || s == LEGACY_RELAY_URL {
         return Ok(RemoteSettings::default().relay_url);
     }
-    let u = url::Url::parse(s).map_err(|_| AppError::Invalid("Invalid relay URL.".into()))?;
+    let u = url::Url::parse(s).map_err(|_| AppError::Invalid(tr!("Invalid relay URL.")))?;
     let host = u.host_str().unwrap_or("");
+    if host == "remote.roalt.dev" {
+        return Ok(RemoteSettings::default().relay_url);
+    }
     let ok = match u.scheme() {
         "wss" => !host.is_empty(),
-        "ws" => host == "localhost" || host == "127.0.0.1" || host == "::1",
+        "ws" => host == "localhost" || host == "127.0.0.1" || host == "[::1]",
         _ => false,
     };
     if !ok {
-        return Err(AppError::Invalid("Relay URL must use wss:// (or ws://localhost for local testing).".into()));
+        return Err(AppError::Invalid(tr!("Relay URL must use wss:// (or ws://localhost for local testing).")));
     }
-    Ok(s.to_owned())
+    if u.scheme() == "wss" && (u.path() != "/ws/remote" || u.query().is_some() || u.fragment().is_some()) {
+        return Err(AppError::Invalid(tr!("A custom relay's URL must end in /ws/remote.")));
+    }
+    Ok(u.into())
 }
 
 fn load_or_create_identity(s: &App) -> Result<PcIdentity> {
@@ -437,6 +447,7 @@ fn emit_changed(app: &AppHandle) {
 pub fn status(app: &AppHandle) -> Result<RemoteStatus> {
     let s = app.state::<App>();
     let settings = s.db.settings()?;
+    let relay_url = validate_relay_url(&settings.remote.relay_url).unwrap_or_else(|_| settings.remote.relay_url.clone());
     let rows = s.db.remote_devices()?;
     let pending = s.db.remote_pending_ids()?;
     let pushes = s.db.remote_device_pushes()?;
@@ -462,7 +473,7 @@ pub fn status(app: &AppHandle) -> Result<RemoteStatus> {
 
     let pairing = g.pairing.as_ref().filter(|p| p.expires_at > now_ms()).map(|p| RemotePairSession {
         pair_id: p.pair_id.clone(),
-        qr_url: p.qr_url.clone(),
+        qr_url: qr_url(&relay_url, &p.pair_id, &p.qr_secret),
         manual_code: p.manual_code.clone(),
         expires_at: p.expires_at,
         pending: match (&p.stage, p.joiner) {
@@ -489,13 +500,12 @@ pub fn status(app: &AppHandle) -> Result<RemoteStatus> {
         state: g.state,
         pc_id: g.pc_id.map(|u| u.to_string()),
         pc_name: effective_pc_name(&settings.remote),
-        relay_url: validate_relay_url(&settings.remote.relay_url).unwrap_or(settings.remote.relay_url),
+        relay_url,
         error: g.error.clone(),
         devices,
         active_viewers: g.connected_viewers.len() as u32,
         watching: g.watching,
         paused: g.paused,
-        custom_relay: CUSTOM_RELAY,
         pairing,
     })
 }
@@ -509,7 +519,7 @@ pub fn pair_start(app: &AppHandle) -> Result<RemotePairSession> {
     if s.db.remote_devices()?.len() >= MAX_DEVICES {
         return Err(AppError::Invalid(TOO_MANY_DEVICES.into()));
     }
-    validate_relay_url(&settings.remote.relay_url)?;
+    let relay_url = validate_relay_url(&settings.remote.relay_url)?;
     let _ = load_or_create_identity(&s)?;
     if !settings.remote.enabled {
         let mut next = settings.remote.clone();
@@ -520,7 +530,7 @@ pub fn pair_start(app: &AppHandle) -> Result<RemotePairSession> {
     let pairing = ActivePairing::new(now_ms() + PAIR_DURATION_MS);
     let session = RemotePairSession {
         pair_id: pairing.pair_id.clone(),
-        qr_url: pairing.qr_url.clone(),
+        qr_url: qr_url(&relay_url, &pairing.pair_id, &pairing.qr_secret),
         manual_code: pairing.manual_code.clone(),
         expires_at: pairing.expires_at,
         pending: None,
@@ -2106,7 +2116,16 @@ mod pairing_tests {
     #[test]
     fn the_qr_link_carries_only_the_pairing_in_its_fragment() {
         let secret = [7u8; 32];
-        assert_eq!(qr_url(PAIR_ID, &secret), format!("{WEB_BASE_URL}#pair={PAIR_ID}.{}", URL_SAFE_NO_PAD.encode(secret)));
+        let official = RemoteSettings::default().relay_url;
+        assert_eq!(qr_url(&official, PAIR_ID, &secret), Some(format!("{WEB_BASE_URL}#pair={PAIR_ID}.{}", URL_SAFE_NO_PAD.encode(secret))));
+    }
+
+    #[test]
+    fn a_custom_relay_pairs_through_the_dashboard_on_its_own_host() {
+        assert_eq!(dashboard_for("wss://relay.example/ws/remote").as_deref(), Some("https://relay.example/"));
+        assert_eq!(dashboard_for("wss://relay.example:8443/x?y=1").as_deref(), Some("https://relay.example:8443/"));
+        assert_eq!(dashboard_for("wss://[::1]:9000/ws").as_deref(), Some("https://[::1]:9000/"));
+        assert_eq!(dashboard_for("ws://localhost:8788/ws/remote"), None);
     }
 
     const INTEROP_ENROLLED_BLOB: &str = "7A_-ncL568EkElXtV89LuIgN9NvikzBf5BaJNHNBemUXuhT_ka4CTkJx0VYJocs";
@@ -2305,11 +2324,16 @@ mod session_tests {
     }
 
     #[test]
-    fn a_release_build_always_uses_the_official_relay() {
+    fn every_build_takes_a_custom_wss_relay() {
+        assert_eq!(validate_relay_url(" wss://relay.example/ws/remote ").unwrap(), "wss://relay.example/ws/remote");
+        assert_eq!(validate_relay_url("ws://127.0.0.1:8788/ws/remote").unwrap(), "ws://127.0.0.1:8788/ws/remote");
+        assert!(validate_relay_url("https://relay.example/ws").is_err());
+        assert!(validate_relay_url("wss://relay.example/custom").is_err());
+        assert_eq!(validate_relay_url("WSS://Relay.Example/ws/remote").unwrap(), "wss://relay.example/ws/remote");
+        assert_eq!(validate_relay_url("ws://[::1]:8788/ws/remote").unwrap(), "ws://[::1]:8788/ws/remote");
         let default = RemoteSettings::default().relay_url;
-        assert_eq!(relay_url_for("wss://relay.example/ws", false).unwrap(), default);
-        assert_eq!(relay_url_for("ws://relay.example/ws", false).unwrap(), default);
-        assert_eq!(relay_url_for("wss://relay.example/ws", true).unwrap(), "wss://relay.example/ws");
+        assert_eq!(validate_relay_url("WSS://Remote.roalt.dev/ws/remote/").unwrap(), default);
+        assert!(validate_relay_url("not a url").is_err());
     }
 
     #[test]

@@ -85,7 +85,6 @@ import type { NetworkStatus } from "./bindings/NetworkStatus";
 import type { Extras } from "./bindings/Extras";
 import type { News } from "./bindings/News";
 import type { RobloxClient } from "./bindings/RobloxClient";
-import type { RobloxLauncher } from "./bindings/RobloxLauncher";
 import type { ServerOrder } from "./bindings/ServerOrder";
 import type { ServerPage } from "./bindings/ServerPage";
 import type { MonitorInfo } from "./bindings/MonitorInfo";
@@ -112,7 +111,7 @@ import type { RemoteStatus } from "./bindings/RemoteStatus";
 export type {
   AccountInfo, AccountPresence, Headshot,
   Favourite, JoinCandidate, LaunchInfo, LaunchTarget, ParsedInput, UserRef,
-  ActivityEvent, BandwidthStatus, ClientMetrics, FrameTiming, OwnUsage, Crash, Insight, DiscordStatus, Instance, MultiInstanceStatus, BulkProgress, BulkRequest, ServerOrder, ServerPage, GameInfo, PrivateServerPage, RobloxClient, RobloxLauncher,
+  ActivityEvent, BandwidthStatus, ClientMetrics, FrameTiming, OwnUsage, Crash, Insight, DiscordStatus, Instance, MultiInstanceStatus, BulkProgress, BulkRequest, ServerOrder, ServerPage, GameInfo, PrivateServerPage, RobloxClient,
   AccountPatch, AccountSummary, ConflictPolicy, ErrorPayload, Group,
   ImportReport, InstallProgress, MacPermissions, PlatformCaps, PlatformOs, Settings, SettingsPatch, VaultMode, VaultStatus,
   RemoteDevice, RemotePairPending, RemotePairSession, RemoteRole, RemoteState,
@@ -375,8 +374,6 @@ export const api = {
 
   robloxClient: () => invoke<RobloxClient>("roblox_client"),
   robloxInstall: () => invoke<RobloxClient>("roblox_install"),
-  robloxLaunchers: () => invoke<RobloxLauncher[]>("roblox_launchers"),
-  robloxLauncherSet: (path: string) => invoke<RobloxLauncher[]>("roblox_launcher_set", { path }),
   news: () => invoke<News>("news"),
   extras: () => invoke<Extras>("extras"),
   onlinePing: () => invoke<Online | null>("online_ping"),

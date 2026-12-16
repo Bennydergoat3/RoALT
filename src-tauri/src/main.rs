@@ -583,11 +583,17 @@ Restart RoALT to try again.", why = e.message()))?;
     self_update::spawn(app.handle().clone());
     qa::spawn(app.handle().clone());
     app.manage(splash::Pending::default());
+    if launcher::links::give_back(&app.state::<App>()) {
+        let handle = app.handle().clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            commands::notice(&handle, false, tr!("Play links on the Roblox website no longer open RoALT. Launches from RoALT use Aerozine."));
+        });
+    }
     if quiet {
         // WebView2 starting alongside the client nearly doubled its start-up.
         let (handle, dir, skip, seasonal) = (app.handle().clone(), data_dir.to_owned(), settings.skip_splash, settings.seasonal);
         tauri::async_runtime::spawn(async move {
-            launcher::links::started().await;
             if let Err(message) = main_window(&handle, &dir, skip, seasonal, true) {
                 fatal(&message);
             }
@@ -998,8 +1004,6 @@ fn main() {
             commands::target_place,
             commands::roblox_client,
             commands::roblox_install,
-            commands::roblox_launchers,
-            commands::roblox_launcher_set,
             commands::news,
             commands::extras,
             commands::online_ping,

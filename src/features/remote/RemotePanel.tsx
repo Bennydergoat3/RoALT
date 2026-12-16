@@ -6,14 +6,16 @@ import { qk, useRemote, useSetSettings, useSettings } from "../../data";
 import { t } from "../../i18n";
 import { Button } from "../../ui/Button";
 import { Segmented, Switch } from "../../ui/controls";
-import { ConfirmDialog } from "../../ui/Dialog";
 import { Input } from "../../ui/Field";
 import { StatusPill } from "../../ui/Status";
 import { toast, toastError } from "../../ui/Toast";
 import { ago } from "../accounts/shared";
 import { RiskTag } from "../settings/kit/RiskTag";
 import { SettingSection } from "../settings/kit/SettingSection";
+import { requestNavigation } from "../../app/navigation";
+import { hostOf, OFFICIAL_RELAY } from "../settings/rows/developer";
 import { PairDialog } from "./PairDialog";
+
 
 function statusLabel(state: RemoteState, active: number, error: string | null, paused: boolean): { text: string; tone: "on" | "warn" | "err" | "off" } {
   if (paused && state !== "off") return { text: t("remote.status.pausedByUser"), tone: "warn" };
@@ -40,17 +42,13 @@ export function RemotePanel({ block }: { block?: string }) {
   const remote = useRemote().data;
 
   const [pcName, setPcName] = useState("");
-  const [relayUrl, setRelayUrl] = useState("");
-  const [showAdvanced, setShowAdvanced] = useState(false);
   const [pairOpen, setPairOpen] = useState(false);
   const [startingPair, setStartingPair] = useState(false);
-  const [confirmRelay, setConfirmRelay] = useState(false);
 
   useEffect(() => {
     if (!settings) return;
     setPcName(settings.remote.pcName);
-    setRelayUrl(settings.remote.relayUrl);
-  }, [settings?.remote.pcName, settings?.remote.relayUrl]);
+  }, [settings?.remote.pcName]);
 
   useEffect(() => {
     if (pairOpen && remote && !remote.pairing && !startingPair) {
@@ -178,32 +176,22 @@ export function RemotePanel({ block }: { block?: string }) {
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, paddingTop: 4 }}>
           <div style={{ fontSize: 13, fontWeight: 600, color: "var(--fg)" }}>{t("remote.devices", { n: remote?.devices.length ?? 0 })}</div>
           <div style={{ display: "flex", gap: 8 }}>
-            {remote?.customRelay && (
-              <Button size="sm" onClick={() => setShowAdvanced((v) => !v)}>
-                {showAdvanced ? t("remote.relayHide") : t("remote.relay")}
-              </Button>
-            )}
             <Button size="sm" variant="primary" onClick={() => void startPair()}>
               {t("remote.pair")}
             </Button>
           </div>
         </div>
 
-        {showAdvanced && remote?.customRelay && (
-          <div className="remote-field">
-            <label htmlFor="remote-relay-url">{t("remote.relayLabel")}</label>
-            <div style={{ display: "flex", gap: 8 }}>
-              <Input id="remote-relay-url" value={relayUrl} onChange={(e) => setRelayUrl(e.target.value)} />
-              <Button size="sm" onClick={() => setConfirmRelay(true)} disabled={relayUrl.trim() === r.relayUrl}>
-                {t("common.save")}
-              </Button>
-            </div>
+        {r.relayUrl !== OFFICIAL_RELAY && (
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, fontSize: 12.5, color: "var(--fg-2)" }}>
+            <span>{t("remote.ownRelay", { host: hostOf(r.relayUrl) })}</span>
+            <Button size="sm" onClick={() => requestNavigation("settings", "developer")}>{t("remote.ownRelayChange")}</Button>
           </div>
         )}
 
         <div className="remote-devices">
           {!remote || remote.devices.length === 0 ? (
-            <div style={{ fontSize: 12.5, color: "var(--fg-3)", padding: "6px 0" }}>{t("remote.none")}</div>
+            <div style={{ fontSize: 12.5, color: "var(--fg-3)", padding: "6px 0" }}>{t("remote.none", { host: hostOf(r.relayUrl) })}</div>
           ) : (
             remote.devices.map((d) => (
               <div key={d.id} className="remote-device">
@@ -241,17 +229,6 @@ export function RemotePanel({ block }: { block?: string }) {
       </div>
 
       <PairDialog open={pairOpen} session={remote?.pairing ?? null} connected={remote?.state === "connected"} onClose={() => setPairOpen(false)} />
-      <ConfirmDialog
-        open={confirmRelay}
-        onClose={() => setConfirmRelay(false)}
-        onConfirm={() => {
-          setConfirmRelay(false);
-          saveRemote({ relayUrl: relayUrl.trim() });
-        }}
-        title={t("remote.relayConfirmTitle")}
-        text={t("remote.relayConfirmText", { url: relayUrl.trim() || "wss://remote.roalt.dev/ws/remote" })}
-        confirmLabel={t("remote.relayConfirm")}
-      />
     </SettingSection>
   );
 }

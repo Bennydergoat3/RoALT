@@ -5,6 +5,7 @@ import { t } from "../../i18n";
 import { Button } from "../../ui/Button";
 import { Segmented } from "../../ui/controls";
 import { Dialog } from "../../ui/Dialog";
+import { hostOf } from "../settings/rows/developer";
 import { toast, toastError } from "../../ui/Toast";
 
 function QrSvg({ value, size = 200 }: { value: string; size?: number }) {
@@ -166,10 +167,14 @@ export function PairDialog({
             <div role="note" className="notice" data-tone="attention">
               {t("remote.warnShare")}
             </div>
-            <div className="remote-qr-box">
-              <QrSvg value={session.qrUrl} size={196} />
+            {session.qrUrl && (
+              <div className="remote-qr-box">
+                <QrSvg value={session.qrUrl} size={196} />
+              </div>
+            )}
+            <div style={{ fontSize: 13, color: "var(--fg-2)", textAlign: "center" }}>
+              {session.qrUrl ? t("remote.scan", { host: hostOf(session.qrUrl) }) : t("remote.codeOnly")}
             </div>
-            <div style={{ fontSize: 13, color: "var(--fg-2)", textAlign: "center" }}>{t("remote.scan")}</div>
             <div className="remote-code-box">
               <span>{session.manualCode}</span>
               <Button size="sm" onClick={() => void copyCode()}>

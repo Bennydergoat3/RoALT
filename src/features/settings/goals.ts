@@ -11,13 +11,13 @@ const LISTED: readonly Goal[] = [
   },
   {
     id: "online", icon: "refresh", title: "settings.goal.online", say: "settings.goal.onlineSay",
-    start: ["autoRejoin", "autoRestart", "antiAfk"], tune: ["closeToTray", "breaker", "restartEvery", "closeAfter", "memRestart", "signInWatch", "refreshSessions", "stayAwake", "stuckDetect", "mcp"], links: ["acct.bringBack", "acct.sameServer", "client.antiAfk"],
+    start: ["autoRejoin", "autoRestart", "antiAfk"], tune: ["closeToTray", "breaker", "restartEvery", "closeAfter", "memRestart", "signInWatch", "refreshSessions", "stayAwake", "stuckDetect"], links: ["acct.bringBack", "acct.sameServer", "client.antiAfk"],
     end: ["remote"],
   },
   { id: "stop", icon: "stop", title: "settings.goal.stop", say: "settings.goal.stopSay", start: ["panic"], tune: ["closeGrace", "shutdown", "closeAt"], links: [] },
   {
     id: "roblox", icon: "rocket", title: "settings.goal.roblox", say: "settings.goal.robloxSay",
-    start: ["client", "autoUpdate"], tune: ["defaultLauncher", "askBrowserLinks", "browserData", "cleanLogs", "restartFleet"], links: ["mods.on"],
+    start: ["client", "autoUpdate"], tune: ["launcher", "browserData", "cleanLogs", "restartFleet"], links: ["mods.on"],
   },
   {
     id: "lighter", icon: "gauge", title: "settings.goal.lighter", say: "settings.goal.lighterSay",
@@ -41,6 +41,7 @@ const LISTED: readonly Goal[] = [
     start: [], tune: [], links: ["presence", "webhook", "ev.crash", "ev.disconnect", "statusSummary", "reportAt", "acct.discordMuted"],
   },
   { id: "keys", icon: "keyboard", title: "settings.goal.keys", say: "settings.goal.keysSay", start: ["keyToggle", "keyTile", "keyMinimize", "keyNextClient", "keyPrevClient"], tune: [], links: [], end: ["keys"] },
+  { id: "build", icon: "terminal", title: "settings.goal.build", say: "settings.goal.buildSay", start: ["mcp"], tune: ["devApi", "relay"], links: [] },
   { id: "about", icon: "info", title: "settings.goal.about", say: "settings.goal.aboutSay", start: ["selfUpdate"], tune: ["releaseChannel", "onlineCount", "news", "showSponsor", "rolimons", "verifyCopy", "requests", "version", "replayTour", "support"], links: [] },
 ];
 

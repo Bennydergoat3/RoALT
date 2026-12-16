@@ -3,4 +3,4 @@ import type { RemoteDevice } from "./RemoteDevice";
 import type { RemotePairSession } from "./RemotePairSession";
 import type { RemoteState } from "./RemoteState";
 
-export type RemoteStatus = { state: RemoteState, pcId: string | null, pcName: string, relayUrl: string, error: string | null, devices: Array<RemoteDevice>, activeViewers: number, watching: number, paused: boolean, pairing: RemotePairSession | null, customRelay: boolean, };
+export type RemoteStatus = { state: RemoteState, pcId: string | null, pcName: string, relayUrl: string, error: string | null, devices: Array<RemoteDevice>, activeViewers: number, watching: number, paused: boolean, pairing: RemotePairSession | null, };

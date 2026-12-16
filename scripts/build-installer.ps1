@@ -13,12 +13,16 @@
 .PARAMETER Qa
   A build for the QA channel: version <Base>-qa.<N>, signed with the QA key (scripts\qa-key.ps1) as
   dist-installer\RoALT-Setup-<Base>-qa.<N>.exe and .exe.sig, symbols in installers\. N follows the
-  QA build on the server. Publish it with scripts\publish-qa.ps1. Refused in CI.
+  QA build on the server. Compiled with the quick "qa" Cargo profile. Publish it with
+  scripts\publish-qa.ps1, or build and publish in one go with scripts\push-qa.ps1. Refused in CI.
+
+.PARAMETER Full
+  With -Qa: compile it exactly like a release. Slow; for speed comparisons and the last QA round.
 
 .PARAMETER Base
   With -Qa: the version the QA build leads up to. Default: the minor after src-tauri\tauri.conf.json's.
 #>
-param([switch]$Dev, [switch]$Onboarding, [switch]$Qa, [string]$Base)
+param([switch]$Dev, [switch]$Onboarding, [switch]$Qa, [switch]$Full, [string]$Base)
 $indev = $Dev -or $Onboarding
 
 $ErrorActionPreference = 'Stop'
@@ -41,20 +45,13 @@ function Invoke-Native([string]$Exe, [string[]]$Arguments, [string]$Fix) {
 
 if (@($Dev, $Onboarding, $Qa | Where-Object { $_ }).Count -gt 1) { Stop-Build '-Dev, -Onboarding and -Qa are separate builds' 'pass one of them' }
 if ($Base -and -not $Qa) { Stop-Build '-Base only goes with -Qa' 'add -Qa, or drop -Base' }
+if ($Full -and -not $Qa) { Stop-Build '-Full only goes with -Qa' 'add -Qa: every other build is already full' }
 if ($Qa -and $env:CI) { Stop-Build 'QA builds are never made in CI: the repo is public and QA code must not leave this PC' 'run it locally' }
 
-$versionFiles = @(
-    @("$root\src-tauri\tauri.conf.json", '(?m)^(\s*"version":\s*")[^"]+'),
-    @("$root\src-tauri\Cargo.toml", '(?ms)(^\[package\].*?^version\s*=\s*")[^"]+'),
-    @("$root\src-tauri\Cargo.lock", '(?m)^(name = "roalt"\r?\nversion = ")[^"]+')
-)
 $version = (Get-Content -Raw "$root\src-tauri\tauri.conf.json" | ConvertFrom-Json).version
 $npmVersion = (Get-Content -Raw "$root\package.json" | ConvertFrom-Json).version
 $cargoVersion = [regex]::Match((Get-Content -Raw "$root\src-tauri\Cargo.toml"), '(?ms)^\[package\].*?^version\s*=\s*"([^"]+)"').Groups[1].Value
 if (-not $version) { Stop-Build 'src-tauri\tauri.conf.json has no version' 'add "version": "x.y.z" to it' }
-if ($version -match '-qa\.' -or $cargoVersion -match '-qa\.') {
-    Stop-Build "a QA version ($version / $cargoVersion) was left in the repo, likely by an interrupted -Qa build" 'set src-tauri\tauri.conf.json, src-tauri\Cargo.toml and src-tauri\Cargo.lock back to package.json''s version'
-}
 if ($npmVersion -ne $version -or $cargoVersion -ne $version) {
     Stop-Build "versions differ: src-tauri\tauri.conf.json $version, package.json $npmVersion, src-tauri\Cargo.toml $cargoVersion" 'set all three to the same version'
 }
@@ -99,7 +96,7 @@ if (-not $perl) { Stop-Build 'Strawberry Perl was not found (OpenSSL, for the en
 $env:PATH = "$perl;$env:PATH"
 
 $symbols = $indev -or $Qa
-Write-Host "Building RoALT $version (release$(if ($Onboarding) { ', onboarding replay' } elseif ($Qa) { ', QA' }))"
+Write-Host "Building RoALT $version ($(if ($Qa -and -not $Full) { 'quick' } else { 'release' })$(if ($Onboarding) { ', onboarding replay' } elseif ($Qa) { ', QA' }))"
 $env:ROALT_DEV = if ($indev) { '1' } else { $null }
 $env:ROALT_QA = if ($Qa) { '1' } else { $null }
 $env:VITE_ROALT_QA = if ($Qa) { '1' } else { $null }
@@ -107,30 +104,30 @@ $env:VITE_ROALT_ONBOARDING = if ($Onboarding) { '1' } else { $null }
 # LTO internalizes functions: only debug info in the PDB names them in a watchdog stack.
 $env:CARGO_PROFILE_RELEASE_STRIP = if ($symbols) { 'none' } else { $null }
 $env:CARGO_PROFILE_RELEASE_DEBUG = if ($symbols) { 'line-tables-only' } else { $null }
-$originals = @{}
+$env:ROALT_QA_VERSION = if ($Qa) { $version } else { $null }
+$cargoProfile = if ($Qa -and -not $Full) { 'qa' } else { 'release' }
+$tauriArgs = @('run', 'tauri', 'build', '--', '--no-bundle')
+$config = Join-Path ([IO.Path]::GetTempPath()) "roalt-qa-config-$PID.json"
 Push-Location $root
 try {
     if ($Qa) {
-        foreach ($f in $versionFiles) {
-            $text = [IO.File]::ReadAllText($f[0])
-            $re = [regex]$f[1]
-            if (-not $re.IsMatch($text)) { Stop-Build "no version found in $($f[0])" 'check the file' }
-            $originals[$f[0]] = [IO.File]::ReadAllBytes($f[0])
-            [IO.File]::WriteAllText($f[0], $re.Replace($text, "`${1}$version", 1))
-        }
+        [IO.File]::WriteAllText($config, (@{ version = $version } | ConvertTo-Json -Compress))
+        $tauriArgs += @('--config', $config)
     }
+    $cargoArgs = @('--', '--locked')
+    if ($cargoProfile -ne 'release') { $cargoArgs += @('--profile', $cargoProfile) }
     if (-not (Test-Path node_modules)) {
         Invoke-Native npm.cmd @('ci') 'check your network connection; if npm says package-lock.json is out of sync, run npm install. Then run this again'
     }
-    Invoke-Native npm.cmd @('run', 'tauri', 'build', '--', '--no-bundle', '--', '--locked') 'fix the build error above, then run this again'
+    Invoke-Native npm.cmd ($tauriArgs + $cargoArgs) 'fix the build error above, then run this again'
 } finally {
-    foreach ($path in $originals.Keys) { [IO.File]::WriteAllBytes($path, $originals[$path]) }
+    Remove-Item $config -ErrorAction SilentlyContinue
     Pop-Location
 }
 
 $meta = & cargo metadata --no-deps --format-version 1 --manifest-path "$root\src-tauri\Cargo.toml" | ConvertFrom-Json
 if ($LASTEXITCODE -ne 0) { Stop-Build 'cargo metadata failed' 'run it yourself to see why' }
-$exe = Join-Path $meta.target_directory 'release\roalt.exe'
+$exe = Join-Path $meta.target_directory "$cargoProfile\roalt.exe"
 
 Write-Host 'Compiling the installer'
 $isccArgs = @('/Q', "/DAppVersion=$version", "/DAppNumVersion=$($version -replace '[-+].*$','')", "/DAppExe=$exe", "$root\installer\RoALT.iss")

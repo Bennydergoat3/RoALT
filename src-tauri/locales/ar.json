@@ -251,7 +251,6 @@
   "Open that ro.blox.com link in your browser, then paste the roblox.com link it goes to.": "افتح رابط ro.blox.com هذا في متصفحك، ثم الصق رابط roblox.com الذي يقود إليه.",
   "That ro.blox.com link wraps another ro.blox.com link.": "رابط ro.blox.com هذا يغلّف رابط ro.blox.com آخر.",
   "A bootstrapper (e.g. Bloxstrap) manages this Roblox install and keeps it up to date; RoALT leaves it alone.": "يدير مشغّل وسيط (مثل Bloxstrap) تثبيت Roblox هذا ويبقيه محدَّثًا؛ ولا يتدخل فيه RoALT.",
-  "That launcher isn't installed anymore. Pick another one.": "لم يعد هذا المشغّل مثبّتًا. اختر مشغّلًا آخر.",
   "Could not change which program opens Roblox links: {why}": "تعذّر تغيير البرنامج الذي يفتح روابط Roblox: {why}",
   "Roblox is already being installed.": "Roblox قيد التثبيت بالفعل.",
   "Roblox has an update, and your bootstrapper (e.g. Bloxstrap) would close every running client to install it. Close your clients first, then launch.": "يتوفر تحديث لـ Roblox، وسيغلق مشغّل وسيط لديك (مثل Bloxstrap) كل عميل عامل لتثبيته. أغلق عملاءك أولًا، ثم شغّل.",
@@ -650,5 +649,9 @@
   "A benchmark is already running.": "يوجد اختبار سعة قيد التشغيل بالفعل.",
   "{name} was closed by the benchmark.": "أغلق اختبار السعة {name}.",
   "The benchmark could not start.": "تعذّر بدء اختبار السعة.",
-  "The benchmark service can't be reached.": "تعذّر الوصول إلى خدمة اختبار السعة."
+  "The benchmark service can't be reached.": "تعذّر الوصول إلى خدمة اختبار السعة.",
+  "Invalid relay URL.": "عنوان المُرحّل غير صالح.",
+  "Relay URL must use wss:// (or ws://localhost for local testing).": "يجب أن يستخدم عنوان المُرحّل wss:// (أو ws://localhost للاختبار المحلي).",
+  "A custom relay's URL must end in /ws/remote.": "يجب أن ينتهي عنوان مُرحّلك الخاص بـ /ws/remote.",
+  "Play links on the Roblox website no longer open RoALT. Launches from RoALT use Aerozine.": "روابط اللعب في موقع Roblox لم تعد تفتح RoALT. التشغيل من RoALT يستخدم Aerozine."
 }

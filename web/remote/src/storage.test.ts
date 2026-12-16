@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { generateIdentityKeyPair } from "./crypto";
-import { devicesReplacedBy, fallBackStale, UNCONFIRMED_FALLBACK_MS, type PairedPc } from "./storage";
+import { devicesReplacedBy, fallBackStale, relayFor, UNCONFIRMED_FALLBACK_MS, type PairedPc } from "./storage";
 
 const keyPair = {} as CryptoKeyPair;
 const pc = (over: Partial<PairedPc>): PairedPc => ({
@@ -149,5 +149,24 @@ describe("paired PC storage", () => {
     await expect(storage.loadPairedPcs()).rejects.toThrow(/other tab/);
     vi.stubGlobal("indexedDB", fakeIndexedDb());
     expect(await storage.loadPairedPcs()).toEqual([]);
+  });
+});
+
+describe("default relay", () => {
+  const at = (host: string, search = "") => ({ host, hostname: host.replace(/:\d+$/, ""), search });
+
+  it("keeps the hosted dashboard on the official relay", () => {
+    expect(relayFor(at("remote.roalt.dev", "?relay=wss://evil.example/ws"))).toBe("wss://remote.roalt.dev/ws/remote");
+  });
+
+  it("uses the relay on a self-hosted dashboard's own host", () => {
+    expect(relayFor(at("relay.example:8443"))).toBe("wss://relay.example:8443/ws/remote");
+    expect(relayFor(at("relay.example", "?relay=wss://other.example/r"))).toBe("wss://other.example/r");
+    expect(relayFor(at("relay.example", "?relay=http://bad.example"))).toBe("wss://relay.example/ws/remote");
+  });
+
+  it("keeps the local dev defaults", () => {
+    expect(relayFor(at("localhost:5175"))).toBe("ws://127.0.0.1:8788/ws/remote");
+    expect(relayFor(at("127.0.0.1:5175", "?relay=ws://localhost:9000/ws/remote"))).toBe("ws://localhost:9000/ws/remote");
   });
 });

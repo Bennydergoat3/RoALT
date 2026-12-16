@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { defaultRelayUrl, detectDeviceLabel, isLocalDashboard, type PairedPc } from "../storage";
+import { defaultRelayUrl, detectDeviceLabel, isOfficialDashboard, type PairedPc } from "../storage";
 import { pairWithManualCode, pairWithQr, type PairOffer } from "../transport";
 import { nameKey } from "../validate";
 
@@ -216,7 +216,7 @@ export function PairView({
                 />
               </div>
 
-              {isLocalDashboard() && (
+              {!isOfficialDashboard() && (
                 <div>
                   <button type="button" onClick={() => setShowRelay((v) => !v)} className="text-[13px] text-[#55554f] hover:text-[#111]">
                     {showRelay ? "Hide relay URL" : "Custom relay URL…"}

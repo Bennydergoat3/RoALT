@@ -205,22 +205,6 @@ pub fn roblox_own() -> Option<PathBuf> {
     None
 }
 
-pub fn bootstrappers() -> Vec<PathBuf> {
-    let mut out = Vec::new();
-    if let Some(loader) = cordial_loader() {
-        out.push(loader);
-    } else if let Some(cli) = in_path("cordial") {
-        out.push(cli);
-    }
-    if flatpak_installed(CORDIAL_FLATPAK_ID) {
-        out.push(PathBuf::from(CORDIAL_SENTINEL));
-    }
-    if flatpak_installed(SOBER_FLATPAK_ID) {
-        out.push(PathBuf::from(SOBER_SENTINEL));
-    }
-    out
-}
-
 pub fn find() -> Result<ClientExe> {
     if let Some(path) = roblox_own() {
         return Ok(ClientExe { path, bootstrapper: true });
@@ -253,23 +237,10 @@ pub fn handler() -> Option<PathBuf> {
     Some(PathBuf::from(desktop))
 }
 
-pub fn is_roblox(path: &Path) -> bool {
-    let s = path.to_string_lossy().to_ascii_lowercase();
-    s == SOBER_SENTINEL
-        || s == CORDIAL_SENTINEL
-        || s.contains("sober")
-        || s.contains("cordial")
-        || s.contains("roblox")
-}
-
 pub fn is_roalt(path: &Path) -> bool {
     path.file_name()
         .and_then(|n| n.to_str())
         .is_some_and(|n| n.eq_ignore_ascii_case("roalt") || n.to_ascii_lowercase().starts_with("roalt-"))
-}
-
-pub fn same_path(a: &Path, b: &Path) -> bool {
-    a == b
 }
 
 pub fn managed_by_bootstrapper(_exe: &ClientExe) -> bool {

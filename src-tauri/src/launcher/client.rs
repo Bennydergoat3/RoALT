@@ -133,17 +133,6 @@ mod win_impl {
             .or_else(|| newest(versions_dirs().iter().flat_map(|d| players_in(d)).filter(|(p, _)| own(p))))
     }
 
-    pub fn bootstrappers() -> Vec<PathBuf> {
-        let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
-        BOOTSTRAPPERS
-            .iter()
-            .filter_map(|b| {
-                let installed = reg_string(HKEY_CURRENT_USER, &format!(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{b}"), Some("InstallLocation")).map(unquote);
-                installed.into_iter().chain(local.as_ref().map(|l| l.join(b))).map(|d| d.join(format!("{b}.exe"))).find(|p| p.is_file())
-            })
-            .collect()
-    }
-
     // The Microsoft Store build can't be started with a launch URI.
     pub(super) fn in_store(path: &Path) -> bool {
         path.components().any(|c| c.as_os_str().eq_ignore_ascii_case("WindowsApps"))
@@ -331,8 +320,6 @@ pub use win_impl::*;
 mod mac_impl {
     use super::*;
 
-    const BOOTSTRAPPERS: [&str; 2] = ["AppleBlox.app", "Froststrap.app"];
-
     fn app_roots() -> Vec<PathBuf> {
         let mut dirs = vec![PathBuf::from("/Applications")];
         if let Some(h) = crate::platform::home_dir() {
@@ -365,14 +352,6 @@ mod mac_impl {
             .find_map(|app| player_in_bundle(&app))
     }
 
-    pub fn bootstrappers() -> Vec<PathBuf> {
-        app_roots()
-            .into_iter()
-            .flat_map(|d| BOOTSTRAPPERS.iter().map(move |b| d.join(b)))
-            .filter(|p| p.is_dir())
-            .collect()
-    }
-
     pub fn find() -> Result<ClientExe> {
         if let Some(path) = roblox_own() {
             return Ok(ClientExe { path, bootstrapper: false });
@@ -392,18 +371,9 @@ mod mac_impl {
         player_in_bundle(&pb).or(Some(pb))
     }
 
-    pub fn is_roblox(path: &Path) -> bool {
-        let s = path.to_string_lossy().to_ascii_lowercase();
-        s.contains("roblox.app") || s.contains("robloxplayer.app") || path.file_name().is_some_and(|n| n.eq_ignore_ascii_case(PLAYER))
-    }
-
     pub fn is_roalt(path: &Path) -> bool {
         let s = path.to_string_lossy().to_ascii_lowercase();
         s.contains("roalt.app") || path.file_name().is_some_and(|n| n.eq_ignore_ascii_case("roalt"))
-    }
-
-    pub fn same_path(a: &Path, b: &Path) -> bool {
-        a.as_os_str().eq_ignore_ascii_case(b.as_os_str())
     }
 
     pub fn managed_by_bootstrapper(exe: &ClientExe) -> bool {

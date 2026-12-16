@@ -251,7 +251,6 @@
   "Open that ro.blox.com link in your browser, then paste the roblox.com link it goes to.": "เปิดลิงก์ ro.blox.com นั้นในเบราว์เซอร์ แล้ววางลิงก์ roblox.com ที่มันพาไป",
   "That ro.blox.com link wraps another ro.blox.com link.": "ลิงก์ ro.blox.com นั้นครอบลิงก์ ro.blox.com อีกอันไว้",
   "A bootstrapper (e.g. Bloxstrap) manages this Roblox install and keeps it up to date; RoALT leaves it alone.": "บูตสแตรปเปอร์ (เช่น Bloxstrap) จัดการ Roblox ที่ติดตั้งนี้และอัปเดตให้ RoALT จึงไม่ยุ่ง",
-  "That launcher isn't installed anymore. Pick another one.": "ตัวเปิดนั้นไม่ได้ติดตั้งอยู่แล้ว เลือกตัวอื่น",
   "Could not change which program opens Roblox links: {why}": "เปลี่ยนโปรแกรมที่เปิดลิงก์ Roblox ไม่ได้: {why}",
   "Roblox is already being installed.": "กำลังติดตั้ง Roblox อยู่แล้ว",
   "Roblox has an update, and your bootstrapper (e.g. Bloxstrap) would close every running client to install it. Close your clients first, then launch.": "Roblox มีอัปเดต และบูตสแตรปเปอร์ของคุณ (เช่น Bloxstrap) จะปิดไคลเอนต์ที่รันอยู่ทั้งหมดเพื่อติดตั้ง ปิดไคลเอนต์ก่อน แล้วค่อยเปิดเล่น",
@@ -565,5 +564,9 @@
   "A benchmark is already running.": "มีเบนช์มาร์กทำงานอยู่แล้ว",
   "{name} was closed by the benchmark.": "เบนช์มาร์กปิด {name} แล้ว",
   "The benchmark could not start.": "เริ่มเบนช์มาร์กไม่ได้",
-  "The benchmark service can't be reached.": "เชื่อมต่อบริการเบนช์มาร์กไม่ได้"
+  "The benchmark service can't be reached.": "เชื่อมต่อบริการเบนช์มาร์กไม่ได้",
+  "Invalid relay URL.": "URL รีเลย์ไม่ถูกต้อง",
+  "Relay URL must use wss:// (or ws://localhost for local testing).": "URL รีเลย์ต้องใช้ wss:// (หรือ ws://localhost สำหรับทดสอบในเครื่อง)",
+  "A custom relay's URL must end in /ws/remote.": "URL ของรีเลย์ของคุณเองต้องลงท้ายด้วย /ws/remote",
+  "Play links on the Roblox website no longer open RoALT. Launches from RoALT use Aerozine.": "ลิงก์เล่นบนเว็บไซต์ Roblox จะไม่เปิด RoALT อีกต่อไป การเปิดเกมจาก RoALT ใช้ Aerozine"
 }

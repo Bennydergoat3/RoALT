@@ -37,8 +37,9 @@ use windows::Win32::System::Threading::{
     GetProcessTimes, OpenProcess, PROCESS_ACCESS_RIGHTS, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
     PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, QueryFullProcessImageNameW, TerminateProcess, WaitForSingleObject,
 };
+use windows::Win32::UI::Shell::{NIM_DELETE, NOTIFYICONDATAW, Shell_NotifyIconW};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetForegroundWindow, GetWindow, GetWindowLongPtrW, GetWindowRect,
+    EnumWindows, GetClassNameW, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetForegroundWindow, GetWindow, GetWindowLongPtrW, GetWindowRect,
     GetWindowThreadProcessId, IsHungAppWindow, IsIconic, IsWindow, IsWindowVisible, PostMessageW, WM_CLOSE,
     WS_CAPTION, WS_EX_TOOLWINDOW,
 };
@@ -253,6 +254,7 @@ fn terminate(pid: u32, t0: u64) -> Result<()> {
     if started(*h) != Some(t0) {
         return Ok(());
     }
+    drop_tray_icons(pid);
     // SAFETY: `h` is a live handle with PROCESS_TERMINATE | SYNCHRONIZE, closed on drop.
     unsafe {
         if let Err(e) = TerminateProcess(*h, 1)
@@ -268,6 +270,27 @@ fn terminate(pid: u32, t0: u64) -> Result<()> {
         }
     }
     Ok(())
+}
+
+const TRAY_ICON_CLASS: &str = "SystrayIcon";
+const TRAY_ICON_IDS: std::ops::RangeInclusive<u32> = 0..=4;
+
+// The shell keeps a killed process's icon until the pointer passes over it.
+fn drop_tray_icons(pid: u32) {
+    let ours: Vec<HWND> = all_windows().remove(&pid).unwrap_or_default().into_iter().map(|h| HWND(h as _)).collect();
+    for hwnd in ours {
+        let mut class = [0u16; 32];
+        // SAFETY: reads a window's class name into a local buffer.
+        let n = unsafe { GetClassNameW(hwnd, &mut class) } as usize;
+        if String::from_utf16_lossy(&class[..n]) != TRAY_ICON_CLASS {
+            continue;
+        }
+        for id in TRAY_ICON_IDS {
+            let icon = NOTIFYICONDATAW { cbSize: size_of::<NOTIFYICONDATAW>() as u32, hWnd: hwnd, uID: id, ..Default::default() };
+            // SAFETY: asks the shell to remove one icon; `icon` is a local, fully sized.
+            let _ = unsafe { Shell_NotifyIconW(NIM_DELETE, &icon) };
+        }
+    }
 }
 
 fn post_close(pid: u32) {

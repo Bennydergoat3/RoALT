@@ -62,7 +62,7 @@ export type Entry = {
   parent?: string;
   when?: (c: Ctx) => boolean;
   fallback?: string;
-  invalidates?: readonly ("multi" | "values" | "market")[];
+  invalidates?: readonly ("multi" | "values" | "market" | "remote")[];
   aliases?: readonly string[];
   risk?: RiskKey;
 };
@@ -76,6 +76,7 @@ const appearance = { view: "settings", area: "appearance" } as const;
 const shortcuts = { view: "settings", area: "shortcuts" } as const;
 const security = { view: "settings", area: "security" } as const;
 const data = { view: "settings", area: "data" } as const;
+const developer = { view: "settings", area: "developer" } as const;
 const about = { view: "settings", area: "about" } as const;
 const master = (c: Ctx) => c.vault.mode === "master";
 
@@ -130,10 +131,10 @@ const SETTINGS_ENTRIES: readonly Entry[] = [
   { id: "shutdown", place: launching, label: "settings.shutdown", hint: "settings.shutdownShort", more: "settings.shutdownHintClose", control: ACTION, aliases: ["timer", "power", "turn off"] },
   { id: "closeAt", place: launching, label: "settings.closeAt", hint: "settings.closeAtShort", more: "settings.closeAtHint", control: ACTION, aliases: ["timer", "close", "stop", "schedule", "bedtime"] },
   {
-    id: "defaultLauncher", place: launching, label: "settings.defaultLauncher", hint: "settings.defaultLauncherHint", more: "settings.defaultLauncherMore", control: CUSTOM,
-    aliases: ["bloxstrap", "fishstrap", "froststrap", "voidstrap", "bootstrapper", "protocol", "roblox-player", "links"],
+    id: "launcher", place: launching, label: "settings.launcher", hint: "settings.launcherHint", more: "settings.launcherMore", field: "launcher",
+    control: { kind: "segmented", options: [{ value: "aerozine", label: "settings.launcherAerozine" }, { value: "roblox", label: "settings.launcherRoblox" }] },
+    aliases: ["aerozine", "launch card", "splash", "loading", "roblox-player", "bootstrapper", "engine"],
   },
-  { id: "askBrowserLinks", place: launching, label: "settings.askBrowserLinks", more: "settings.askBrowserLinksHint", field: "askBrowserLinks", control: SWITCH, aliases: ["roblox-player", "links", "browser", "play", "website", "account"] },
   { id: "client", place: launching, label: "settings.client", more: "settings.clientInstallHint", control: ACTION, aliases: ["roblox", "install", "update", "version", "bloxstrap"] },
   { id: "autoUpdate", place: launching, label: "settings.autoUpdate", more: "settings.autoUpdateHint", field: "autoUpdate", control: SWITCH, aliases: ["roblox", "version"] },
   { id: "restartFleet", place: launching, label: "settings.restartFleet", more: "settings.restartFleetHint", field: "restartFleetForUpdates", control: SWITCH, aliases: ["roblox", "update", "version", "overnight", "restart"] },
@@ -209,8 +210,13 @@ const SETTINGS_ENTRIES: readonly Entry[] = [
   { id: "vaultActivity", place: security, label: "settings.vaultActivity", hint: "settings.vaultActivityHint", more: "settings.vaultActivityMore", control: ACTION, aliases: ["audit", "log", "history", "reveal", "failed", "unlock"] },
 
   {
-    id: "mcp", place: { view: "settings", area: "remote" }, label: "settings.mcp", hint: "settings.mcpShort", more: "settings.mcpHint", field: "mcpAccess",
+    id: "mcp", place: developer, label: "settings.mcp", hint: "settings.mcpShort", more: "settings.mcpHint", field: "mcpAccess",
     control: CUSTOM, risk: "remoteInput", aliases: ["mcp", "ai", "agent", "claude", "cursor", "llm", "bot"],
+  },
+  { id: "devApi", place: developer, label: "settings.devApi", hint: "settings.devApiShort", more: "settings.devApiHint", control: ACTION, aliases: ["api", "developer", "key", "bench", "portal", "docs"] },
+  {
+    id: "relay", place: developer, label: "settings.relay", hint: "settings.relayShort", more: "settings.relayHint", control: CUSTOM, invalidates: ["remote"],
+    aliases: ["relay", "self-host", "server", "wss", "websocket", "custom"],
   },
   { id: "remoteDashboard", place: { view: "settings", area: "remote" }, label: "settings.section.remote", control: ACTION, aliases: ["remote", "phone", "mobile", "web", "dashboard", "roalt.dev", "qr", "pair"] },
 

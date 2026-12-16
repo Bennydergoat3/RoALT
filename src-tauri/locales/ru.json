@@ -237,7 +237,6 @@
   "Open that ro.blox.com link in your browser, then paste the roblox.com link it goes to.": "Откройте ссылку ro.blox.com в браузере, затем вставьте ссылку roblox.com, на которую она ведёт.",
   "That ro.blox.com link wraps another ro.blox.com link.": "Эта ссылка ro.blox.com ведёт на другую ссылку ro.blox.com.",
   "A bootstrapper (e.g. Bloxstrap) manages this Roblox install and keeps it up to date; RoALT leaves it alone.": "Эту установку Roblox ведёт и обновляет бутстраппер (например, Bloxstrap); RoALT её не трогает.",
-  "That launcher isn't installed anymore. Pick another one.": "Этот лаунчер больше не установлен. Выберите другой.",
   "Could not change which program opens Roblox links: {why}": "Не удалось изменить программу, которая открывает ссылки Roblox: {why}",
   "Roblox is already being installed.": "Roblox уже устанавливается.",
   "Roblox was updated to {version}.": "Roblox обновлён до {version}.",
@@ -599,5 +598,9 @@
   "A benchmark is already running.": "Бенчмарк уже запущен.",
   "{name} was closed by the benchmark.": "{name} закрыт бенчмарком.",
   "The benchmark could not start.": "Не удалось запустить бенчмарк.",
-  "The benchmark service can't be reached.": "Сервис бенчмарка недоступен."
+  "The benchmark service can't be reached.": "Сервис бенчмарка недоступен.",
+  "Invalid relay URL.": "Неверный адрес ретранслятора.",
+  "Relay URL must use wss:// (or ws://localhost for local testing).": "Адрес ретранслятора должен начинаться с wss:// (или ws://localhost для локальной проверки).",
+  "A custom relay's URL must end in /ws/remote.": "Адрес своего ретранслятора должен заканчиваться на /ws/remote.",
+  "Play links on the Roblox website no longer open RoALT. Launches from RoALT use Aerozine.": "Ссылки «Играть» на сайте Roblox больше не открывают RoALT. Запуски из RoALT идут через Aerozine."
 }

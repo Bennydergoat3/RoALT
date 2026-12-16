@@ -87,7 +87,9 @@ pub fn layout_area(app: &AppHandle, monitor: &str) -> Option<super::window::Rect
         .then(|| app.available_monitors().ok())
         .flatten()
         .and_then(|list| list.into_iter().find(|m| m.name().is_some_and(|n| n == monitor)));
-    let m = picked.or_else(|| app.get_webview_window("main")?.current_monitor().ok().flatten())?;
+    let m = picked
+        .or_else(|| app.primary_monitor().ok().flatten())
+        .or_else(|| app.get_webview_window("main")?.current_monitor().ok().flatten())?;
     let a = m.work_area();
     Some((a.position.x, a.position.y, a.size.width as i32, a.size.height as i32))
 }
@@ -98,7 +100,7 @@ fn plan_layout(app: &AppHandle, s: &crate::App, v: &crate::model::Settings, arri
         s.tracker.fit_n.store(0, Ordering::Relaxed);
     }
     let round = s.tracker.layout_gen.load(Ordering::Relaxed);
-    let Some(area) = (layout != WindowLayout::Off).then(|| layout_area(app, &v.layout_monitor)).flatten() else {
+    let Some(area) = (layout != WindowLayout::Off).then(|| layout_area(app, &v.launch_monitor)).flatten() else {
         return (Vec::new(), round);
     };
     let visible = |pid| matches!(process::main_window(pid), Some((_, false)));

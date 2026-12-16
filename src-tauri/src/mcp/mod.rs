@@ -151,7 +151,7 @@ fn peer_is_self(stream: &UnixStream) -> bool {
 }
 
 #[cfg(windows)]
-fn listen(name: &str, first: bool) -> io::Result<NamedPipeServer> {
+pub(crate) fn listen(name: &str, first: bool) -> io::Result<NamedPipeServer> {
     let sid = user_sid().ok_or_else(|| io::Error::other("the Windows user is unreadable"))?;
     let sddl = HSTRING::from(format!("D:P(A;;GA;;;{sid})"));
     let mut sd = PSECURITY_DESCRIPTOR::default();
@@ -261,7 +261,7 @@ fn initialize(params: &Value, access: McpAccess) -> Value {
 
 fn instructions(access: McpAccess) -> String {
     let level = match access {
-        McpAccess::Off => return "AI agent access is off in RoALT. Ask the user to turn it on in RoALT Settings > Remote > AI agents, then reconnect.".to_owned(),
+        McpAccess::Off => return "AI agent access is off in RoALT. Ask the user to turn it on in RoALT Settings > Developer > AI agents, then reconnect.".to_owned(),
         McpAccess::Read => "read only: you can look but not change anything",
         McpAccess::Manage => "manage: you can launch, rejoin, move and close Roblox clients",
         McpAccess::Play => "play: you can also see a client's screen and send it clicks and keys",
@@ -412,7 +412,7 @@ mod tests {
 
     #[test]
     fn instructions_say_how_to_turn_it_on() {
-        assert!(instructions(McpAccess::Off).contains("Settings > Remote"));
+        assert!(instructions(McpAccess::Off).contains("Settings > Developer"));
         assert!(instructions(McpAccess::Play).contains("status"));
     }
 

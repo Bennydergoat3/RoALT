@@ -2,7 +2,7 @@ import type { Key } from "../../i18n";
 import type { IconName } from "../../ui/Icon";
 import { SHORTCUTS } from "./shortcuts";
 
-export type SettingsArea = "performance" | "launching" | "appearance" | "security" | "remote" | "data" | "about" | "shortcuts";
+export type SettingsArea = "performance" | "launching" | "appearance" | "security" | "remote" | "developer" | "data" | "about" | "shortcuts";
 
 export type Panel = "presets" | "bench" | "capacity" | "windows" | "share" | "gameRules" | "remote" | "keys";
 
@@ -34,7 +34,7 @@ export const AREAS: readonly AreaDef[] = [
       { label: "settings.group.starting", ids: ["multi", "protectLogin", "launchDelay", "launchArgs", "protectMain", "windowTitles"] },
       { label: "settings.group.recovery", ids: ["autoRejoin", "autoRestart", "breaker", "restartEvery", "stuckDetect", "closeAfter", "antiAfk", "stayAwake"] },
       { label: "settings.group.stopping", ids: ["panic", "closeGrace", "shutdown", "closeAt"] },
-      { label: "settings.client", ids: ["defaultLauncher", "askBrowserLinks", "client", "autoUpdate", "restartFleet"] },
+      { label: "settings.client", ids: ["launcher", "client", "autoUpdate", "restartFleet"] },
     ],
   },
   {
@@ -52,7 +52,8 @@ export const AREAS: readonly AreaDef[] = [
     icon: "shield",
     groups: [{ ids: ["encryption", "masterPassword", "recoveryCode", "autoLock", "lockOnSessionLock", "clipboard", "signInWatch", "refreshSessions", "lockPurchases", "publicNetworks", "macPermissions", "streamer", "vaultActivity"] }],
   },
-  { id: "remote", label: "settings.section.remote", icon: "globe", groups: [{ ids: ["remoteDashboard"], panel: "remote" }, { label: "settings.mcp", ids: ["mcp"] }] },
+  { id: "remote", label: "settings.section.remote", icon: "globe", groups: [{ ids: ["remoteDashboard"], panel: "remote" }] },
+  { id: "developer", label: "settings.section.developer", icon: "terminal", groups: [{ ids: ["mcp", "devApi", "relay"] }] },
   { id: "data", label: "settings.section.data", icon: "database", groups: [{ ids: ["dataFolder", "backup", "config", "autoBackup", "cache", "cleanLogs", "browserData"] }] },
   { id: "about", label: "settings.section.about", icon: "info", groups: [{ ids: ["selfUpdate", "releaseChannel", "onlineCount", "news", "showSponsor", "rolimons", "verifyCopy", "requests", "version", "replayTour", "support"] }] },
   {

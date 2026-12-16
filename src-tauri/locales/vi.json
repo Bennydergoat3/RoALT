@@ -251,7 +251,6 @@
   "Open that ro.blox.com link in your browser, then paste the roblox.com link it goes to.": "Mở link ro.blox.com đó trong trình duyệt, rồi dán link roblox.com mà nó chuyển tới.",
   "That ro.blox.com link wraps another ro.blox.com link.": "Link ro.blox.com đó bọc một link ro.blox.com khác.",
   "A bootstrapper (e.g. Bloxstrap) manages this Roblox install and keeps it up to date; RoALT leaves it alone.": "Bootstrapper (như Bloxstrap) đang quản lý bản cài Roblox này và tự cập nhật; RoALT không can thiệp.",
-  "That launcher isn't installed anymore. Pick another one.": "Trình khởi chạy đó không còn được cài đặt. Hãy chọn cái khác.",
   "Could not change which program opens Roblox links: {why}": "Không thể thay đổi chương trình mở liên kết Roblox: {why}",
   "Roblox is already being installed.": "Roblox đang được cài rồi.",
   "Roblox has an update, and your bootstrapper (e.g. Bloxstrap) would close every running client to install it. Close your clients first, then launch.": "Roblox có bản cập nhật, và bootstrapper của bạn (như Bloxstrap) sẽ đóng mọi client đang chạy để cài. Hãy đóng client trước rồi khởi chạy.",
@@ -565,5 +564,9 @@
   "A benchmark is already running.": "Đang có một benchmark chạy.",
   "{name} was closed by the benchmark.": "{name} đã bị benchmark đóng.",
   "The benchmark could not start.": "Không thể bắt đầu benchmark.",
-  "The benchmark service can't be reached.": "Không kết nối được dịch vụ benchmark."
+  "The benchmark service can't be reached.": "Không kết nối được dịch vụ benchmark.",
+  "Invalid relay URL.": "URL máy chuyển tiếp không hợp lệ.",
+  "Relay URL must use wss:// (or ws://localhost for local testing).": "URL máy chuyển tiếp phải dùng wss:// (hoặc ws://localhost để thử cục bộ).",
+  "A custom relay's URL must end in /ws/remote.": "URL của máy chuyển tiếp riêng phải kết thúc bằng /ws/remote.",
+  "Play links on the Roblox website no longer open RoALT. Launches from RoALT use Aerozine.": "Liên kết Chơi trên trang Roblox không còn mở RoALT. Các lần khởi chạy từ RoALT dùng Aerozine."
 }

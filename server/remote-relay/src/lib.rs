@@ -95,6 +95,7 @@ pub struct RelayConfig {
     pub connect_rate: RateLimit,
     pub min_app_version: Option<(u32, u32, u32)>,
     pub trusted_proxies: Vec<IpAddr>,
+    pub allowed_origins: Vec<String>,
 }
 
 impl Default for RelayConfig {
@@ -137,6 +138,7 @@ impl Default for RelayConfig {
             connect_rate: RateLimit { bytes_per_sec: f64::MAX, burst_bytes: f64::MAX, msgs_per_sec: 10.0, burst_msgs: 20.0 },
             min_app_version: None,
             trusted_proxies: Vec::new(),
+            allowed_origins: Vec::new(),
         }
     }
 }
@@ -172,8 +174,25 @@ impl RelayConfig {
                 })
                 .collect();
         }
+        if let Ok(list) = std::env::var("RELAY_ALLOWED_ORIGINS") {
+            cfg.allowed_origins = parse_origins(&list);
+        }
         cfg
     }
+}
+
+pub fn parse_origins(list: &str) -> Vec<String> {
+    list.split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| {
+            let lower = s.to_ascii_lowercase();
+            let origin = lower.strip_suffix(":443").unwrap_or(&lower);
+            let host = origin.strip_prefix("https://").filter(|h| !h.is_empty() && !h.contains(['/', '?', '#']));
+            assert!(host.is_some(), "RELAY_ALLOWED_ORIGINS must list https:// origins without a path, got {s:?}");
+            origin.to_owned()
+        })
+        .collect()
 }
 
 fn env_usize(name: &str) -> Option<usize> {
@@ -690,7 +709,7 @@ async fn ws_handler(
     headers: HeaderMap,
     ws: WebSocketUpgrade,
 ) -> Response {
-    if headers.get(header::ORIGIN).is_some_and(|o| !o.to_str().is_ok_and(origin_allowed)) {
+    if headers.get(header::ORIGIN).is_some_and(|o| !o.to_str().is_ok_and(|o| origin_allowed(o) || state.config.allowed_origins.iter().any(|a| a == o))) {
         return StatusCode::FORBIDDEN.into_response();
     }
     let ip = state.client_ip(addr.ip(), &headers);

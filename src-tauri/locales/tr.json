@@ -237,7 +237,6 @@
   "Open that ro.blox.com link in your browser, then paste the roblox.com link it goes to.": "Bu ro.blox.com bağlantısını tarayıcınızda açın, ardından yönlendirdiği roblox.com bağlantısını yapıştırın.",
   "That ro.blox.com link wraps another ro.blox.com link.": "Bu ro.blox.com bağlantısı başka bir ro.blox.com bağlantısını sarmalıyor.",
   "A bootstrapper (e.g. Bloxstrap) manages this Roblox install and keeps it up to date; RoALT leaves it alone.": "Bu Roblox kurulumunu bir bootstrapper (ör. Bloxstrap) yönetiyor ve güncel tutuyor; RoALT ona dokunmaz.",
-  "That launcher isn't installed anymore. Pick another one.": "Bu başlatıcı artık yüklü değil. Başka birini seç.",
   "Could not change which program opens Roblox links: {why}": "Roblox bağlantılarını açan program değiştirilemedi: {why}",
   "Roblox is already being installed.": "Roblox zaten yükleniyor.",
   "Roblox was updated to {version}.": "Roblox {version} sürümüne güncellendi.",
@@ -582,5 +581,9 @@
   "A benchmark is already running.": "Zaten bir benchmark çalışıyor.",
   "{name} was closed by the benchmark.": "{name} benchmark tarafından kapatıldı.",
   "The benchmark could not start.": "Benchmark başlatılamadı.",
-  "The benchmark service can't be reached.": "Benchmark hizmetine ulaşılamıyor."
+  "The benchmark service can't be reached.": "Benchmark hizmetine ulaşılamıyor.",
+  "Invalid relay URL.": "Geçersiz aktarıcı URL'si.",
+  "Relay URL must use wss:// (or ws://localhost for local testing).": "Aktarıcı URL'si wss:// kullanmalı (yerel test için ws://localhost).",
+  "A custom relay's URL must end in /ws/remote.": "Kendi aktarıcının URL'si /ws/remote ile bitmeli.",
+  "Play links on the Roblox website no longer open RoALT. Launches from RoALT use Aerozine.": "Roblox sitesindeki Oyna bağlantıları artık RoALT'u açmıyor. RoALT'tan başlatmalar Aerozine kullanır."
 }

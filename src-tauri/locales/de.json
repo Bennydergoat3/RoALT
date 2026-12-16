@@ -237,7 +237,6 @@
   "Open that ro.blox.com link in your browser, then paste the roblox.com link it goes to.": "Öffne diesen ro.blox.com-Link in deinem Browser und füge dann den roblox.com-Link ein, zu dem er führt.",
   "That ro.blox.com link wraps another ro.blox.com link.": "Dieser ro.blox.com-Link verpackt einen weiteren ro.blox.com-Link.",
   "A bootstrapper (e.g. Bloxstrap) manages this Roblox install and keeps it up to date; RoALT leaves it alone.": "Ein Bootstrapper (z. B. Bloxstrap) verwaltet diese Roblox-Installation und hält sie aktuell; RoALT lässt sie in Ruhe.",
-  "That launcher isn't installed anymore. Pick another one.": "Dieser Launcher ist nicht mehr installiert. Wähle einen anderen.",
   "Could not change which program opens Roblox links: {why}": "Konnte nicht ändern, welches Programm Roblox-Links öffnet: {why}",
   "Roblox is already being installed.": "Roblox wird bereits installiert.",
   "Roblox was updated to {version}.": "Roblox wurde auf {version} aktualisiert.",
@@ -582,5 +581,9 @@
   "A benchmark is already running.": "Es läuft bereits ein Benchmark.",
   "{name} was closed by the benchmark.": "{name} wurde vom Benchmark geschlossen.",
   "The benchmark could not start.": "Der Benchmark konnte nicht starten.",
-  "The benchmark service can't be reached.": "Der Benchmark-Dienst ist nicht erreichbar."
+  "The benchmark service can't be reached.": "Der Benchmark-Dienst ist nicht erreichbar.",
+  "Invalid relay URL.": "Ungültige Relay-URL.",
+  "Relay URL must use wss:// (or ws://localhost for local testing).": "Die Relay-URL muss wss:// nutzen (oder ws://localhost zum lokalen Testen).",
+  "A custom relay's URL must end in /ws/remote.": "Die URL eines eigenen Relays muss auf /ws/remote enden.",
+  "Play links on the Roblox website no longer open RoALT. Launches from RoALT use Aerozine.": "Spielen-Links auf der Roblox-Website öffnen RoALT nicht mehr. Starts aus RoALT nutzen Aerozine."
 }

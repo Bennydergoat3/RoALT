@@ -10,11 +10,11 @@ use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, POINT, RECT, WPARAM};
 #[cfg(windows)]
 use windows::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
 #[cfg(windows)]
-use windows::Win32::Graphics::Gdi::ClientToScreen;
+use windows::Win32::Graphics::Gdi::{ClientToScreen, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint, MonitorFromWindow};
 #[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{
     GWL_EXSTYLE, GWL_STYLE, GetClientRect, GetForegroundWindow, GetWindowLongPtrW, GetWindowPlacement, GetWindowRect, GetWindowTextW, HWND_TOP, IsIconic, IsZoomed, LWA_ALPHA,
-    SWP_ASYNCWINDOWPOS, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_SHOWMAXIMIZED, SW_SHOWMINIMIZED, SW_SHOWMINNOACTIVE,
+    SWP_ASYNCWINDOWPOS, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_MAXIMIZE, SW_SHOWMAXIMIZED, SW_SHOWMINIMIZED, SW_SHOWMINNOACTIVE,
     SMTO_ABORTIFHUNG, SW_SHOWNOACTIVATE, SendMessageTimeoutW, SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPlacement, SetWindowPos, ShowWindowAsync, WINDOWPLACEMENT,
     WM_SETTEXT, WPF_RESTORETOMAXIMIZED, WS_CAPTION, WS_EX_LAYERED, WS_EX_TRANSPARENT, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_OVERLAPPEDWINDOW, WS_POPUP, WS_SYSMENU,
     WS_THICKFRAME,
@@ -751,6 +751,75 @@ fn remember(id: &str, pid: u32, hwnd: HWND) {
 }
 
 #[cfg(windows)]
+const OPEN_WAIT: Duration = Duration::from_secs(60);
+#[cfg(windows)]
+const OPEN_POLL: Duration = Duration::from_millis(50);
+
+#[cfg(windows)]
+fn monitor_rects(monitor: windows::Win32::Graphics::Gdi::HMONITOR) -> Option<(Rect, Rect)> {
+    if monitor.is_invalid() {
+        return None;
+    }
+    let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    let rect = |r: RECT| (r.left, r.top, r.right - r.left, r.bottom - r.top);
+    // SAFETY: fills a local MONITORINFO sized by cbSize.
+    unsafe { GetMonitorInfoW(monitor, &mut info) }.as_bool().then(|| (rect(info.rcMonitor), rect(info.rcWork)))
+}
+
+#[cfg(windows)]
+pub fn open_on(pid: u32, area: Rect) {
+    let watch = move || {
+        let until = Instant::now() + OPEN_WAIT;
+        let started = process::start_time(pid);
+        while Instant::now() < until && started.is_some() && process::start_time(pid) == started {
+            if let Some((hwnd, false)) = process::main_window(pid) {
+                return move_into(hwnd, area);
+            }
+            std::thread::sleep(OPEN_POLL);
+        }
+    };
+    if let Err(e) = std::thread::Builder::new().name("open-on-monitor".into()).spawn(watch) {
+        log::debug!("could not watch client {pid} for its window: {e}");
+    }
+}
+
+#[cfg(windows)]
+fn move_into(hwnd: HWND, area: Rect) {
+    let window_rect = || {
+        let mut r = RECT::default();
+        // SAFETY: reads one window's rectangle into a local.
+        unsafe { GetWindowRect(hwnd, &mut r) }.ok().map(|()| (r.left, r.top, r.right - r.left, r.bottom - r.top))
+    };
+    // SAFETY: reads one window's monitor.
+    let Some((screen, work)) = monitor_rects(unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) }) else { return };
+    if work == area {
+        return;
+    }
+    let to = (area.0 + area.2 / 2, area.1 + area.3 / 2);
+    // SAFETY: reads the monitor under a point.
+    let target = monitor_rects(unsafe { MonitorFromPoint(POINT { x: to.0, y: to.1 }, MONITOR_DEFAULTTONEAREST) });
+    // SAFETY: reads one top-level window's state.
+    let zoomed = unsafe { IsZoomed(hwnd).as_bool() };
+    let full = !zoomed && window_rect() == Some(screen);
+    normal(hwnd);
+    let Some((_, _, cw, ch)) = window_rect() else { return };
+    let (x, y, w, h) = match target {
+        Some((screen, work)) if full && work == area => screen,
+        _ => area,
+    };
+    let (ww, wh) = if full { (w, h) } else { (cw.min(w), ch.min(h)) };
+    // SAFETY: window-manager calls on a top-level window.
+    unsafe {
+        if let Err(e) = SetWindowPos(hwnd, None, x + (w - ww) / 2, y + (h - wh) / 2, ww, wh, SWP_NOZORDER | SWP_NOACTIVATE) {
+            return log::debug!("could not move a new client window to the monitor in use: {e}");
+        }
+        if zoomed {
+            let _ = ShowWindowAsync(hwnd, SW_MAXIMIZE);
+        }
+    }
+}
+
+#[cfg(windows)]
 fn normal(hwnd: HWND) {
     // SAFETY: reads one top-level window's state.
     if unsafe { IsIconic(hwnd).as_bool() } {
@@ -820,6 +889,37 @@ fn client_size(hwnd: HWND) -> Option<(u32, u32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn a_new_window_moves_into_the_area_and_keeps_its_size_or_fullscreen() {
+        use windows::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DefWindowProcW, DestroyWindow, RegisterClassW, WINDOW_EX_STYLE, WNDCLASSW, WS_OVERLAPPEDWINDOW};
+        use windows::core::w;
+        unsafe extern "system" fn plain(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> windows::Win32::Foundation::LRESULT {
+            // SAFETY: the default for every message.
+            unsafe { DefWindowProcW(h, m, w, l) }
+        }
+        let rect = |hwnd| {
+            let mut r = RECT::default();
+            // SAFETY: reads one window's rectangle into a local.
+            unsafe { GetWindowRect(hwnd, &mut r) }.unwrap();
+            (r.left, r.top, r.right - r.left, r.bottom - r.top)
+        };
+        // SAFETY: a private hidden window of this thread, destroyed here.
+        unsafe {
+            RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(plain), lpszClassName: w!("roalt-test-move"), ..Default::default() });
+            let hwnd = CreateWindowExW(WINDOW_EX_STYLE(0), w!("roalt-test-move"), w!("t"), WS_OVERLAPPEDWINDOW, 0, 0, 800, 600, None, None, None, None).unwrap();
+            move_into(hwnd, (50, 60, 400, 300));
+            assert_eq!(rect(hwnd), (50, 60, 400, 300), "too big: cut to the area");
+            move_into(hwnd, (50, 60, 1000, 900));
+            assert_eq!(rect(hwnd), (350, 360, 400, 300), "fits: same size, centered");
+            let (screen, _) = monitor_rects(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST)).unwrap();
+            SetWindowPos(hwnd, None, screen.0, screen.1, screen.2, screen.3, SWP_NOZORDER | SWP_NOACTIVATE).unwrap();
+            move_into(hwnd, (50, 60, 1000, 900));
+            assert_eq!(rect(hwnd), (50, 60, 1000, 900), "fullscreen: fills where it goes");
+            DestroyWindow(hwnd).unwrap();
+        }
+    }
 
     #[test]
     fn next_in_cycle_wraps_and_starts_at_an_end() {

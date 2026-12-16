@@ -2,7 +2,7 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
-use roalt_remote_relay::{BIN_VERSION, MANUAL_MISS_MAX, MANUAL_MISS_SHARE, MAX_SUBSCRIPTIONS, RateLimit, RelayConfig, RelayState, pc_id_for_secret_hash, router, sha256_hex};
+use roalt_remote_relay::{BIN_VERSION, MANUAL_MISS_MAX, MANUAL_MISS_SHARE, MAX_SUBSCRIPTIONS, RateLimit, RelayConfig, RelayState, parse_origins, pc_id_for_secret_hash, router, sha256_hex};
 use serde_json::{Value, json};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_tungstenite::tungstenite::Message as TMsg;
@@ -376,6 +376,28 @@ async fn browser_origins_are_checked() {
     }
     let mut native = connect(addr).await;
     assert_alive(&mut native).await;
+}
+
+#[tokio::test]
+async fn a_self_hosted_dashboard_origin_can_be_allowed() {
+    let (addr, _state) = spawn_with(RelayConfig { allowed_origins: parse_origins(" https://Relay.Example:443 , ,https://r.example:8443"), ..roomy() }).await;
+    let with_origin = |origin: &'static str| {
+        let mut req = url(addr).into_client_request().unwrap();
+        req.headers_mut().insert("Origin", origin.parse().unwrap());
+        req
+    };
+    for origin in ["https://relay.example", "https://r.example:8443", "https://remote.roalt.dev"] {
+        let (mut ws, _) = tokio_tungstenite::connect_async(with_origin(origin)).await.unwrap();
+        assert_alive(&mut ws).await;
+    }
+    assert!(tokio_tungstenite::connect_async(with_origin("https://other.example")).await.is_err());
+    assert!(tokio_tungstenite::connect_async(with_origin("http://relay.example")).await.is_err());
+}
+
+#[test]
+#[should_panic(expected = "RELAY_ALLOWED_ORIGINS")]
+fn an_origin_with_a_path_is_refused_at_start() {
+    parse_origins("https://relay.example/remote");
 }
 
 #[tokio::test]

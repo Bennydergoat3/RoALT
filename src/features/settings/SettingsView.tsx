@@ -24,19 +24,20 @@ import { keyOf, placeNames, search, type HitGroup } from "./search";
 import { ReleaseChannelRow, ReplayTourRow, RequestsRow, SelfUpdateRow, SupportRow, VerifyCopyRow, VersionRow } from "./rows/about";
 import { AccentRow, BackgroundRow, LookRow, LookShareRow, MotionRow, SoundRow, ThemeRow, ThemesRow } from "./rows/appearance";
 import { AutoBackupRow, BackupRow, BrowserDataRow, CleanLogsRow, ConfigRow, DataFolderRow } from "./rows/data";
-import { BreakerRow, ClientCard, CloseAtRow, LauncherRow, MultiRow, ShutdownRow } from "./rows/launching";
+import { BreakerRow, ClientCard, CloseAtRow, MultiRow, ShutdownRow } from "./rows/launching";
 import { EncryptionRow, MacPermissionsRow, MasterPasswordRow, PublicNetworkRow, RecoveryCodeRow, VaultActivityRow } from "./rows/security";
-import { McpRow } from "./rows/remote";
+import { DevApiRow, McpRow, RelayRow } from "./rows/developer";
 import { ShortcutsTable } from "./rows/shortcuts";
 
 const RENDERERS: RowRenderers = {
   ...PERFORMANCE_RENDERERS,
   multi: MultiRow,
   mcp: McpRow,
+  devApi: DevApiRow,
+  relay: RelayRow,
   breaker: BreakerRow,
   shutdown: ShutdownRow,
   closeAt: CloseAtRow,
-  defaultLauncher: LauncherRow,
   client: ClientCard,
   theme: ThemeRow,
   themes: ThemesRow,
@@ -216,8 +217,10 @@ function Drawing({ by, from, main, searching, api, drew, children }: {
 
 function blockOf(area: SettingsArea, by: By) {
   if (by === "areas") return `${area}/0`;
-  const row = AREAS.find((a) => a.id === area)!.groups.find((g) => !g.panel)?.ids[0];
-  const goal = GOALS.find((g) => row && (g.start.includes(row) || g.tune.includes(row)));
+  const groups = AREAS.find((a) => a.id === area)!.groups;
+  const row = groups.find((g) => !g.panel)?.ids[0];
+  const panel = groups.find((g) => g.panel)?.panel;
+  const goal = GOALS.find((g) => (row && (g.start.includes(row) || g.tune.includes(row))) || (panel && (g.top?.includes(panel) || g.end?.includes(panel))));
   return goal ? `goal/${goal.id}` : FIRST.goals;
 }
 

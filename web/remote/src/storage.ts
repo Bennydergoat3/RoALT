@@ -199,17 +199,22 @@ export async function removePairedPc(pcId: string): Promise<PairedPc[]> {
   return (await changePcs((list) => list.filter((p) => p.pcId !== pcId))) ?? [];
 }
 
-export function isLocalDashboard(): boolean {
-  return typeof window !== "undefined" && (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1");
+const OFFICIAL_HOST = "remote.roalt.dev";
+
+export function isOfficialDashboard(): boolean {
+  return typeof window !== "undefined" && window.location.hostname === OFFICIAL_HOST;
+}
+
+export function relayFor(at: Pick<Location, "hostname" | "host" | "search">): string {
+  if (at.hostname === OFFICIAL_HOST) return `wss://${OFFICIAL_HOST}/ws/remote`;
+  const param = new URLSearchParams(at.search).get("relay");
+  if (param && (param.startsWith("wss://") || param.startsWith("ws://localhost") || param.startsWith("ws://127.0.0.1"))) return param;
+  const local = at.hostname === "localhost" || at.hostname === "127.0.0.1";
+  return local ? "ws://127.0.0.1:8788/ws/remote" : `wss://${at.host}/ws/remote`;
 }
 
 export function defaultRelayUrl(): string {
-  if (isLocalDashboard()) {
-    const param = new URLSearchParams(window.location.search).get("relay");
-    if (param && (param.startsWith("wss://") || param.startsWith("ws://localhost") || param.startsWith("ws://127.0.0.1"))) return param;
-    return "ws://127.0.0.1:8788/ws/remote";
-  }
-  return "wss://remote.roalt.dev/ws/remote";
+  return relayFor(window.location);
 }
 
 export function detectDeviceLabel(): string {

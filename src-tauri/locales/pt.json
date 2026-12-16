@@ -251,7 +251,6 @@
   "Open that ro.blox.com link in your browser, then paste the roblox.com link it goes to.": "Abra esse link ro.blox.com no navegador e cole o link roblox.com para onde ele vai.",
   "That ro.blox.com link wraps another ro.blox.com link.": "Esse link ro.blox.com leva a outro link ro.blox.com.",
   "A bootstrapper (e.g. Bloxstrap) manages this Roblox install and keeps it up to date; RoALT leaves it alone.": "Um bootstrapper (como o Bloxstrap) gerencia esta instalação do Roblox e a mantém atualizada; o RoALT não mexe nela.",
-  "That launcher isn't installed anymore. Pick another one.": "Esse launcher não está mais instalado. Escolha outro.",
   "Could not change which program opens Roblox links: {why}": "Não foi possível mudar o programa que abre os links do Roblox: {why}",
   "Roblox is already being installed.": "O Roblox já está sendo instalado.",
   "Roblox has an update, and your bootstrapper (e.g. Bloxstrap) would close every running client to install it. Close your clients first, then launch.": "O Roblox tem uma atualização, e seu bootstrapper (como o Bloxstrap) fecharia todos os clientes em execução para instalá-la. Feche seus clientes primeiro e depois inicie.",
@@ -582,5 +581,9 @@
   "A benchmark is already running.": "Já há um benchmark em execução.",
   "{name} was closed by the benchmark.": "{name} foi fechado pelo benchmark.",
   "The benchmark could not start.": "Não foi possível iniciar o benchmark.",
-  "The benchmark service can't be reached.": "Não foi possível acessar o serviço de benchmark."
+  "The benchmark service can't be reached.": "Não foi possível acessar o serviço de benchmark.",
+  "Invalid relay URL.": "URL de relay inválida.",
+  "Relay URL must use wss:// (or ws://localhost for local testing).": "A URL do relay precisa usar wss:// (ou ws://localhost para testes locais).",
+  "A custom relay's URL must end in /ws/remote.": "A URL de um relay próprio precisa terminar em /ws/remote.",
+  "Play links on the Roblox website no longer open RoALT. Launches from RoALT use Aerozine.": "Os links de Jogar no site do Roblox não abrem mais o RoALT. Os inícios pelo RoALT usam o Aerozine."
 }

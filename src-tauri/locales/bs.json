@@ -237,7 +237,6 @@
   "Open that ro.blox.com link in your browser, then paste the roblox.com link it goes to.": "Otvorite taj ro.blox.com link u pregledniku, zatim zalijepite roblox.com link do kojeg vodi.",
   "That ro.blox.com link wraps another ro.blox.com link.": "Taj ro.blox.com link sadrži drugi ro.blox.com link.",
   "A bootstrapper (e.g. Bloxstrap) manages this Roblox install and keeps it up to date; RoALT leaves it alone.": "Bootstrapper (npr. Bloxstrap) upravlja ovom Roblox instalacijom i ažurira je; RoALT je ne dira.",
-  "That launcher isn't installed anymore. Pick another one.": "Taj pokretač više nije instaliran. Izaberi drugi.",
   "Could not change which program opens Roblox links: {why}": "Nije moguće promijeniti koji program otvara Roblox linkove: {why}",
   "Roblox is already being installed.": "Roblox se već instalira.",
   "Roblox was updated to {version}.": "Roblox je ažuriran na {version}.",
@@ -599,5 +598,9 @@
   "A benchmark is already running.": "Benchmark je već pokrenut.",
   "{name} was closed by the benchmark.": "Benchmark je zatvorio {name}.",
   "The benchmark could not start.": "Benchmark se nije mogao pokrenuti.",
-  "The benchmark service can't be reached.": "Servis za benchmark nije dostupan."
+  "The benchmark service can't be reached.": "Servis za benchmark nije dostupan.",
+  "Invalid relay URL.": "Neispravan URL releja.",
+  "Relay URL must use wss:// (or ws://localhost for local testing).": "URL releja mora koristiti wss:// (ili ws://localhost za lokalno testiranje).",
+  "A custom relay's URL must end in /ws/remote.": "URL vlastitog releja mora završavati s /ws/remote.",
+  "Play links on the Roblox website no longer open RoALT. Launches from RoALT use Aerozine.": "Linkovi za igru na Roblox web stranici više ne otvaraju RoALT. Pokretanja iz RoALT-a koriste Aerozine."
 }

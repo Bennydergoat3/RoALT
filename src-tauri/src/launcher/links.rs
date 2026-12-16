@@ -1,344 +1,98 @@
+#[cfg(windows)]
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
 
-use tauri::{AppHandle, Manager};
 #[cfg(windows)]
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, REG_SZ, RegSetKeyValueW};
 #[cfg(windows)]
 use windows::core::HSTRING;
 
-use super::{client, client_settings, update};
+use super::client;
 use crate::App;
 use crate::error::{AppError, Result};
-use crate::model::{LaunchInfo, LaunchTarget, LauncherKind, RobloxLauncher};
-use crate::vault::Secret;
 
 const SCHEMES: [&str; 2] = ["roblox-player", "roblox"];
 #[cfg(windows)]
 const BEFORE: &str = "RoALTBefore";
 const HOLD: &str = "roblox_links";
 
-fn kind_of(exe: &Path) -> LauncherKind {
-    if client::is_roalt(exe) {
-        LauncherKind::Roalt
-    } else if client::is_roblox(exe) {
-        LauncherKind::Roblox
-    } else {
-        LauncherKind::Bootstrapper
+pub fn give_back(s: &App) -> bool {
+    if s.db.setting_value(HOLD).ok().flatten().is_some()
+        && let Err(e) = s.db.set_setting_value(HOLD, None)
+    {
+        log::debug!("the old Roblox links setting wasn't cleared: {e}");
     }
-}
-
-pub fn list() -> Vec<RobloxLauncher> {
-    let handler = client::handler();
-    let mut found: Vec<(LauncherKind, std::path::PathBuf)> = Vec::new();
-    found.extend(client::roblox_own().map(|p| (LauncherKind::Roblox, p)));
-    found.extend(client::bootstrappers().into_iter().map(|p| (LauncherKind::Bootstrapper, p)));
-    if let Some(h) = handler.as_ref().filter(|h| kind_of(h) == LauncherKind::Bootstrapper && !found.iter().any(|(_, p)| client::same_path(p, h))) {
-        found.push((LauncherKind::Bootstrapper, h.clone()));
-    }
-    found.extend(std::env::current_exe().ok().map(|p| (LauncherKind::Roalt, p)));
-    found
-        .into_iter()
-        .map(|(kind, path)| RobloxLauncher {
-            kind,
-            name: match kind {
-                LauncherKind::Roblox => "Roblox".into(),
-                LauncherKind::Roalt => "RoALT".into(),
-                LauncherKind::Bootstrapper => path.file_stem().map_or_else(String::new, |s| s.to_string_lossy().into_owned()),
-            },
-            // Roblox's own may be registered from another version folder.
-            current: handler.as_ref().is_some_and(|h| kind_of(h) == kind && (kind == LauncherKind::Roblox || client::same_path(h, &path))),
-            path: path.display().to_string(),
-        })
-        .collect()
-}
-
-pub fn set(s: &App, path: &str) -> Result<LauncherKind> {
-    let pick = list()
-        .into_iter()
-        .find(|l| client::same_path(Path::new(&l.path), Path::new(path)))
-        .ok_or_else(|| AppError::Invalid(tr!("That launcher isn't installed anymore. Pick another one.")))?;
-    if !pick.current {
-        write(pick.kind, Path::new(&pick.path))?;
-    }
-    s.db.set_setting_value(HOLD, (pick.kind == LauncherKind::Roalt).then_some("1"))?;
-    log::info!("default Roblox launcher: {} ({})", pick.name, pick.path);
-    Ok(pick.kind)
-}
-
-#[cfg(windows)]
-fn command(kind: LauncherKind, exe: &Path) -> String {
-    let exe = exe.display();
-    match kind {
-        LauncherKind::Roblox => format!("\"{exe}\" %1"),
-        LauncherKind::Bootstrapper => format!("\"{exe}\" -player \"%1\""),
-        LauncherKind::Roalt => format!("\"{exe}\" \"%1\""),
+    let Some(handler) = client::handler().filter(|h| client::is_roalt(h)) else { return false };
+    match restore() {
+        Ok(()) => {
+            log::info!("Roblox links given back: RoALT ({}) no longer opens them", handler.display());
+            true
+        }
+        Err(e) => {
+            log::warn!("Roblox links still open RoALT: {e}");
+            false
+        }
     }
 }
 
 #[cfg(windows)]
-fn write(kind: LauncherKind, exe: &Path) -> Result<()> {
-    let command = command(kind, exe);
+fn usable(before: Option<String>, exists: impl Fn(&Path) -> bool) -> Option<String> {
+    before.filter(|b| client::split_command(b).is_some_and(|(exe, _)| !client::is_roalt(&exe) && exists(&exe)))
+}
+
+#[cfg(windows)]
+fn restore() -> Result<()> {
+    let roblox = client::roblox_own().map(|exe| format!("\"{}\" %1", exe.display()));
     for scheme in SCHEMES {
         let key = format!(r"Software\Classes\{scheme}");
-        let open = format!(r"{key}\shell\open\command");
-        if kind == LauncherKind::Roalt
-            && let Some(before) = client::reg_string(HKEY_CURRENT_USER, &open, None)
-            && !client::split_command(&before).is_some_and(|(e, _)| client::is_roalt(&e))
-        {
-            reg_set(&key, Some(BEFORE), &before)?;
-        }
-        reg_set(&key, None, "URL: Roblox Protocol")?;
-        reg_set(&key, Some("URL Protocol"), "")?;
-        reg_set(&open, None, &command)?;
+        let before = usable(client::reg_string(HKEY_CURRENT_USER, &key, Some(BEFORE)), Path::is_file);
+        let command = before.or_else(|| roblox.clone()).ok_or_else(|| AppError::Invalid(tr!("Roblox isn't installed. Install it from roblox.com, then try again. (The Microsoft Store version can't be used: install the one from roblox.com.)")))?;
+        reg_set(&format!(r"{key}\shell\open\command"), &command)?;
     }
     Ok(())
 }
 
 #[cfg(windows)]
-fn reg_set(key: &str, name: Option<&str>, value: &str) -> Result<()> {
-    let (key, name) = (HSTRING::from(key), name.map(HSTRING::from));
+fn reg_set(key: &str, value: &str) -> Result<()> {
+    let key = HSTRING::from(key);
     let data: Vec<u16> = value.encode_utf16().chain([0]).collect();
-    // SAFETY: `key`, `name` and `data` are live NUL-terminated wide strings; `data` is
-    // `data.len() * 2` bytes.
-    let r = unsafe {
-        RegSetKeyValueW(HKEY_CURRENT_USER, &key, name.as_ref().map_or(windows::core::PCWSTR::null(), |n| windows::core::PCWSTR(n.as_ptr())), REG_SZ.0, Some(data.as_ptr().cast()), (data.len() * 2) as u32)
-    };
+    // SAFETY: `key` and `data` are live NUL-terminated wide strings; `data` is `data.len() * 2` bytes.
+    let r = unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, &key, windows::core::PCWSTR::null(), REG_SZ.0, Some(data.as_ptr().cast()), (data.len() * 2) as u32) };
     r.ok().map_err(|e| AppError::Internal(tr!("Could not change which program opens Roblox links: {why}", why = e)))
 }
 
 #[cfg(target_os = "macos")]
-fn write(kind: LauncherKind, exe: &Path) -> Result<()> {
+fn restore() -> Result<()> {
     use objc2_core_foundation::CFString;
     #[link(name = "CoreServices", kind = "framework")]
     unsafe extern "C" {
         fn LSSetDefaultHandlerForURLScheme(in_url_scheme: &CFString, in_handler_bundle_id: &CFString) -> i32;
     }
-    let bundle_id = match kind {
-        LauncherKind::Roalt => "com.inspectsoftware.roalt".to_owned(),
-        LauncherKind::Roblox => "com.roblox.RobloxPlayer".to_owned(),
-        LauncherKind::Bootstrapper => bundle_id_of(exe).unwrap_or_else(|| "com.roblox.RobloxPlayer".to_owned()),
-    };
-    let cf_bundle = CFString::from_str(&bundle_id);
+    let bundle = CFString::from_str("com.roblox.RobloxPlayer");
     for scheme in SCHEMES {
         let cf_scheme = CFString::from_str(scheme);
         // SAFETY: valid CFString references passed to CoreServices LaunchServices.
-        let status = unsafe { LSSetDefaultHandlerForURLScheme(&cf_scheme, &cf_bundle) };
+        let status = unsafe { LSSetDefaultHandlerForURLScheme(&cf_scheme, &bundle) };
         if status != 0 {
-            return Err(AppError::Internal(tr!(
-                "Could not change which program opens Roblox links: {why}",
-                why = format!("OSStatus {status}")
-            )));
+            return Err(AppError::Internal(tr!("Could not change which program opens Roblox links: {why}", why = format!("OSStatus {status}"))));
         }
     }
     Ok(())
-}
-
-#[cfg(target_os = "macos")]
-fn bundle_id_of(exe: &Path) -> Option<String> {
-    let app = if exe.extension().is_some_and(|e| e.eq_ignore_ascii_case("app")) {
-        exe.to_path_buf()
-    } else {
-        client::app_bundle_of(exe)?
-    };
-    let val = plist::Value::from_file(app.join("Contents/Info.plist")).ok()?;
-    val.as_dictionary()?.get("CFBundleIdentifier")?.as_string().map(str::to_owned)
 }
 
 #[cfg(target_os = "linux")]
-fn write(kind: LauncherKind, exe: &Path) -> Result<()> {
-    use std::path::PathBuf;
-    use std::process::Command;
-    let desktop_id = match kind {
-        LauncherKind::Roalt => {
-            let apps_dir = std::env::var_os("XDG_DATA_HOME")
-                .filter(|v| !v.is_empty())
-                .map(PathBuf::from)
-                .or_else(|| crate::platform::home_dir().map(|h| h.join(".local/share")))
-                .ok_or_else(|| AppError::Internal("Could not determine XDG_DATA_HOME.".into()))?
-                .join("applications");
-            std::fs::create_dir_all(&apps_dir)?;
-            let exec = exe.display();
-            let desktop = format!(
-                "[Desktop Entry]\nType=Application\nName=RoALT\nExec=\"{exec}\" %u\nIcon=roalt\nTerminal=false\nCategories=Game;Utility;\nMimeType=x-scheme-handler/roalt;x-scheme-handler/roblox-player;x-scheme-handler/roblox;\n"
-            );
-            std::fs::write(apps_dir.join("roalt.desktop"), desktop)?;
-            let _ = Command::new("update-desktop-database").arg(&apps_dir).status();
-            "roalt.desktop".to_owned()
-        }
-        LauncherKind::Roblox | LauncherKind::Bootstrapper => {
-            let s = exe.to_string_lossy().to_ascii_lowercase();
-            if s.contains("cordial") {
-                "io.github.luohoa97.Cordial.desktop".to_owned()
-            } else {
-                "org.vinegarhq.Sober.desktop".to_owned()
-            }
-        }
-    };
+fn restore() -> Result<()> {
+    let exe = client::roblox_own().ok_or_else(|| AppError::Invalid(tr!("Roblox isn't installed. Install it from roblox.com, then try again. (The Microsoft Store version can't be used: install the one from roblox.com.)")))?;
+    let desktop_id = if exe.to_string_lossy().to_ascii_lowercase().contains("cordial") { "io.github.luohoa97.Cordial.desktop" } else { "org.vinegarhq.Sober.desktop" };
     for scheme in SCHEMES {
-        let status = Command::new("xdg-mime")
-            .args(["default", &desktop_id, &format!("x-scheme-handler/{scheme}")])
+        let status = std::process::Command::new("xdg-mime")
+            .args(["default", desktop_id, &format!("x-scheme-handler/{scheme}")])
             .status()
             .map_err(|e| AppError::Internal(tr!("Could not change which program opens Roblox links: {why}", why = e)))?;
         if !status.success() {
-            return Err(AppError::Internal(tr!(
-                "Could not change which program opens Roblox links: {why}",
-                why = format!("xdg-mime exited with {:?}", status.code())
-            )));
+            return Err(AppError::Internal(tr!("Could not change which program opens Roblox links: {why}", why = format!("xdg-mime exited with {:?}", status.code()))));
         }
     }
     Ok(())
-}
-
-#[derive(Debug, PartialEq, Eq)]
-enum Reclaim {
-    Nothing,
-    Take,
-    LetGo,
-}
-
-fn reclaim_choice(hold: bool, holder: Option<LauncherKind>) -> Reclaim {
-    match (hold, holder) {
-        (false, _) | (true, Some(LauncherKind::Roalt)) => Reclaim::Nothing,
-        (true, Some(LauncherKind::Bootstrapper)) => Reclaim::LetGo,
-        (true, Some(LauncherKind::Roblox) | None) => Reclaim::Take,
-    }
-}
-
-// Roblox's installer takes the links back on every update.
-pub fn reclaim(s: &App) {
-    let hold = s.db.setting_value(HOLD).ok().flatten().is_some();
-    let holder = client::handler();
-    match reclaim_choice(hold, holder.as_deref().map(kind_of)) {
-        Reclaim::Nothing => {}
-        Reclaim::Take => match std::env::current_exe().map_err(AppError::from).and_then(|me| write(LauncherKind::Roalt, &me)) {
-            Ok(()) => log::info!("Roblox links taken back from {holder:?}"),
-            Err(e) => log::warn!("could not take Roblox links back: {e}"),
-        },
-        Reclaim::LetGo => {
-            log::info!("Roblox links: {holder:?} holds them now; RoALT no longer takes them back");
-            if let Err(e) = s.db.set_setting_value(HOLD, None) {
-                log::warn!("could not save that RoALT lets go of Roblox links: {e}");
-            }
-        }
-    }
-}
-
-const LAUNCH_PREFIX: &str = "roblox-player:1+launchmode:";
-
-fn launch_link(arg: &str) -> Option<&str> {
-    let ok = arg.len() <= 8192
-        && arg.get(..LAUNCH_PREFIX.len()).is_some_and(|p| p.eq_ignore_ascii_case(LAUNCH_PREFIX))
-        && arg.bytes().all(|b| b.is_ascii_graphic() && !b"\"'^&|<>".contains(&b));
-    ok.then_some(arg)
-}
-
-static STARTING: AtomicBool = AtomicBool::new(false);
-
-pub fn open(app: &AppHandle, arg: &str) {
-    let Some(link) = launch_link(arg).map(Secret::new) else {
-        log::warn!("ignored a roblox-player: link that isn't a game launch");
-        return;
-    };
-    STARTING.store(true, Ordering::Release);
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move {
-        if let Err(e) = start(&app, &link).await {
-            crate::commands::notice(&app, true, e.message());
-        }
-        STARTING.store(false, Ordering::Release);
-    });
-}
-
-// WebView2 starting alongside nearly doubles the client's start-up (measured).
-pub async fn started() {
-    let until = Instant::now() + Duration::from_secs(30);
-    while STARTING.load(Ordering::Acquire) && Instant::now() < until {
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-}
-
-async fn start(app: &AppHandle, link: &Secret) -> Result<()> {
-    let s = app.state::<App>();
-    crate::qa::guard(&s.db)?;
-    if s.update.installing() {
-        return Err(AppError::Invalid(tr!("Roblox is being installed. Launch again once it is done.")));
-    }
-    s.bulk.check_user_launch()?;
-    let _held = client_settings::LOCK.lock().await;
-    let (exe, _, self_updates) = update::launch_client(&s).await?;
-    let (exe, skipped) = tokio::task::block_in_place(|| crate::mods::runtime::prepare(&s, exe, self_updates, s.db.settings().map(|v| v.gpu).unwrap_or_default()));
-    if let Some(why) = skipped {
-        log::info!("Modpacks not applied to a link from the browser: {why}");
-    }
-    let (since, started_at) = (std::time::SystemTime::now(), crate::commands::now_ms());
-    let (pid, pid_start) = client::start(&exe, link, &[])?;
-    log::info!("started a roblox-player: link from the browser (pid {pid}, bootstrapper: {})", exe.bootstrapper);
-    if let Some(id) = tracker_id(link.expose()) {
-        let info = LaunchInfo {
-            account_id: 0,
-            pid,
-            browser_tracker_id: id,
-            place_id: None,
-            started_at,
-            via_bootstrapper: exe.bootstrapper,
-            warning: None,
-            fps_cap: None,
-            fps_in_force: None,
-            fps_source: Default::default(),
-            pid_start: Some(pid_start),
-            universe_id: None,
-            gpu: crate::mods::lanes::of(&exe.path),
-        };
-        let (app, target) = (app.clone(), super::uri::target_of_player_uri(link.expose()));
-        std::thread::spawn(move || follow(&app, info, target, since));
-        // A bootstrapper exits by design; only the log tells.
-        client_settings::wait_until_read(id, since, (!exe.bootstrapper).then_some((pid, pid_start))).await;
-    }
-    Ok(())
-}
-
-const FOLLOW_FOR: Duration = Duration::from_secs(5 * 60);
-
-fn follow(app: &AppHandle, mut info: LaunchInfo, target: Option<LaunchTarget>, since: std::time::SystemTime) {
-    use crate::instances::{logwatch, process};
-    let Some(dir) = logwatch::logs_dir() else { return };
-    let until = Instant::now() + FOLLOW_FOR;
-    let (mut file, mut offset, mut facts) = (None, 0, logwatch::LogFacts::default());
-    let user = loop {
-        std::thread::sleep(Duration::from_secs(1));
-        // A bootstrapper exits by design.
-        let gone = !info.via_bootstrapper && info.pid_start.is_some_and(|t| t != process::UNREAD_START && process::start_time(info.pid) != Some(t));
-        if gone || Instant::now() > until {
-            let why = if gone { "ended before joining a game" } else { "didn't join a game in time" };
-            return log::info!("the client started from the browser (pid {}) {why}: not shown in Overview", info.pid);
-        }
-        if file.is_none() {
-            file = logwatch::find_log(&dir, info.browser_tracker_id, since);
-        }
-        let Some(path) = &file else { continue };
-        match logwatch::read_new(path, offset, &mut facts, |_, _| {}) {
-            Ok(o) => offset = o,
-            Err(e) => log::debug!("the browser's client log couldn't be read yet: {e}"),
-        }
-        if let Some(user) = facts.user_id {
-            break user;
-        }
-    };
-    let s = app.state::<App>();
-    let Some(account) = s.db.accounts().ok().and_then(|all| all.into_iter().find(|a| a.user_id == user)) else {
-        return log::info!("the client started from the browser (pid {}) plays a Roblox user RoALT doesn't have: not shown in Overview", info.pid);
-    };
-    let Some(target) = target.or_else(|| facts.place_id.map(|place_id| LaunchTarget::Place { place_id, launch_data: None })) else { return };
-    (info.account_id, info.place_id) = (account.id, facts.place_id);
-    let inst = crate::commands::track(&s, &info, target, true);
-    crate::commands::instances_changed(app);
-    log::info!("the client started from the browser (pid {}) is account {}'s: followed as instance {}", info.pid, account.id, inst.id);
-}
-
-fn tracker_id(link: &str) -> Option<i64> {
-    link.split('+').find_map(|p| p.strip_prefix("browsertrackerid:"))?.parse().ok()
 }
 
 #[cfg(test)]
@@ -347,60 +101,25 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn commands_for_each_launcher() {
-        let exe = Path::new(r"C:\X\a.exe");
-        assert_eq!(command(LauncherKind::Roblox, exe), r#""C:\X\a.exe" %1"#);
-        assert_eq!(command(LauncherKind::Bootstrapper, exe), r#""C:\X\a.exe" -player "%1""#);
-        assert_eq!(command(LauncherKind::Roalt, exe), r#""C:\X\a.exe" "%1""#);
-        assert_eq!(kind_of(Path::new(r"C:\P\RoALT\RoALT.exe")), LauncherKind::Roalt);
-        assert_eq!(kind_of(Path::new(r"C:\R\Versions\v\RobloxPlayerBeta.exe")), LauncherKind::Roblox);
-        assert_eq!(kind_of(Path::new(r"C:\B\Bloxstrap.exe")), LauncherKind::Bootstrapper);
-    }
-
-    #[test]
-    fn takes_the_links_back_only_from_roblox() {
-        use LauncherKind::*;
-        assert_eq!(reclaim_choice(false, Some(Roblox)), Reclaim::Nothing);
-        assert_eq!(reclaim_choice(true, Some(Roalt)), Reclaim::Nothing);
-        assert_eq!(reclaim_choice(true, Some(Roblox)), Reclaim::Take);
-        assert_eq!(reclaim_choice(true, None), Reclaim::Take);
-        assert_eq!(reclaim_choice(true, Some(Bootstrapper)), Reclaim::LetGo);
-    }
-
-    #[test]
-    fn only_a_launch_link_goes_to_the_client() {
-        let good = "roblox-player:1+launchmode:play+gameinfo:abc_DEF-123+launchtime:1792839000000+placelauncherurl:https%3A%2F%2Fwww.roblox.com%2FGame%2FPlaceLauncher.ashx%3Frequest%3DRequestGame%26placeId%3D1818+browsertrackerid:1+robloxLocale:en_us+gameLocale:en_us+LaunchExp:InApp";
-        assert_eq!(launch_link(good), Some(good));
-        assert_eq!(tracker_id(good), Some(1));
-        assert_eq!(tracker_id("roblox-player:1+launchmode:play+browsertrackerid:x"), None);
-        assert_eq!(tracker_id("roblox-player:1+launchmode:play"), None);
-        for bad in [
-            "roblox-player:1+launchmode:play+gameinfo:x --other",
-            "roblox-player:1+launchmode:play\"+-flag",
-            "roblox-player:1+launchmode:play&calc",
-            "roblox-player:1+launchmode:play\n",
-            "roblox-player:1+gameinfo:x",
-            "roblox://experiences/start?placeId=1818",
-            "",
-        ] {
-            assert_eq!(launch_link(bad), None, "{bad:?}");
-        }
-        assert_eq!(launch_link(&format!("{LAUNCH_PREFIX}{}", "a".repeat(8192))), None, "too long");
+    fn only_another_programs_handler_that_still_exists_comes_back() {
+        let bloxstrap = r#""C:\B\Bloxstrap.exe" -player "%1""#.to_owned();
+        assert_eq!(usable(Some(bloxstrap.clone()), |_| true), Some(bloxstrap.clone()));
+        assert_eq!(usable(Some(bloxstrap), |_| false), None, "uninstalled since");
+        assert_eq!(usable(Some(r#""C:\P\RoALT\RoALT.exe" "%1""#.into()), |_| true), None, "RoALT itself");
+        assert_eq!(usable(None, |_| true), None);
     }
 
     #[cfg(windows)]
     #[test]
-    fn writes_a_value_in_a_new_key() {
+    fn writes_the_default_value_in_a_new_key() {
         use windows::Win32::System::Registry::{RegDeleteKeyW, RegDeleteTreeW};
         let root = format!(r"Software\RoALT-test-{}", uuid::Uuid::new_v4());
         let key = format!(r"{root}\shell\open\command");
-        reg_set(&key, None, r#""C:\X\a.exe" "%1""#).unwrap();
-        reg_set(&key, Some(BEFORE), "old").unwrap();
-        let (default, before) = (client::reg_string(HKEY_CURRENT_USER, &key, None), client::reg_string(HKEY_CURRENT_USER, &key, Some(BEFORE)));
+        reg_set(&key, r#""C:\X\a.exe" %1"#).unwrap();
+        let written = client::reg_string(HKEY_CURRENT_USER, &key, None);
         let root = HSTRING::from(root.as_str());
         // SAFETY: a live NUL-terminated string naming only this test's key (its tree, then itself).
         let _ = unsafe { (RegDeleteTreeW(HKEY_CURRENT_USER, &root), RegDeleteKeyW(HKEY_CURRENT_USER, &root)) };
-        assert_eq!(default.as_deref(), Some(r#""C:\X\a.exe" "%1""#));
-        assert_eq!(before.as_deref(), Some("old"));
+        assert_eq!(written.as_deref(), Some(r#""C:\X\a.exe" %1"#));
     }
 }

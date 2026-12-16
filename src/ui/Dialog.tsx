@@ -1,4 +1,4 @@
-import { useEffect, useId, useReducer, useRef, type DialogHTMLAttributes, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useId, useReducer, useRef, type DialogHTMLAttributes, type ReactNode, type RefObject } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { IconButton } from "./Button";
 import { isRtl, t } from "../i18n";
@@ -107,23 +107,20 @@ export function Dialog({ open, onClose, title, width = 440, describedBy, childre
 
 export function DialogSteps({ step, direction = 1, children }: { step: string | number; direction?: 1 | -1; children: ReactNode }) {
   const reduced = useReducedMotionFlag();
-  const ref = useRef<HTMLDivElement>(null);
-  const first = useRef(true);
-  useEffect(() => {
-    if (first.current) {
-      first.current = false;
-      return;
-    }
-    const id = setTimeout(() => ref.current?.querySelector<HTMLElement>("[data-autofocus]")?.focus(), reduced ? 0 : DUR.exit + 30);
-    return () => clearTimeout(id);
-  }, [step, reduced]);
+  const changing = useRef(false);
+  const focusNewStep = useCallback((el: HTMLDivElement | null) => {
+    if (!el) return;
+    if (changing.current) el.querySelector<HTMLElement>("[data-autofocus]")?.focus();
+    changing.current = true;
+  }, []);
   const x = reduced ? 0 : 18 * direction * (isRtl() ? -1 : 1);
   return (
     <Morph axis="height" transition={SPRING.size}>
-      <div ref={ref} style={{ position: "relative", overflowX: "clip" }}>
+      <div style={{ position: "relative", overflowX: "clip" }}>
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
             key={step}
+            ref={focusNewStep}
             initial={{ opacity: 0, x }}
             animate={{ opacity: 1, x: 0, transition: SPRING.gentle }}
             exit={{ opacity: 0, x: -x, transition: TWEEN.exit }}

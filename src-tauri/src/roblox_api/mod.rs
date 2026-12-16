@@ -399,11 +399,13 @@ impl Client {
             let (rows, before) = (page.data.len(), out.len());
             out.extend(page.data.into_iter().filter_map(|g| {
                 let group_id = g.creator.as_ref().filter(|c| c.kind.as_deref() == Some("Group")).and_then(|c| c.id);
+                let creator_verified = g.creator.as_ref().is_some_and(|c| c.verified);
                 Some(GameDetails {
                     universe_id: g.id?,
                     root_place_id: g.root_place_id?,
                     name: g.name.unwrap_or_default(),
                     creator: g.creator.and_then(|c| c.name).unwrap_or_default(),
+                    creator_verified,
                     group_id,
                     avatar_type: g.universe_avatar_type.and_then(|v| v.as_str().map(str::to_owned)).filter(|s| !s.is_empty()),
                     copying: g.copying_allowed,
@@ -457,6 +459,19 @@ impl Client {
             }
         }
         (out, complete)
+    }
+
+    pub async fn place_icon_large(&self, place_id: i64) -> Option<String> {
+        let url = endpoints::fill(endpoints::PLACE_ICON_LARGE, place_id);
+        let mut out = HashMap::new();
+        sort_thumbnails(self.get(endpoints::PLACE_ICON_LARGE, &url, 0, None).await.inspect_err(|e| log::debug!("large place icon: {e}")).ok()?, &mut out);
+        out.remove(&place_id)
+    }
+
+    pub async fn game_banner(&self, universe_id: i64) -> Option<String> {
+        let url = endpoints::fill(endpoints::GAME_BANNERS, universe_id);
+        let rows: Data<types::BannerRow> = self.get(endpoints::GAME_BANNERS, &url, 0, None).await.inspect_err(|e| log::debug!("game banner: {e}")).ok()?;
+        banner_of(rows, universe_id)
     }
 
     pub async fn game_votes(&self, universe_id: i64) -> Result<Option<(i64, i64)>> {
@@ -1115,6 +1130,11 @@ where
     log::info!("{what}: stopped at {max} pages");
     out.more = true;
     Ok(out)
+}
+
+fn banner_of(rows: Data<types::BannerRow>, universe_id: i64) -> Option<String> {
+    let row = rows.data.into_iter().find(|r| r.universe_id == universe_id)?;
+    row.thumbnails.into_iter().find(|t| t.state == "Completed")?.image_url.filter(|u| is_rbxcdn(u))
 }
 
 fn sort_thumbnails(page: Thumbnails, out: &mut HashMap<i64, String>) -> Vec<i64> {

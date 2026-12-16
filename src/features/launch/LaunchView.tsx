@@ -109,7 +109,7 @@ export function LaunchView({ accounts, picked, setPicked, sameServer, setSameSer
   const network = useNetwork().data;
   const delayMs = settings?.launchDelayMs ?? 6000;
   const layout = settings?.windowLayout ?? "off";
-  const monitors = useMonitors(layout !== "off").data;
+  const monitors = useMonitors().data;
   const setSettings = useSetSettings();
   const activity = useLaunchActivity();
   const [joinOpen, setJoinOpen] = useState(false);
@@ -421,19 +421,16 @@ export function LaunchView({ accounts, picked, setPicked, sameServer, setSameSer
                           ]}
                           onChange={(windowLayout) => setSettings.mutate({ windowLayout }, { onSuccess: () => windowLayout !== "off" && chosen.length > 0 && previewLayout() })}
                         />
-                        {layout !== "off" && monitors && monitors.length > 1 && (
+                        {monitors && monitors.length > 1 && (
                           <Select
                             className="enter"
                             aria-label={t("launch.layoutMonitor")}
-                            value={monitors.some((m) => m.id === settings?.layoutMonitor) ? settings!.layoutMonitor : ""}
-                            options={[
-                              { value: "", label: t("launch.monitorRoalt") },
-                              ...monitors.map((m, i) => ({
-                                value: m.id,
-                                label: t(m.primary ? "launch.monitorMain" : "launch.monitorN", { n: m.id.match(/\d+$/)?.[0] ?? i + 1, w: m.width, h: m.height }),
-                              })),
-                            ]}
-                            onChange={(layoutMonitor) => setSettings.mutate({ layoutMonitor }, { onSuccess: () => chosen.length > 0 && previewLayout() })}
+                            value={monitors.some((m) => !m.primary && m.id === settings?.launchMonitor) ? settings!.launchMonitor : ""}
+                            options={monitors.map((m, i) => ({
+                              value: m.primary ? "" : m.id,
+                              label: t(m.primary ? "launch.monitorMain" : "launch.monitorN", { n: m.id.match(/\d+$/)?.[0] ?? i + 1, w: m.width, h: m.height }),
+                            }))}
+                            onChange={(launchMonitor) => setSettings.mutate({ launchMonitor }, { onSuccess: () => layout !== "off" && chosen.length > 0 && previewLayout() })}
                           />
                         )}
                         {layout !== "off" && (

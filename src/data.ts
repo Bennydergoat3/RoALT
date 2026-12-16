@@ -58,7 +58,6 @@ export const qk = {
   client: ["client"],
   monitors: ["monitors"],
   gpuAdapters: ["gpuAdapters"],
-  launchers: ["launchers"],
   appUpdate: ["appUpdate"],
   qa: ["qa"],
   dataDir: ["dataDir"],
@@ -250,7 +249,7 @@ const clientQuery = queryOptions({ queryKey: qk.client, queryFn: api.robloxClien
 export const useRobloxClient = () => useQuery(clientQuery);
 export const useSecurityEvents = () => useQuery({ queryKey: qk.securityEvents, queryFn: api.securityEvents, staleTime: 0 });
 export const useGpuAdapters = () => useQuery({ queryKey: qk.gpuAdapters, queryFn: api.gpuAdapters });
-export const useMonitors = (enabled: boolean) => useQuery({ queryKey: qk.monitors, queryFn: api.monitors, enabled, staleTime: 0 });
+export const useMonitors = () => useQuery({ queryKey: qk.monitors, queryFn: api.monitors, staleTime: 0 });
 
 let dismissedBulk: string | null = null;
 export function dismissBulk(qc: QueryClient, batchId: string) {

@@ -1318,13 +1318,7 @@ pub fn open_link(app: &AppHandle, args: impl IntoIterator<Item = String>) -> boo
         let scheme = arg.split_once(':').map(|(s, _)| s.to_ascii_lowercase());
         match scheme.as_deref() {
             Some("roblox-player") => {
-                let ask = app.state::<App>().db.settings().is_ok_and(|v| v.ask_browser_links);
-                if let Some(t) = crate::launcher::uri::target_of_player_uri(&arg).filter(|_| ask && arg.len() <= 8192) {
-                    *PENDING_LINK.lock().unwrap_or_else(|e| e.into_inner()) = Some(t);
-                    let _ = app.emit("app://open-link", ());
-                    return true;
-                }
-                crate::launcher::links::open(app, &arg);
+                pass_to_roblox(&arg);
                 return false;
             }
             Some("roalt") if crate::qa::is_callback(&arg) && arg.len() <= 4096 => {
@@ -1345,6 +1339,19 @@ pub fn open_link(app: &AppHandle, args: impl IntoIterator<Item = String>) -> boo
         }
     }
     true
+}
+
+fn pass_to_roblox(link: &str) {
+    #[cfg(windows)]
+    if let Some(exe) = crate::launcher::client::roblox_own() {
+        match std::process::Command::new(&exe).arg(link).spawn() {
+            Ok(_) => log::info!("a Roblox link went on to Roblox's own launcher"),
+            Err(e) => log::warn!("a Roblox link couldn't go on to Roblox's own launcher: {e}"),
+        }
+        return;
+    }
+    let _ = link;
+    log::info!("ignored a roblox-player: link: Roblox's own launcher opens those");
 }
 
 #[tauri::command]
@@ -1440,10 +1447,20 @@ pub(crate) async fn launch_tracked(
     close_idle_tray_copies(s).await;
     retake_multi(s, &v);
     let launching = s.multi.launching(v.multi_instance && v.protect_shared_login);
+    let (card, since) = (crate::launcher::card::show(app, &v, account_id, &target), std::time::SystemTime::now());
+    let screen = crate::instances::layout_area(app, &v.launch_monitor);
+    log::info!("launch for account {account_id}: picked monitor {:?}, windows go to the work area {screen:?}", v.launch_monitor);
     let info = match crate::launcher::launch(s, account_id, &target, fps_cap, ramp.and_then(|r| r.pick())).await {
-        Ok(info) => info,
+        Ok(info) => {
+            #[cfg(windows)]
+            if let Some(area) = screen {
+                crate::instances::window::open_on(info.pid, area);
+            }
+            info
+        }
         Err(e) => {
             log::warn!("launch failed for account {account_id}: {e}");
+            crate::launcher::card::failed(s, card.as_ref(), &e);
             s.bulk.release(slot);
             if e.is_forbidden() {
                 s.bulk.refused();
@@ -1455,10 +1472,13 @@ pub(crate) async fn launch_tracked(
             return Err(e);
         }
     };
-    let instance = track(s, &info, target, false);
+    let instance = track(s, &info, target.clone(), false);
     drop(launching);
     instances_changed(app);
     if s.bulk.kills() != kills {
+        if let Some(card) = &card {
+            let _ = card.send(aerozine::model::LaunchEvent::Dismiss);
+        }
         if let Some((pid, started)) = s.tracker.mark_closing(&instance.id) {
             match tauri::async_runtime::spawn_blocking(move || {
                 crate::instances::process::close(pid, started, true, Duration::ZERO)
@@ -1472,6 +1492,7 @@ pub(crate) async fn launch_tracked(
         }
         return Err(killed());
     }
+    crate::launcher::card::follow(app, card, &info, &target, since);
     Ok((info, instance))
 }
 
@@ -1504,18 +1525,6 @@ pub fn notice(app: &AppHandle, error: bool, message: impl Into<String>) {
 #[tauri::command]
 pub async fn roblox_client(app: AppHandle) -> Result<RobloxClient> {
     blocking(move || crate::launcher::update::publish(&app)).await
-}
-
-#[tauri::command(async)]
-pub fn roblox_launchers() -> Vec<RobloxLauncher> {
-    crate::launcher::links::list()
-}
-
-#[tauri::command(async)]
-pub fn roblox_launcher_set(app: AppHandle, s: State<'_, App>, path: String) -> Result<Vec<RobloxLauncher>> {
-    crate::launcher::links::set(&s, &path)?;
-    crate::launcher::update::publish(&app);
-    Ok(crate::launcher::links::list())
 }
 
 #[tauri::command]
@@ -2573,13 +2582,14 @@ pub(crate) async fn close_idle_tray_copies(s: &App) {
 }
 
 /// Roblox starts a tray copy as a client's window closes.
-const TRAY_COPY_CHECKS: [Duration; 2] = [Duration::from_secs(3), Duration::from_secs(12)];
+const TRAY_COPY_CHECKS: usize = 15;
+const TRAY_COPY_GAP: Duration = Duration::from_secs(1);
 
 pub(crate) fn sweep_tray_copies(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        for wait in TRAY_COPY_CHECKS {
-            tokio::time::sleep(wait).await;
+        for _ in 0..TRAY_COPY_CHECKS {
+            tokio::time::sleep(TRAY_COPY_GAP).await;
             close_idle_tray_copies(&app.state::<App>()).await;
         }
     });
@@ -2856,7 +2866,7 @@ pub async fn instances_tile(app: AppHandle, s: State<'_, App>, micro: bool) -> R
     let account_of = |id: &str| s.tracker.get(id).map(|i| i.account_id);
     let left_alone = |id: &str| s.tracker.get(id).is_some_and(|i| i.held || played.contains(&i.account_id));
     let clients: Vec<(String, u32)> = s.tracker.clients().into_iter().filter(|c| !left_alone(&c.0)).map(|c| (c.0, c.1)).collect();
-    let Some(area) = crate::instances::layout_area(&app, &v.layout_monitor) else {
+    let Some(area) = crate::instances::layout_area(&app, &v.launch_monitor) else {
         log::warn!("monitor unreadable, nothing laid out");
         return Ok(0);
     };
@@ -2916,7 +2926,7 @@ pub async fn layout_preview(app: AppHandle, s: State<'_, App>, account_ids: Vec<
     let accounts = s.db.accounts()?;
     let played = crate::instances::limits::played(&s);
     let ids: Vec<i64> = account_ids.iter().copied().filter(|id| accounts.iter().any(|a| a.id == *id) && !played.contains(id)).collect();
-    let area = crate::instances::layout_area(&app, &v.layout_monitor).ok_or(AppError::Internal("monitor unreadable".into()))?;
+    let area = crate::instances::layout_area(&app, &v.launch_monitor).ok_or(AppError::Internal("monitor unreadable".into()))?;
     let (slots, live) = s.tracker.preview_slots(&ids);
     let frame = crate::instances::frame_size(s.tracker.clients().iter().map(|c| c.1));
     let name = |id: i64| accounts.iter().find(|a| a.id == id).map(|a| crate::launcher::bulk::shown_name(a, v.streamer_mode)).unwrap_or_default();
@@ -3262,6 +3272,7 @@ pub(crate) fn parse_hotkey(k: &str) -> Result<tauri_plugin_global_shortcut::Shor
 
 pub(crate) async fn kill_all(s: &App) -> Result<MultiInstanceStatus> {
     log::info!("kill all Roblox");
+    aerozine::dismiss();
     s.bulk.kill();
     s.tracker.mark_all_closing();
     for r in close_all(s.tracker.bootstrappers(), true, Duration::ZERO).await? {
@@ -4473,11 +4484,11 @@ pub(crate) fn set_settings(app: &AppHandle, s: &App, patch: SettingsPatch) -> Re
     if let Some(l) = patch.window_layout { v.window_layout = l }
     if let Some(t) = patch.window_titles { v.window_titles = t }
     if let Some(m) = patch.streamer_mode { v.streamer_mode = m }
-    if let Some(m) = patch.layout_monitor {
+    if let Some(m) = patch.launch_monitor {
         if m.len() > 64 {
             return Err(AppError::Internal("monitor name too long".into()));
         }
-        v.layout_monitor = m;
+        v.launch_monitor = m;
     }
     if let Some(k) = patch.keep_spots { v.keep_spots = k }
     if let Some(a) = patch.anti_afk {
@@ -4499,7 +4510,7 @@ pub(crate) fn set_settings(app: &AppHandle, s: &App, patch: SettingsPatch) -> Re
     }
     if let Some(a) = patch.auto_update { v.auto_update = a }
     if let Some(a) = patch.restart_fleet_for_updates { v.restart_fleet_for_updates = a }
-    if let Some(a) = patch.ask_browser_links { v.ask_browser_links = a }
+    if let Some(l) = patch.launcher { v.launcher = l }
     let self_update = patch.self_update.filter(|&u| u != v.self_update);
     if let Some(u) = self_update { v.self_update = u }
     if let Some(p) = patch.discord_presence { v.discord_presence = p }
@@ -5048,6 +5059,7 @@ nothing here
             root_place_id: 2753915549,
             name: "Blox Fruits".into(),
             creator: "Gamer Robot Inc".into(),
+            creator_verified: true,
             playing: 193096,
             visits: 65079604670,
             max_players: 12,

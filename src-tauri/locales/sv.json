@@ -237,7 +237,6 @@
   "Open that ro.blox.com link in your browser, then paste the roblox.com link it goes to.": "Öppna ro.blox.com-länken i din webbläsare och klistra sedan in roblox.com-länken den leder till.",
   "That ro.blox.com link wraps another ro.blox.com link.": "Ro.blox.com-länken omsluter en annan ro.blox.com-länk.",
   "A bootstrapper (e.g. Bloxstrap) manages this Roblox install and keeps it up to date; RoALT leaves it alone.": "En bootstrapper (t.ex. Bloxstrap) hanterar den här Roblox-installationen och håller den uppdaterad; RoALT låter den vara.",
-  "That launcher isn't installed anymore. Pick another one.": "Den startaren är inte installerad längre. Välj en annan.",
   "Could not change which program opens Roblox links: {why}": "Kunde inte ändra vilket program som öppnar Roblox-länkar: {why}",
   "Roblox is already being installed.": "Roblox installeras redan.",
   "Roblox was updated to {version}.": "Roblox uppdaterades till {version}.",
@@ -582,5 +581,9 @@
   "A benchmark is already running.": "En benchmark körs redan.",
   "{name} was closed by the benchmark.": "{name} stängdes av benchmarken.",
   "The benchmark could not start.": "Benchmarken kunde inte starta.",
-  "The benchmark service can't be reached.": "Det går inte att nå benchmarktjänsten."
+  "The benchmark service can't be reached.": "Det går inte att nå benchmarktjänsten.",
+  "Invalid relay URL.": "Ogiltig relä-URL.",
+  "Relay URL must use wss:// (or ws://localhost for local testing).": "Relä-URL:en måste använda wss:// (eller ws://localhost för lokala tester).",
+  "A custom relay's URL must end in /ws/remote.": "URL:en till ett eget relä måste sluta på /ws/remote.",
+  "Play links on the Roblox website no longer open RoALT. Launches from RoALT use Aerozine.": "Spela-länkar på Roblox webbplats öppnar inte längre RoALT. Starter från RoALT använder Aerozine."
 }
