@@ -1,6 +1,7 @@
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { usePlatformOs } from "../../../app/platform";
 import { api, asError, events, type InstallProgress, type RobloxClient } from "../../../api";
 import { qk, useMultiStatus, useRobloxClient } from "../../../data";
 import { fmtClock, t, type Key } from "../../../i18n";
@@ -176,13 +177,14 @@ const SHUTDOWN_LABELS: TimerLabels = { title: "settings.shutdown", atLabel: "set
 const CLOSE_AT_LABELS: TimerLabels = { title: "settings.closeAt", atLabel: "settings.closeAtLabel", set: "settings.closeAtSet", off: "settings.closeAtOff", left: "settings.closeAtIn" };
 
 export function ShutdownRow() {
+  const os = usePlatformOs();
   const [closeClients, setCloseClients] = useState(true);
   const status = useQuery({ queryKey: qk.shutdown, queryFn: api.shutdownStatus, staleTime: 0 });
   return (
     <SettingRow
       id="shutdown"
       detail={status.isError && <span className="alert">{friendly(asError(status.error))}</span>}
-      more={<p>{t(closeClients ? "settings.shutdownHintClose" : "settings.shutdownHint")}</p>}
+      more={<p>{t(os !== "windows" ? "settings.shutdownHintOwn" : closeClients ? "settings.shutdownHintClose" : "settings.shutdownHint")}</p>}
     >
       <TimerControls status={status} queryKey={qk.shutdown} schedule={(w) => api.shutdownSchedule(w, closeClients)} cancel={api.shutdownCancel} labels={SHUTDOWN_LABELS}>
         <Checkbox checked={closeClients} onChange={setCloseClients} label={t("settings.closeClientsFirst")} />

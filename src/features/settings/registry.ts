@@ -78,6 +78,7 @@ const security = { view: "settings", area: "security" } as const;
 const data = { view: "settings", area: "data" } as const;
 const developer = { view: "settings", area: "developer" } as const;
 const about = { view: "settings", area: "about" } as const;
+const keyHint = (c: Ctx) => (c.caps.globalHotkeys ? "settings.globalKeyHint" : "settings.globalKeyHintWayland");
 const master = (c: Ctx) => c.vault.mode === "master";
 
 const SETTINGS_ENTRIES: readonly Entry[] = [
@@ -96,7 +97,7 @@ const SETTINGS_ENTRIES: readonly Entry[] = [
   },
   { id: "protectMain", place: launching, label: "settings.protectMain", more: "settings.protectMainHint", field: "protectMain", control: SWITCH, aliases: ["select all"] },
   {
-    id: "windowTitles", place: launching, when: (c) => c.caps.os !== "macos", label: "settings.windowTitles", hint: "settings.windowTitlesHint", more: "settings.windowTitlesMore", field: "windowTitles",
+    id: "windowTitles", place: launching, when: (c) => c.caps.os !== "macos" && c.caps.windowControl, label: "settings.windowTitles", hint: "settings.windowTitlesHint", more: "settings.windowTitlesMore", field: "windowTitles",
     control: { kind: "segmented", options: [{ value: "off", label: "common.off" }, { value: "alias", label: "settings.windowTitlesAlias" }, { value: "username", label: "settings.windowTitlesUsername" }] },
     aliases: ["title", "taskbar", "alt tab", "obs", "rename", "window name"],
   },
@@ -112,9 +113,9 @@ const SETTINGS_ENTRIES: readonly Entry[] = [
     id: "closeAfter", place: launching, label: "settings.closeAfter", hint: "settings.closeAfterShort", field: "closeAfterH",
     control: { kind: "offOrValue", ...RANGES.timerHours, unit: "settings.unit.hours", short: "settings.unit.h" }, aliases: ["close", "stop", "timer", "hours", "schedule"],
   },
-  { id: "antiAfk", place: launching, label: "settings.antiAfk", hint: "settings.antiAfkShort", more: ["settings.antiAfkHint", "settings.antiAfkHowHint"], field: "antiAfk.enabled", control: SWITCH, aliases: ["afk", "idle", "kick"], risk: "antiAfk" },
+  { id: "antiAfk", place: launching, when: (c) => c.caps.antiAfk, label: "settings.antiAfk", hint: "settings.antiAfkShort", more: ["settings.antiAfkHint", "settings.antiAfkHowHint"], field: "antiAfk.enabled", control: SWITCH, aliases: ["afk", "idle", "kick"], risk: "antiAfk" },
   {
-    id: "antiAfkEvery", place: launching, parent: "antiAfk", when: (c) => c.s.antiAfk.enabled, label: "settings.antiAfkEvery", hint: "settings.antiAfkEveryHint", field: "antiAfk.intervalMin",
+    id: "antiAfkEvery", place: launching, parent: "antiAfk", when: (c) => c.caps.antiAfk && c.s.antiAfk.enabled, label: "settings.antiAfkEvery", hint: "settings.antiAfkEveryHint", field: "antiAfk.intervalMin",
     control: { kind: "number", min: 1, max: 19, unit: "settings.unit.minutes", short: "settings.unit.min" }, aliases: ["afk", "interval"],
   },
   { id: "stayAwake", place: launching, label: "settings.stayAwake", more: "settings.stayAwakeHint", field: "stayAwake", control: SWITCH, aliases: ["sleep", "awake", "power", "overnight"] },
@@ -122,16 +123,16 @@ const SETTINGS_ENTRIES: readonly Entry[] = [
     id: "panic", place: launching, label: "settings.panic", hint: "settings.panicShort", more: "settings.panicHint", field: "panicHotkey",
     control: { kind: "hotkey" }, aliases: ["kill", "hotkey", "emergency"],
   },
-  { id: "keyToggle", place: shortcuts, label: "settings.keyToggle", hint: "settings.globalKeyHint", field: "toggleHotkey", control: { kind: "hotkey" }, aliases: ["hotkey", "global", "tray", "show", "hide"] },
-  { id: "keyTile", place: shortcuts, label: "dashboard.tile", hint: "settings.globalKeyHint", field: "tileHotkey", control: { kind: "hotkey" }, aliases: ["hotkey", "global", "tile", "windows"] },
-  { id: "keyMinimize", place: shortcuts, label: "dashboard.minimizeAll", hint: "settings.globalKeyHint", field: "minimizeHotkey", control: { kind: "hotkey" }, aliases: ["hotkey", "global", "minimize"] },
-  { id: "keyNextClient", place: shortcuts, label: "settings.keyNextClient", hint: "settings.globalKeyHint", field: "nextClientHotkey", control: { kind: "hotkey" }, aliases: ["hotkey", "global", "cycle", "switch", "next", "alt tab"] },
-  { id: "keyPrevClient", place: shortcuts, label: "settings.keyPrevClient", hint: "settings.globalKeyHint", field: "prevClientHotkey", control: { kind: "hotkey" }, aliases: ["hotkey", "global", "cycle", "switch", "previous", "alt tab"] },
+  { id: "keyToggle", place: shortcuts, label: "settings.keyToggle", hint: keyHint, field: "toggleHotkey", control: { kind: "hotkey" }, aliases: ["hotkey", "global", "tray", "show", "hide"] },
+  { id: "keyTile", place: shortcuts, when: (c) => c.caps.windowControl, label: "dashboard.tile", hint: keyHint, field: "tileHotkey", control: { kind: "hotkey" }, aliases: ["hotkey", "global", "tile", "windows"] },
+  { id: "keyMinimize", place: shortcuts, when: (c) => c.caps.windowControl, label: "dashboard.minimizeAll", hint: keyHint, field: "minimizeHotkey", control: { kind: "hotkey" }, aliases: ["hotkey", "global", "minimize"] },
+  { id: "keyNextClient", place: shortcuts, when: (c) => c.caps.windowControl, label: "settings.keyNextClient", hint: keyHint, field: "nextClientHotkey", control: { kind: "hotkey" }, aliases: ["hotkey", "global", "cycle", "switch", "next", "alt tab"] },
+  { id: "keyPrevClient", place: shortcuts, when: (c) => c.caps.windowControl, label: "settings.keyPrevClient", hint: keyHint, field: "prevClientHotkey", control: { kind: "hotkey" }, aliases: ["hotkey", "global", "cycle", "switch", "previous", "alt tab"] },
   { id: "closeGrace", place: launching, label: "settings.closeGrace", hint: "settings.closeGraceHint", field: "closeGraceS", control: { kind: "number", min: 1, max: 60, unit: "settings.unit.seconds", short: "settings.unit.s" } },
-  { id: "shutdown", place: launching, label: "settings.shutdown", hint: "settings.shutdownShort", more: "settings.shutdownHintClose", control: ACTION, aliases: ["timer", "power", "turn off"] },
+  { id: "shutdown", place: launching, label: "settings.shutdown", hint: (c) => (c.caps.os === "windows" ? "settings.shutdownShort" : "settings.shutdownShortOwn"), more: (c) => (c.caps.os === "windows" ? "settings.shutdownHintClose" : "settings.shutdownHintOwn"), control: ACTION, aliases: ["timer", "power", "turn off"] },
   { id: "closeAt", place: launching, label: "settings.closeAt", hint: "settings.closeAtShort", more: "settings.closeAtHint", control: ACTION, aliases: ["timer", "close", "stop", "schedule", "bedtime"] },
   {
-    id: "launcher", place: launching, label: "settings.launcher", hint: "settings.launcherHint", more: "settings.launcherMore", field: "launcher",
+    id: "launcher", place: launching, when: (c) => c.caps.launchCard, label: "settings.launcher", hint: "settings.launcherHint", more: "settings.launcherMore", field: "launcher",
     control: { kind: "segmented", options: [{ value: "aerozine", label: "settings.launcherAerozine" }, { value: "roblox", label: "settings.launcherRoblox" }] },
     aliases: ["aerozine", "launch card", "splash", "loading", "roblox-player", "bootstrapper", "engine"],
   },

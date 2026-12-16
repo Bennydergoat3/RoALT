@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import { api, type ClientMetrics } from "../../api";
-import { qk, queryClient, useMetrics, useSetSettings, useSettings, useSystemUsage } from "../../data";
+import { qk, queryClient, useMetrics, usePlatformCaps, useSetSettings, useSettings, useSystemUsage } from "../../data";
 import { t } from "../../i18n";
 import { Button, IconButton } from "../../ui/Button";
 import { Segmented, Switch } from "../../ui/controls";
@@ -101,7 +101,8 @@ function AfkSwitch() {
   const afk = useSettings().data?.antiAfk;
   const set = useSetSettings();
   const hint = useId();
-  if (!afk) return null;
+  const { antiAfk } = usePlatformCaps();
+  if (!afk || !antiAfk) return null;
   return (
     <label className="home-afk" data-tip={t("settings.antiAfkShort")}>
       {t("settings.antiAfk")}
@@ -115,6 +116,7 @@ export type Fold = 0 | 1 | 2 | 3;
 
 export function HomeToolbar({ running, fold, detailed, onDetailed }: { running: number; fold: Fold; detailed: boolean; onDetailed: (on: boolean) => void }) {
   const settings = useSettings().data;
+  const { windowControl: windows } = usePlatformCaps();
   const tools = useWindowTools();
   const more = useAnchor();
   const [pressed, setPressed] = useState<"tile" | "min" | null>(null);
@@ -163,7 +165,7 @@ export function HomeToolbar({ running, fold, detailed, onDetailed }: { running: 
           onChange={(v) => onDetailed(v === "detailed")}
         />
         <PillSeparator />
-        {!folded && (
+        {!folded && windows && (
           <>
             <Button variant="ghost" size="md" icon="grid" busy={pressed === "tile"} disabled={tools.busy} className={icons ? "btn-icon" : ""} aria-label={icons ? t("dashboard.tile") : undefined} data-tip={icons ? t("dashboard.tile") : t("dashboard.tileHint")} onClick={tile}>
               {!icons && t("dashboard.tile")}
@@ -182,19 +184,23 @@ export function HomeToolbar({ running, fold, detailed, onDetailed }: { running: 
         role="menu"
         label={t("home.more")}
       >
-        {folded && (
+        {folded && windows && (
           <>
             <MenuItem icon="grid" disabled={tools.busy} onSelect={tile}>{t("dashboard.tile")}</MenuItem>
             <MenuItem icon="minimize" disabled={tools.busy} onSelect={minimize}>{t("dashboard.minimizeAll")}</MenuItem>
           </>
         )}
-        <MenuItem icon="external" disabled={tools.busy} onSelect={() => void tools.restoreAll()}>{t("dashboard.restoreAll")}</MenuItem>
-        <MenuItem icon="grid" disabled={tools.busy} onSelect={() => void tools.tile(true)}>
-          {t("dashboard.tileMicro")}{" "}
-          <span dir="ltr" className="text-fg-3 tabular-nums">
-            {settings.microWidth} × {settings.microHeight}
-          </span>
-        </MenuItem>
+        {windows && (
+          <>
+            <MenuItem icon="external" disabled={tools.busy} onSelect={() => void tools.restoreAll()}>{t("dashboard.restoreAll")}</MenuItem>
+            <MenuItem icon="grid" disabled={tools.busy} onSelect={() => void tools.tile(true)}>
+              {t("dashboard.tileMicro")}{" "}
+              <span dir="ltr" className="text-fg-3 tabular-nums">
+                {settings.microWidth} × {settings.microHeight}
+              </span>
+            </MenuItem>
+          </>
+        )}
         <MenuItem
           icon="refresh"
           onSelect={() => {

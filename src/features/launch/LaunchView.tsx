@@ -3,7 +3,7 @@ import { flushSync } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
 import { api, type AccountSummary, type Favourite, type JoinCandidate, type SameServer } from "../../api";
 import { browseAs } from "../../app/navigation";
-import { publicBlock, useBulk, useFavourites, useGame, useGroups, useInstances, useMonitors, useMultiStatus, useNetwork, useRobloxClient, useSetSettings, useSettings, withGroupDefaults } from "../../data";
+import { publicBlock, useBulk, useFavourites, useGame, useGroups, useInstances, useMonitors, useMultiStatus, useNetwork, usePlatformCaps, useRobloxClient, useSetSettings, useSettings, withGroupDefaults } from "../../data";
 import { fmtNum, t } from "../../i18n";
 import { announce, overlayOpen } from "../../ui/a11y";
 import { Disclosure } from "../../ui/Bits";
@@ -108,7 +108,8 @@ export function LaunchView({ accounts, picked, setPicked, sameServer, setSameSer
   const settings = useSettings().data;
   const network = useNetwork().data;
   const delayMs = settings?.launchDelayMs ?? 6000;
-  const layout = settings?.windowLayout ?? "off";
+  const { windowControl } = usePlatformCaps();
+  const layout = windowControl ? (settings?.windowLayout ?? "off") : "off";
   const monitors = useMonitors().data;
   const setSettings = useSetSettings();
   const activity = useLaunchActivity();
@@ -410,35 +411,37 @@ export function LaunchView({ accounts, picked, setPicked, sameServer, setSameSer
                           onCommit={(s) => setSettings.mutate({ launchDelayMs: Math.round(s * 1000) })}
                         />
                       </Option>
-                      <Option id="play-opt-layout" label={t("launch.layout")} more={t("launch.layoutHint")}>
-                        <Segmented
-                          label={t("launch.layout")}
-                          value={layout}
-                          options={[
-                            { value: "off", label: t("launch.layoutOff") },
-                            { value: "fit", label: t("launch.layoutFit") },
-                            { value: "tiny", label: t("launch.layoutTiny") },
-                          ]}
-                          onChange={(windowLayout) => setSettings.mutate({ windowLayout }, { onSuccess: () => windowLayout !== "off" && chosen.length > 0 && previewLayout() })}
-                        />
-                        {monitors && monitors.length > 1 && (
-                          <Select
-                            className="enter"
-                            aria-label={t("launch.layoutMonitor")}
-                            value={monitors.some((m) => !m.primary && m.id === settings?.launchMonitor) ? settings!.launchMonitor : ""}
-                            options={monitors.map((m, i) => ({
-                              value: m.primary ? "" : m.id,
-                              label: t(m.primary ? "launch.monitorMain" : "launch.monitorN", { n: m.id.match(/\d+$/)?.[0] ?? i + 1, w: m.width, h: m.height }),
-                            }))}
-                            onChange={(launchMonitor) => setSettings.mutate({ launchMonitor }, { onSuccess: () => layout !== "off" && chosen.length > 0 && previewLayout() })}
+                      {windowControl && (
+                        <Option id="play-opt-layout" label={t("launch.layout")} more={t("launch.layoutHint")}>
+                          <Segmented
+                            label={t("launch.layout")}
+                            value={layout}
+                            options={[
+                              { value: "off", label: t("launch.layoutOff") },
+                              { value: "fit", label: t("launch.layoutFit") },
+                              { value: "tiny", label: t("launch.layoutTiny") },
+                            ]}
+                            onChange={(windowLayout) => setSettings.mutate({ windowLayout }, { onSuccess: () => windowLayout !== "off" && chosen.length > 0 && previewLayout() })}
                           />
-                        )}
-                        {layout !== "off" && (
-                          <Button size="md" className="enter" icon={previewing ? "eyeOff" : "eye"} data-tip={previewing ? undefined : t("launch.layoutPreviewHint")} onClick={previewing ? stopPreview : previewLayout}>
-                            {previewing ? t("launch.layoutPreviewStop") : t("launch.layoutPreview")}
-                          </Button>
-                        )}
-                      </Option>
+                          {monitors && monitors.length > 1 && (
+                            <Select
+                              className="enter"
+                              aria-label={t("launch.layoutMonitor")}
+                              value={monitors.some((m) => !m.primary && m.id === settings?.launchMonitor) ? settings!.launchMonitor : ""}
+                              options={monitors.map((m, i) => ({
+                                value: m.primary ? "" : m.id,
+                                label: t(m.primary ? "launch.monitorMain" : "launch.monitorN", { n: m.id.match(/\d+$/)?.[0] ?? i + 1, w: m.width, h: m.height }),
+                              }))}
+                              onChange={(launchMonitor) => setSettings.mutate({ launchMonitor }, { onSuccess: () => layout !== "off" && chosen.length > 0 && previewLayout() })}
+                            />
+                          )}
+                          {layout !== "off" && (
+                            <Button size="md" className="enter" icon={previewing ? "eyeOff" : "eye"} data-tip={previewing ? undefined : t("launch.layoutPreviewHint")} onClick={previewing ? stopPreview : previewLayout}>
+                              {previewing ? t("launch.layoutPreviewStop") : t("launch.layoutPreview")}
+                            </Button>
+                          )}
+                        </Option>
+                      )}
                       {layout !== "off" && (
                         <Option id="play-opt-spots" label={t("launch.keepSpots")} hint={t("launch.keepSpotsHint")}>
                           <Switch label={t("launch.keepSpots")} checked={settings?.keepSpots ?? false} onChange={(keepSpots) => setSettings.mutate({ keepSpots })} />

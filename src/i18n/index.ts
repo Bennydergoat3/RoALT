@@ -1,4 +1,5 @@
 import { Fragment, createElement, useEffect, useReducer, type ReactNode } from "react";
+import { getCachedCaps } from "../app/platform";
 import { readStored, writeStored } from "../ui/stored";
 import en from "./locales/en.json";
 
@@ -88,7 +89,19 @@ export function useLang(pref: string | undefined) {
 export const getLang = () => lang;
 export const isRtl = () => lang === "ar";
 
+const NAMES_ON = {
+  windows: [],
+  macos: [["Windows Hello", "Touch ID"], ["Windows", "macOS"], ["RoALT.exe", "RoALT"], ["WebView2", "WebKit"], ["Task Manager", "Activity Monitor"], ["Explorer", "Finder"]],
+  linux: [["Windows", "Linux"], ["RoALT.exe", "RoALT"], ["WebView2", "WebKitGTK"], ["Task Manager", "System Monitor"], ["Explorer", "Files"]],
+} as const;
+
+const onThisSystem = (text: string) => NAMES_ON[getCachedCaps().os].reduce((s: string, [from, to]) => s.replaceAll(from, to), text);
+
 function lookup(key: Key, p?: Params): string {
+  return onThisSystem(find(key, p));
+}
+
+function find(key: Key, p?: Params): string {
   const cat = catalogs[lang] ?? (en as Catalog);
   const plural = typeof p?.count === "number" ? `${key}_${rules.select(p.count)}` : null;
   return (plural && (cat[plural] ?? cat[`${key}_other`])) ?? cat[key] ?? (en as Catalog)[key] ?? (en as Catalog)[`${key}_other`] ?? key;

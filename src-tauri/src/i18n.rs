@@ -105,6 +105,18 @@ fn category(lang: &str, n: u64) -> &'static str {
     }
 }
 
+const NAMES_HERE: &[(&str, &str)] = if cfg!(target_os = "macos") {
+    &[("Windows Hello", "Touch ID"), ("Windows", "macOS")]
+} else if cfg!(target_os = "linux") {
+    &[("Windows", "Linux")]
+} else {
+    &[]
+};
+
+fn on_this_system(text: &str) -> String {
+    NAMES_HERE.iter().fold(text.to_owned(), |t, (from, to)| t.replace(from, to))
+}
+
 fn fill(text: &str, args: &[(&str, &dyn Display)]) -> String {
     let mut out = text.to_owned();
     for (name, value) in args {
@@ -119,7 +131,7 @@ pub fn tr(key: &'static str, args: &[(&str, &dyn Display)]) -> String {
         Some(Entry::Text(t)) => t.as_str(),
         _ => key,
     };
-    fill(text, args)
+    fill(&on_this_system(text), args)
 }
 
 pub fn trn(n: u64, one: &'static str, other: &'static str, args: &[(&str, &dyn Display)]) -> String {
@@ -130,7 +142,7 @@ pub fn trn(n: u64, one: &'static str, other: &'static str, args: &[(&str, &dyn D
         _ if cat == "one" => one,
         _ => other,
     };
-    fill(&fill(text, &[("n", &n)]), args)
+    fill(&fill(&on_this_system(text), &[("n", &n)]), args)
 }
 
 macro_rules! tr {
