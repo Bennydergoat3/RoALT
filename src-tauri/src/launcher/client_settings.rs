@@ -57,9 +57,7 @@ fn file() -> Option<PathBuf> {
     }
     #[cfg(target_os = "linux")]
     {
-        crate::platform::home_dir()
-            .map(|h| h.join(".var/app/org.vinegarhq.Sober/data/sober/appData/GlobalBasicSettings_13.xml"))
-            .filter(|p| p.is_file())
+        None
     }
 }
 
@@ -122,13 +120,21 @@ fn settle_values(kept: &mut Kept, now: Values) -> Values {
 }
 
 fn load(db: &Db) -> Kept {
-    let json = db.setting_value(KEPT).inspect_err(|e| log::warn!("Roblox settings: couldn't read the user's own values: {e}")).ok().flatten();
+    load_as(db, KEPT)
+}
+
+fn load_as(db: &Db, key: &str) -> Kept {
+    let json = db.setting_value(key).inspect_err(|e| log::warn!("Roblox settings: couldn't read the user's own values: {e}")).ok().flatten();
     json.and_then(|j| serde_json::from_str(&j).inspect_err(|e| log::warn!("Roblox settings: the user's own values are unreadable: {e}")).ok())
         .unwrap_or_default()
 }
 
 fn save(db: &Db, kept: &Kept) {
-    let saved = serde_json::to_string(kept).map_err(|e| e.to_string()).and_then(|j| db.set_setting_value(KEPT, Some(&j)).map_err(|e| e.to_string()));
+    save_as(db, KEPT, kept);
+}
+
+fn save_as(db: &Db, key: &str, kept: &Kept) {
+    let saved = serde_json::to_string(kept).map_err(|e| e.to_string()).and_then(|j| db.set_setting_value(key, Some(&j)).map_err(|e| e.to_string()));
     if let Err(e) = saved {
         log::warn!("Roblox settings: couldn't keep the user's own values: {e}");
     }
@@ -260,6 +266,7 @@ impl Undo {
     }
 }
 
+#[cfg(not(target_os = "linux"))]
 pub fn apply(db: &Db, fps: u32, low: bool) -> Option<Undo> {
     let Some(file) = file() else {
         log::warn!("FPS cap and graphics skipped: LOCALAPPDATA isn't set");
@@ -268,7 +275,23 @@ pub fn apply(db: &Db, fps: u32, low: bool) -> Option<Undo> {
     apply_at(db, file, fps, low)
 }
 
+// Only this account's client uses the file, so nothing is put back before its next launch.
+#[cfg(target_os = "linux")]
+pub fn apply_to_profile(db: &Db, user_id: i64, file: PathBuf, fps: u32, low: bool) {
+    if let Some(dir) = file.parent()
+        && let Err(e) = std::fs::create_dir_all(dir)
+    {
+        return log::warn!("FPS cap and graphics skipped: {}: {e}", dir.display());
+    }
+    let _ = apply_as(db, &format!("{KEPT}:{user_id}"), file, fps, low);
+}
+
+#[cfg(any(test, not(target_os = "linux")))]
 fn apply_at(db: &Db, file: PathBuf, fps: u32, low: bool) -> Option<Undo> {
+    apply_as(db, KEPT, file, fps, low)
+}
+
+fn apply_as(db: &Db, key: &str, file: PathBuf, fps: u32, low: bool) -> Option<Undo> {
     for _ in 0..TRIES {
         let (text, seen) = match read_file(&file) {
             Ok(Some((text, seen))) => (text, Some(seen)),
@@ -284,7 +307,7 @@ fn apply_at(db: &Db, file: PathBuf, fps: u32, low: bool) -> Option<Undo> {
             }
         };
         let now = read(&text);
-        let mut kept = load(db);
+        let mut kept = load_as(db, key);
         settle_values(&mut kept, now);
         let user = kept.user.unwrap_or(now);
         let want = for_launch(user, fps, low);
@@ -296,7 +319,7 @@ fn apply_at(db: &Db, file: PathBuf, fps: u32, low: bool) -> Option<Undo> {
                 kept.ours[i].drain(..extra);
             }
         }
-        save(db, &kept);
+        save_as(db, key, &kept);
         let undo = Undo { file: file.clone(), want, kept, fps, low };
         if want == now {
             return Some(undo);

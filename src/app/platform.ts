@@ -27,6 +27,8 @@ export const WINDOWS_CAPS: PlatformCaps = {
   jumpList: true,
   systemShutdown: true,
   bootChecks: true,
+  launchCard: true,
+  globalHotkeys: true,
 };
 
 export const MACOS_CAPS: PlatformCaps = {
@@ -55,6 +57,8 @@ export const MACOS_CAPS: PlatformCaps = {
   jumpList: false,
   systemShutdown: true,
   bootChecks: false,
+  launchCard: false,
+  globalHotkeys: true,
 };
 
 export const LINUX_CAPS: PlatformCaps = {
@@ -83,6 +87,8 @@ export const LINUX_CAPS: PlatformCaps = {
   jumpList: false,
   systemShutdown: true,
   bootChecks: false,
+  launchCard: false,
+  globalHotkeys: true,
 };
 
 function initialCaps(): PlatformCaps {

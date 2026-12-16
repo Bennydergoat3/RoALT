@@ -81,10 +81,10 @@ fn restore() -> Result<()> {
 
 #[cfg(target_os = "linux")]
 fn restore() -> Result<()> {
-    let exe = client::roblox_own().ok_or_else(|| AppError::Invalid(tr!("Roblox isn't installed. Install it from roblox.com, then try again. (The Microsoft Store version can't be used: install the one from roblox.com.)")))?;
+    let exe = client::roblox_own().ok_or_else(client::not_installed)?;
     let desktop_id = if exe.to_string_lossy().to_ascii_lowercase().contains("cordial") { "io.github.luohoa97.Cordial.desktop" } else { "org.vinegarhq.Sober.desktop" };
     for scheme in SCHEMES {
-        let status = std::process::Command::new("xdg-mime")
+        let status = crate::platform::host_command("xdg-mime")
             .args(["default", desktop_id, &format!("x-scheme-handler/{scheme}")])
             .status()
             .map_err(|e| AppError::Internal(tr!("Could not change which program opens Roblox links: {why}", why = e)))?;

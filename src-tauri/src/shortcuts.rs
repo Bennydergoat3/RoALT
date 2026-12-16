@@ -231,7 +231,7 @@ pub async fn favourite_shortcut(app: AppHandle, s: State<'_, App>, id: i64, plac
         };
         std::fs::create_dir_all(&dir)?;
         let path = dir.join(format!("roalt-fav-{id}-{}.desktop", sanitize(&fav.name)));
-        let exe = std::env::current_exe().map_err(|e| AppError::Internal(e.to_string()))?;
+        let exe = crate::platform::self_exe().map_err(|e| AppError::Internal(e.to_string()))?;
         let display_name = fav.name.replace(['\r', '\n'], " ");
         let desktop = format!(
             "[Desktop Entry]\nType=Application\nName={display_name} (RoALT)\nExec=\"{}\" play --favourite-id {id}\nIcon=roalt\nTerminal=false\nCategories=Game;\n",

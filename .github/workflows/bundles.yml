@@ -107,7 +107,10 @@ jobs:
         run: |
           docker run --rm -v "$PWD/files:/files" -w /files -e INSTALL "$IMAGE" bash -c '
             set -e
-            eval "$INSTALL"
+            for try in 1 2 3; do
+              if (eval "$INSTALL"); then break; fi
+              [ "$try" -lt 3 ] && sleep 90
+            done
             libraries=$(ldd "$(command -v roalt)")
             ! grep "not found" <<<"$libraries"
             ls /usr/lib*/lib*appindicator3.so.1 /usr/lib/*/lib*appindicator3.so.1 2>/dev/null | grep .

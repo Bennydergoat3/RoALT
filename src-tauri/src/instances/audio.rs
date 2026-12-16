@@ -57,10 +57,13 @@ pub use win::set_mute;
 #[cfg(target_os = "linux")]
 mod linux {
     use std::collections::HashSet;
-    use std::process::{Command, Stdio};
+    use std::process::Stdio;
     use std::time::Duration;
 
     use super::super::process;
+    use crate::platform::host_command;
+
+    use serde_json::Value;
 
     const TRIES: u32 = 5;
     const STEP: Duration = Duration::from_secs(2);
@@ -83,42 +86,73 @@ mod linux {
         for kid in process::descendants(pid) {
             tree.insert(kid.pid);
         }
-        let Ok(out) = Command::new("pactl")
-            .args(["--format=json", "list", "sink-inputs"])
+        let flag = if mute { "1" } else { "0" };
+        let muted = streams_of(&tree, &pactl_list("sink-inputs"), &pactl_list("clients")).into_iter().filter(|stream| {
+            host_command("pactl")
+                .args(["set-sink-input-mute", &stream.to_string(), flag])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .is_ok_and(|s| s.success())
+        });
+        muted.count() as u32
+    }
+
+    fn pactl_list(what: &str) -> Vec<Value> {
+        host_command("pactl")
+            .args(["--format=json", "list", what])
             .stdin(Stdio::null())
             .stderr(Stdio::null())
             .output()
-        else {
-            return 0;
-        };
-        if !out.status.success() {
-            return 0;
+            .ok()
+            .filter(|out| out.status.success())
+            .and_then(|out| serde_json::from_slice(&out.stdout).ok())
+            .unwrap_or_default()
+    }
+
+    fn number(v: &Value) -> Option<u64> {
+        v.as_u64().or_else(|| v.as_str()?.parse().ok())
+    }
+
+    // A sandboxed client reports its pid inside the sandbox; the sound server adds the real one.
+    fn real_pid(item: &Value) -> Option<u32> {
+        let props = item.get("properties")?;
+        ["pipewire.sec.pid", "application.process.id"].iter().find_map(|k| number(props.get(*k)?)).and_then(|p| u32::try_from(p).ok())
+    }
+
+    fn streams_of(tree: &HashSet<u32>, streams: &[Value], clients: &[Value]) -> Vec<u64> {
+        let index = |v: &Value| v.get("index").and_then(number);
+        streams
+            .iter()
+            .filter(|s| {
+                let owner = s.get("client").and_then(number).and_then(|id| clients.iter().find(|c| index(c) == Some(id)));
+                owner.and_then(real_pid).or_else(|| real_pid(s)).is_some_and(|p| tree.contains(&p))
+            })
+            .filter_map(index)
+            .collect()
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn a_sandboxed_stream_is_matched_by_the_sound_servers_pid() {
+            let list = |text: &str| serde_json::from_str::<Vec<Value>>(text).unwrap();
+            let streams = list(
+                r#"[{"index":7,"client":"40","properties":{"application.process.id":"2"}},
+                    {"index":8,"client":"41","properties":{"application.process.id":"2"}},
+                    {"index":9,"client":"n/a","properties":{"application.process.id":"900"}}]"#,
+            );
+            let clients = list(
+                r#"[{"index":40,"properties":{"application.process.id":"2","pipewire.sec.pid":"500"}},
+                    {"index":41,"properties":{"application.process.id":"2","pipewire.sec.pid":"600"}}]"#,
+            );
+            assert_eq!(streams_of(&HashSet::from([500]), &streams, &clients), [7]);
+            assert_eq!(streams_of(&HashSet::from([2]), &streams, &clients), [0u64; 0]);
+            assert_eq!(streams_of(&HashSet::from([900]), &streams, &clients), [9]);
         }
-        let Ok(list) = serde_json::from_slice::<Vec<serde_json::Value>>(&out.stdout) else {
-            return 0;
-        };
-        let mut count = 0u32;
-        let flag = if mute { "1" } else { "0" };
-        for item in list {
-            let Some(idx) = item.get("index").and_then(|v| v.as_u64()) else { continue };
-            let app_pid = item
-                .get("properties")
-                .and_then(|p| p.get("application.process.id"))
-                .and_then(|v| v.as_str().and_then(|s| s.parse::<u32>().ok()).or_else(|| v.as_u64().map(|n| n as u32)));
-            if app_pid.is_some_and(|p| tree.contains(&p)) {
-                let ok = Command::new("pactl")
-                    .args(["set-sink-input-mute", &idx.to_string(), flag])
-                    .stdin(Stdio::null())
-                    .stdout(Stdio::null())
-                    .stderr(Stdio::null())
-                    .status()
-                    .is_ok_and(|s| s.success());
-                if ok {
-                    count += 1;
-                }
-            }
-        }
-        count
     }
 }
 

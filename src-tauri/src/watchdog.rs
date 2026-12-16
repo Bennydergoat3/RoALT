@@ -262,7 +262,7 @@ fn restart(app: &AppHandle) -> bool {
     if rx.recv_timeout(Duration::from_secs(5)).is_err() {
         log::warn!("watchdog: quitting's clean-up didn't finish in 5 s; restarting anyway");
     }
-    match std::env::current_exe() {
+    match crate::platform::self_exe() {
         Ok(exe) => {
             if let Err(e) = std::process::Command::new(exe).args([AFTER_ARG, &std::process::id().to_string(), TRAY_ARG]).spawn() {
                 log::error!("watchdog: could not start RoALT again: {e}");

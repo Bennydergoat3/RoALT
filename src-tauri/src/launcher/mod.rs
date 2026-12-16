@@ -4,7 +4,12 @@ pub mod card;
 pub mod client;
 pub mod client_settings;
 pub mod flags;
+#[cfg(target_os = "linux")]
+#[path = "follow_linux.rs"]
+pub mod follow;
 pub mod links;
+#[cfg(target_os = "linux")]
+pub mod sober;
 pub mod target;
 pub mod update;
 pub mod uri;
@@ -165,9 +170,13 @@ pub async fn launch(s: &App, account_id: i64, target: &LaunchTarget, fps_cap: Op
     );
     let (fps, fps_source) = picked_fps(fps, fps_source, pick.fps_cap);
     let full_quality = account.full_quality;
-    let undo = client_settings::apply(&s.db, fps, settings.low_graphics && !full_quality);
+    let low_graphics = settings.low_graphics && !full_quality;
+    #[cfg(not(target_os = "linux"))]
+    let undo = client_settings::apply(&s.db, fps, low_graphics);
+    #[cfg(target_os = "linux")]
+    let undo: Option<client_settings::Undo> = None;
     let (fps_in_force, fps_source) =
-        if fps > 0 && undo.is_some() { (Some(u16::try_from(fps).unwrap_or(u16::MAX)), fps_source) } else { (None, FpsSource::Roblox) };
+        if fps > 0 && (undo.is_some() || cfg!(target_os = "linux")) { (Some(u16::try_from(fps).unwrap_or(u16::MAX)), fps_source) } else { (None, FpsSource::Roblox) };
     let lighter = (settings.lighter_rendering && !full_quality).then_some(&settings.render_flags);
     let custom = match settings.custom_flags_scope {
         FlagScope::Global => &settings.custom_flags,
@@ -176,6 +185,7 @@ pub async fn launch(s: &App, account_id: i64, target: &LaunchTarget, fps_cap: Op
     let set = flags::launch_set(lighter, custom);
     let flags = match (set.is_empty(), exe.bootstrapper) {
         (true, _) => None,
+        (false, true) if cfg!(target_os = "linux") => None,
         (false, true) => {
             log::info!("FFlags skipped for account {account_id}: a bootstrapper manages Roblox's flags");
             None
@@ -195,10 +205,11 @@ pub async fn launch(s: &App, account_id: i64, target: &LaunchTarget, fps_cap: Op
     #[cfg(not(target_os = "linux"))]
     let started = client::start(&exe, &uri::player_uri(&ticket, started_at, &place, production), &args);
     #[cfg(target_os = "linux")]
-    let started = {
+    let (started, warning) = {
         let acc = s.db.account(account_id)?;
         let fresh_cookie = account_cookie(s, account_id)?;
         let ctx = client::LinuxLaunch {
+            db: &s.db,
             data_dir: &s.data_dir,
             user_id: acc.user_id,
             username: &acc.username,
@@ -206,10 +217,15 @@ pub async fn launch(s: &App, account_id: i64, target: &LaunchTarget, fps_cap: Op
             browser_tracker_id,
             multi_instance: global.multi_instance,
             fps_cap: (fps > 0).then_some(fps),
+            low_graphics,
             fflags: &set,
             join: &join,
         };
-        client::start_with(&exe, &uri::player_uri(&ticket, started_at, &place, production), &args, &ctx)
+        let link = uri::player_uri(&ticket, started_at, &place, production);
+        match tokio::task::block_in_place(|| client::start_with(&exe, &link, &args, &ctx)) {
+            Ok(r) => (Ok((r.pid, r.started)), warning.or(r.warning)),
+            Err(e) => (Err(e), warning),
+        }
     };
     match &started {
         Ok((pid, pid_start)) if waiting => {

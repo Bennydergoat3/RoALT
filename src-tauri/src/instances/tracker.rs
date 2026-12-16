@@ -1636,6 +1636,8 @@ fn restore(app: &AppHandle) {
     }
     *s.tracker.persisted.lock().unwrap_or_else(|e| e.into_inner()) = saved.clone();
     let total = saved.len();
+    #[cfg(target_os = "linux")]
+    crate::launcher::follow::resume();
     let roblox = with_unreadable(&saved, process::roblox_processes(), process::unreadable_client);
     let found = s.tracker.readopt(saved, &roblox, &super::limits::played(&s));
     let mut old = 0;
@@ -1826,6 +1828,9 @@ trait Procs {
     fn roblox(&self) -> Vec<ProcInfo>;
     fn hung(&self, pid: u32) -> bool;
     fn unreadable_client(&self, pid: u32) -> bool;
+    fn client_under(&self, _launcher: u32) -> Option<ProcInfo> {
+        None
+    }
 }
 
 struct Live;
@@ -1845,6 +1850,11 @@ impl Procs for Live {
 
     fn unreadable_client(&self, pid: u32) -> bool {
         process::unreadable_client(pid)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn client_under(&self, launcher: u32) -> Option<ProcInfo> {
+        process::client_under(launcher)
     }
 }
 
@@ -1922,6 +1932,12 @@ fn observe(
         if let Some(path) = &e.log {
             taken_logs.push(path.clone());
         }
+    }
+    if e.alive
+        && let Some(p) = procs.client_under(e.inst.pid).filter(|p| !taken.contains(&p.pid))
+    {
+        log::debug!("instance {}: adopted client process {} below process {}", e.inst.id, p.pid, e.inst.pid);
+        adopt(e, p, taken);
     }
     if !e.adopted
         && let Some(path) = &e.log

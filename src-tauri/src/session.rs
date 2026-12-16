@@ -130,20 +130,20 @@ pub fn spawn(app: AppHandle) {
             }
         });
 
-        // Session bus: org.freedesktop.ScreenSaver ActiveChanged (GNOME/KDE/XFCE/Cinnamon/etc.).
         let sess_task = tauri::async_runtime::spawn(async {
             let Ok(conn) = Connection::session().await else { return };
             let Ok(rule) = MatchRule::builder()
                 .msg_type(Type::Signal)
-                .interface("org.freedesktop.ScreenSaver")
-                .and_then(|b| b.member("ActiveChanged"))
+                .member("ActiveChanged")
                 .map(|b| b.build())
             else {
                 return;
             };
             let Ok(mut stream) = MessageStream::for_match_rule(rule, &conn, None).await else { return };
             while let Some(Ok(msg)) = stream.next().await {
-                if let Ok(active) = msg.body().deserialize::<bool>() {
+                // KDE signals on org.freedesktop.ScreenSaver, GNOME and others on an interface of their own.
+                let from_screensaver = msg.header().interface().is_some_and(|i| i.as_str().ends_with(".ScreenSaver"));
+                if from_screensaver && let Ok(active) = msg.body().deserialize::<bool>() {
                     if active {
                         on_lock();
                     } else {

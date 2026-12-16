@@ -103,16 +103,24 @@ fn is_client_proc(pid: u32) -> bool {
 }
 
 pub fn roblox_processes() -> Vec<ProcInfo> {
-    list_pids()
-        .into_iter()
-        .filter_map(|pid| {
-            if !is_client_proc(pid) {
-                return None;
-            }
-            let t0 = start_time(pid)?;
-            Some(ProcInfo { pid, start_time: t0 })
-        })
-        .collect()
+    clients(None)
+}
+
+pub fn client_under(launcher: u32) -> Option<ProcInfo> {
+    clients(Some(launcher)).into_iter().max_by_key(|p| p.start_time)
+}
+
+// Sober's launcher stays open as the parent of the process that runs the game.
+fn clients(under: Option<u32>) -> Vec<ProcInfo> {
+    let parents: HashMap<u32, u32> = list_pids().into_iter().filter_map(|pid| Some((pid, parse_stat(pid)?.ppid))).collect();
+    let found: Vec<u32> = parents.keys().copied().filter(|&pid| is_client_proc(pid)).collect();
+    innermost(&parents, &found, under).into_iter().filter_map(|pid| Some(ProcInfo { pid, start_time: start_time(pid)? })).collect()
+}
+
+fn innermost(parents: &HashMap<u32, u32>, clients: &[u32], under: Option<u32>) -> Vec<u32> {
+    let above = |pid: u32| std::iter::successors(parents.get(&pid).copied(), |p| parents.get(p).copied()).take(parents.len());
+    let outer: HashSet<u32> = clients.iter().flat_map(|&pid| above(pid)).collect();
+    clients.iter().copied().filter(|pid| !outer.contains(pid) && under.is_none_or(|root| above(*pid).any(|p| p == root))).collect()
 }
 
 pub fn roblox_and_studio_pids() -> Option<HashSet<u32>> {
@@ -257,6 +265,15 @@ pub fn main_window(pid: u32) -> Option<(u32, bool)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_client_is_the_innermost_process_below_its_launcher() {
+        let parents = HashMap::from([(10, 1), (11, 10), (12, 11), (13, 12), (20, 1), (21, 20)]);
+        let clients = [12, 13, 21];
+        assert_eq!(innermost(&parents, &clients, None), [13, 21]);
+        assert_eq!(innermost(&parents, &clients, Some(10)), [13]);
+        assert_eq!(innermost(&parents, &clients, Some(13)), [0u32; 0]);
+    }
 
     #[test]
     fn reads_own_process_info() {

@@ -26,7 +26,7 @@ pub fn wanted(launcher: Launcher, benchmarking: bool) -> bool {
 }
 
 pub fn show(app: &AppHandle, v: &Settings, account_id: i64, target: &LaunchTarget) -> Option<Events> {
-    if !wanted(v.launcher, crate::bench::run::running()) {
+    if !crate::platform::caps().launch_card || !wanted(v.launcher, crate::bench::run::running()) {
         return None;
     }
     let card = aerozine::show(look(v), brand(app));

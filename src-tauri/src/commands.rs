@@ -523,9 +523,13 @@ pub async fn accounts_remove(app: AppHandle, ids: Vec<i64>) -> Result<()> {
         let s = app.state::<App>();
         unlocked(&s)?;
         not_too_many(&ids)?;
+        #[cfg(target_os = "linux")]
+        let users: Vec<i64> = ids.iter().filter_map(|&id| Some(s.db.account(id).ok()?.user_id)).collect();
         s.db.remove_accounts(&ids)?;
         accounts_changed(&app);
         let dir = s.data_dir.clone();
+        #[cfg(target_os = "linux")]
+        users.into_iter().for_each(|id| crate::launcher::sober::forget_account(&dir, id));
         std::thread::spawn(move || ids.into_iter().for_each(|id| webview::remove_account_profile(&app, &dir, id)));
         Ok(())
     })
@@ -1356,7 +1360,7 @@ fn pass_to_roblox(link: &str) {
 
 #[tauri::command]
 pub fn mcp_exe() -> Result<String> {
-    std::env::current_exe().map(|p| p.display().to_string()).map_err(|e| AppError::Internal(e.to_string()))
+    crate::platform::self_exe().map(|p| p.display().to_string()).map_err(|e| AppError::Internal(e.to_string()))
 }
 
 #[tauri::command]

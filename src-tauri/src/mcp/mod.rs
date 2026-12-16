@@ -365,7 +365,7 @@ fn start_app() -> Result<(), String> {
 
 #[cfg(not(windows))]
 fn start_app() -> Result<(), String> {
-    let exe = std::env::current_exe().map_err(|e| format!("couldn't find RoALT: {e}"))?;
+    let exe = crate::platform::self_exe().map_err(|e| format!("couldn't find RoALT: {e}"))?;
     std::process::Command::new(&exe)
         .arg(START_ARG)
         .stdin(Stdio::null())

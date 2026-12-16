@@ -35,6 +35,8 @@ pub fn caps() -> PlatformCaps {
             jump_list: true,
             system_shutdown: true,
             boot_checks: true,
+            launch_card: true,
+            global_hotkeys: true,
         }
     }
     #[cfg(target_os = "macos")]
@@ -65,19 +67,25 @@ pub fn caps() -> PlatformCaps {
             jump_list: false,
             system_shutdown: true,
             boot_checks: false,
+            launch_card: false,
+            global_hotkeys: true,
         }
     }
     #[cfg(target_os = "linux")]
     {
+        let set = |name: &str| std::env::var_os(name).is_some_and(|v| !v.is_empty());
+        // Hyprland and Sway report the process inside the sandbox, so their windows can't be matched to clients.
+        let windows = set("DISPLAY") && !set("HYPRLAND_INSTANCE_SIGNATURE") && !set("SWAYSOCK");
+        let wayland = set("WAYLAND_DISPLAY");
         PlatformCaps {
             os: PlatformOs::Linux,
             multi_instance: true,
-            live_previews: true,
+            live_previews: windows,
             overlay_thumbs: false,
-            window_control: true,
+            window_control: windows,
             window_min_resize: false,
-            anti_afk: true,
-            remote_input: true,
+            anti_afk: windows,
+            remote_input: windows,
             cpu_hard_cap: false,
             eco_mode: true,
             core_affinity: true,
@@ -95,6 +103,8 @@ pub fn caps() -> PlatformCaps {
             jump_list: false,
             system_shutdown: true,
             boot_checks: false,
+            launch_card: false,
+            global_hotkeys: !wayland,
         }
     }
 }
@@ -192,21 +202,92 @@ pub fn confirm_warning(message: &str) -> bool {
     }
 }
 
+pub fn self_exe() -> std::io::Result<PathBuf> {
+    #[cfg(target_os = "linux")]
+    if let Some(image) = std::env::var_os("APPIMAGE").map(PathBuf::from).filter(|p| p.is_file()) {
+        return Ok(image);
+    }
+    std::env::current_exe()
+}
+
+// GNOME has no tray of its own: the icon only shows when an extension provides this service.
+#[cfg(target_os = "linux")]
+pub fn tray_visible() -> bool {
+    let watcher = async {
+        let conn = zbus::Connection::session().await?;
+        zbus::fdo::DBusProxy::new(&conn).await?.name_has_owner("org.kde.StatusNotifierWatcher".try_into()?).await.map_err(zbus::Error::from)
+    };
+    tauri::async_runtime::block_on(async { tokio::time::timeout(std::time::Duration::from_secs(1), watcher).await })
+        .is_ok_and(|r: zbus::Result<bool>| r.unwrap_or(false))
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn tray_visible() -> bool {
+    true
+}
+
+#[cfg(target_os = "linux")]
+pub fn host_command(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
+    let mut cmd = std::process::Command::new(program);
+    for (name, value) in host_env(std::env::vars_os().collect()) {
+        match value {
+            Some(v) => cmd.env(name, v),
+            None => cmd.env_remove(name),
+        };
+    }
+    cmd
+}
+
+#[cfg(target_os = "linux")]
+type EnvVar<T> = (std::ffi::OsString, T);
+
+#[cfg(target_os = "linux")]
+fn host_env(vars: Vec<EnvVar<std::ffi::OsString>>) -> Vec<EnvVar<Option<std::ffi::OsString>>> {
+    const SET_BY_ROALT: [(&str, &str); 4] = [
+        ("ROALT_SET_GDK_BACKEND", "GDK_BACKEND"),
+        ("ROALT_SET_WEBKIT_DMABUF", "WEBKIT_DISABLE_DMABUF_RENDERER"),
+        ("ROALT_SET_WEBKIT_COMPOSITING", "WEBKIT_DISABLE_COMPOSITING_MODE"),
+        ("ROALT_SET_LIBGL_SW", "LIBGL_ALWAYS_SOFTWARE"),
+    ];
+    const SET_BY_APPIMAGE: [&str; 6] = ["APPDIR", "APPIMAGE", "ARGV0", "OWD", "GDK_BACKEND", "GTK_THEME"];
+    let has = |name: &str| vars.iter().any(|(n, _)| n == name);
+    let mut gone: Vec<&str> = SET_BY_ROALT.into_iter().filter(|(mark, _)| has(mark)).flat_map(|(mark, name)| [mark, name]).collect();
+    let image = vars.iter().find(|(n, v)| n == "APPDIR" && !v.is_empty()).map(|(_, v)| PathBuf::from(v));
+    if image.is_some() {
+        gone.extend(SET_BY_APPIMAGE);
+    }
+    let mut out = Vec::new();
+    for (name, value) in &vars {
+        if gone.iter().any(|g| name == g) {
+            out.push((name.clone(), None));
+            continue;
+        }
+        let Some(image) = &image else { continue };
+        let parts: Vec<PathBuf> = std::env::split_paths(value).collect();
+        let kept: Vec<&PathBuf> = parts.iter().filter(|p| !p.starts_with(image)).collect();
+        if kept.len() == parts.len() {
+            continue;
+        }
+        let left = std::env::join_paths(kept).ok().filter(|v| !v.is_empty());
+        out.push((name.clone(), left));
+    }
+    out
+}
+
 #[cfg(target_os = "linux")]
 fn linux_alert(message: &str, confirm: bool) -> bool {
-    use std::process::Command;
     let zenity = if confirm {
-        Command::new("zenity").args(["--question", "--title=RoALT", "--no-markup", "--text", message]).status()
+        host_command("zenity").args(["--question", "--title=RoALT", "--no-markup", "--text", message]).status()
     } else {
-        Command::new("zenity").args(["--error", "--title=RoALT", "--no-markup", "--text", message]).status()
+        host_command("zenity").args(["--error", "--title=RoALT", "--no-markup", "--text", message]).status()
     };
     if let Ok(s) = zenity {
         return s.success();
     }
     let kdialog = if confirm {
-        Command::new("kdialog").args(["--title", "RoALT", "--warningyesno", message]).status()
+        host_command("kdialog").args(["--title", "RoALT", "--warningyesno", message]).status()
     } else {
-        Command::new("kdialog").args(["--title", "RoALT", "--error", message]).status()
+        host_command("kdialog").args(["--title", "RoALT", "--error", message]).status()
     };
     if let Ok(s) = kdialog {
         return s.success();
@@ -727,7 +808,7 @@ pub fn schedule_os_shutdown(secs: u32) -> std::result::Result<(), String> {
         .await
         .is_some();
         if !dbus_ok {
-            let out = std::process::Command::new("systemctl").arg("poweroff").output();
+            let out = host_command("systemctl").arg("poweroff").output();
             if let Err(e) = out {
                 log::warn!("Linux shutdown failed: {e}");
             }

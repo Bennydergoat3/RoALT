@@ -7,9 +7,8 @@
 
 use std::io::Write;
 use std::os::unix::net::UnixStream;
-use std::process::{Command, Stdio};
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
@@ -22,13 +21,15 @@ use super::{BETWEEN, IDLE_MS, Plan, RESTORED, RETRY, TICK, awake_wanted, plan};
 use crate::App;
 use crate::commands::{instances_changed, now_ms};
 use crate::instances::{process, window};
+use crate::platform::host_command;
 
 /// X11 evdev keycode for F13 (evdev 183 + 8 = 191).
 const X11_KEY_F13: u8 = 191;
 const X11_KEY_PRESS: u8 = 2;
 const X11_KEY_RELEASE: u8 = 3;
 
-static INHIBIT_COOKIE: Mutex<Option<u32>> = Mutex::new(None);
+static AWAKE: AtomicBool = AtomicBool::new(false);
+static INHIBITOR: tokio::sync::Mutex<Option<zbus::Connection>> = tokio::sync::Mutex::const_new(None);
 static LAST_USER_MS: AtomicU64 = AtomicU64::new(0);
 static LAST_OURS_MS: AtomicU64 = AtomicU64::new(0);
 
@@ -38,53 +39,37 @@ fn monotonic_ms() -> u64 {
 }
 
 fn keep_awake(want: bool) {
-    let mut guard = INHIBIT_COOKIE.lock().unwrap_or_else(|e| e.into_inner());
-    let has = guard.is_some();
-    if want == has {
+    if AWAKE.swap(want, Ordering::Relaxed) == want {
         return;
     }
-    if want {
-        let cookie = std::thread::spawn(|| {
-            let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().ok()?;
-            rt.block_on(async {
-                let conn = zbus::Connection::session().await.ok()?;
-                let reply = conn
-                    .call_method(
-                        Some("org.freedesktop.ScreenSaver"),
-                        "/org/freedesktop/ScreenSaver",
-                        Some("org.freedesktop.ScreenSaver"),
-                        "Inhibit",
-                        &("RoALT", "Keeping Linux awake while Roblox runs"),
-                    )
-                    .await
-                    .ok()?;
-                reply.body().deserialize::<u32>().ok()
-            })
-        })
-        .join()
-        .ok()
-        .flatten();
-        *guard = cookie;
-    } else if let Some(cookie) = guard.take() {
-        let _ = std::thread::spawn(move || {
-            let Some(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build().ok() else {
-                return;
-            };
-            rt.block_on(async {
-                if let Ok(conn) = zbus::Connection::session().await {
-                    let _ = conn
-                        .call_method(
-                            Some("org.freedesktop.ScreenSaver"),
-                            "/org/freedesktop/ScreenSaver",
-                            Some("org.freedesktop.ScreenSaver"),
-                            "UnInhibit",
-                            &(cookie,),
-                        )
-                        .await;
-                }
-            });
-        });
-    }
+    tauri::async_runtime::spawn(async {
+        let mut held = INHIBITOR.lock().await;
+        let want = AWAKE.load(Ordering::Relaxed);
+        if want == held.is_some() {
+            return;
+        }
+        *held = None;
+        if want {
+            match inhibit_sleep().await {
+                Ok(conn) => *held = Some(conn),
+                Err(e) => log::warn!("keep awake: the desktop refused: {e}"),
+            }
+        }
+    });
+}
+
+// The desktop drops the request when the connection that made it closes.
+async fn inhibit_sleep() -> zbus::Result<zbus::Connection> {
+    let conn = zbus::Connection::session().await?;
+    conn.call_method(
+        Some("org.freedesktop.ScreenSaver"),
+        "/org/freedesktop/ScreenSaver",
+        Some("org.freedesktop.ScreenSaver"),
+        "Inhibit",
+        &("RoALT", "Roblox is running"),
+    )
+    .await?;
+    Ok(conn)
 }
 
 fn x11_idle_ms() -> Option<u32> {
@@ -144,7 +129,7 @@ fn hypr_tap_f13(pid: u32) -> bool {
     if std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_none_or(|v| v.is_empty()) {
         return false;
     }
-    Command::new("hyprctl")
+    host_command("hyprctl")
         .args(["dispatch", "sendshortcut", &format!(",F13,pid:{pid}")])
         .stdin(Stdio::null())
         .stdout(Stdio::null())

@@ -8,11 +8,12 @@
 //! Note: Minimize uses real WM minimize/scratchpad (never kills or disconnects a running client).
 
 use std::collections::{HashMap, HashSet};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use x11rb::connection::Connection;
+use x11rb::protocol::res;
 use x11rb::protocol::xproto::{
     AtomEnum, ClientMessageEvent, ConfigureWindowAux, ConnectionExt, EventMask, PropMode, Window,
 };
@@ -22,6 +23,7 @@ use x11rb::wrapper::ConnectionExt as _;
 use super::{Rect, Show, Small, grid};
 use crate::error::{AppError, Result};
 use crate::instances::process;
+use crate::platform::host_command;
 
 const DEFAULT_FRAME: (i32, i32) = (0, 32);
 
@@ -100,18 +102,25 @@ fn x11_send_client_msg(conn: &RustConnection, root: Window, target: Window, msg_
     let _ = conn.flush();
 }
 
+// _NET_WM_PID is the number a sandboxed client sees for itself; the X server knows the real one.
+fn x11_window_pid(conn: &RustConnection, win: Window) -> Option<u32> {
+    let spec = res::ClientIdSpec { client: win, mask: res::ClientIdMask::LOCAL_CLIENT_PID };
+    let ids = res::query_client_ids(conn, &[spec]).ok().and_then(|c| c.reply().ok());
+    match ids {
+        Some(r) => r.ids.iter().find(|i| i.spec.mask.contains(res::ClientIdMask::LOCAL_CLIENT_PID))?.value.first().copied(),
+        None => x11_get_u32_prop(conn, win, x11_atom(conn, b"_NET_WM_PID")?),
+    }
+}
+
 fn x11_main_window(pid: u32) -> Option<(u32, bool)> {
     let (conn, screen_num) = x11_conn()?;
     let root = conn.setup().roots[screen_num].root;
     let client_list = x11_atom(&conn, b"_NET_CLIENT_LIST")?;
-    let wm_pid = x11_atom(&conn, b"_NET_WM_PID")?;
     let wm_state = x11_atom(&conn, b"_NET_WM_STATE")?;
     let state_hidden = x11_atom(&conn, b"_NET_WM_STATE_HIDDEN")?;
     let tree = pid_tree(pid);
     for wid in x11_get_u32_list(&conn, root, client_list) {
-        if let Some(wpid) = x11_get_u32_prop(&conn, wid, wm_pid)
-            && tree.contains(&wpid)
-        {
+        if x11_window_pid(&conn, wid).is_some_and(|p| tree.contains(&p)) {
             let hidden = x11_get_u32_list(&conn, wid, wm_state).contains(&state_hidden);
             record_wid(wid, pid);
             return Some((wid, hidden));
@@ -124,16 +133,15 @@ fn x11_foreground_pid() -> Option<u32> {
     let (conn, screen_num) = x11_conn()?;
     let root = conn.setup().roots[screen_num].root;
     let active = x11_atom(&conn, b"_NET_ACTIVE_WINDOW")?;
-    let wm_pid = x11_atom(&conn, b"_NET_WM_PID")?;
     let wid = x11_get_u32_prop(&conn, root, active)?;
     if wid == 0 {
         return None;
     }
-    x11_get_u32_prop(&conn, wid, wm_pid)
+    pid_for_wid(wid).or_else(|| x11_window_pid(&conn, wid))
 }
 
 fn hypr_json(args: &[&str]) -> Option<serde_json::Value> {
-    let out = Command::new("hyprctl")
+    let out = host_command("hyprctl")
         .args(args)
         .stdin(Stdio::null())
         .stderr(Stdio::null())
@@ -143,7 +151,7 @@ fn hypr_json(args: &[&str]) -> Option<serde_json::Value> {
 }
 
 fn hypr_dispatch(cmd: &str, arg: &str) -> bool {
-    Command::new("hyprctl")
+    host_command("hyprctl")
         .args(["dispatch", cmd, arg])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -176,7 +184,7 @@ fn hypr_main_window(pid: u32) -> Option<(u32, bool)> {
 }
 
 fn sway_tree() -> Option<serde_json::Value> {
-    let out = Command::new("swaymsg")
+    let out = host_command("swaymsg")
         .args(["-t", "get_tree"])
         .stdin(Stdio::null())
         .stderr(Stdio::null())
@@ -224,7 +232,7 @@ fn sway_find_focused_pid(node: &serde_json::Value) -> Option<u32> {
 }
 
 fn sway_cmd(cmd: &str) -> bool {
-    Command::new("swaymsg")
+    host_command("swaymsg")
         .arg(cmd)
         .stdin(Stdio::null())
         .stdout(Stdio::null())

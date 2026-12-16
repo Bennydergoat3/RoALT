@@ -2650,6 +2650,8 @@ pub struct PlatformCaps {
     pub jump_list: bool,
     pub system_shutdown: bool,
     pub boot_checks: bool,
+    pub launch_card: bool,
+    pub global_hotkeys: bool,
 }
 
 #[derive(Serialize, TS, Clone, Copy, Debug, PartialEq, Eq)]

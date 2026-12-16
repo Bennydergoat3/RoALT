@@ -768,7 +768,7 @@ fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
                 Err(_) => (false, false),
             }
         });
-        let action = close_action(to_tray, watching, browse::is_open());
+        let action = close_action(to_tray && platform::tray_visible(), watching, browse::is_open());
         if action == Close::Hide {
             api.prevent_close();
             hide_main(window);
