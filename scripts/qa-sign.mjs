@@ -24,14 +24,14 @@ if (check) {
   process.exit(0);
 }
 
-const key = process.env.ROALT_QA_KEY;
+const key = process.env.ROALT_QA_KEY ?? process.env.ROALT_UPDATE_KEY;
 if (!key) {
-  console.error("qa-sign: ROALT_QA_KEY is not set");
+  console.error("qa-sign: no key: set ROALT_QA_KEY, or ROALT_UPDATE_KEY for a release");
   process.exit(1);
 }
 const sig = sign("sha256", data, { key, dsaEncoding: "ieee-p1363" });
 if (!valid(sig)) {
-  console.error("qa-sign: the QA key is not the one whose public half is QA_PUBLIC_KEY: RoALT would refuse this installer");
+  console.error("qa-sign: the key is not the private half of the given public key: RoALT would refuse this file");
   process.exit(1);
 }
 writeFileSync(`${exe}.sig`, sig.toString("base64"));

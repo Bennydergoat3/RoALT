@@ -1,24 +1,54 @@
 # Changelog
 
-What changed in each RoALT release. Patch releases between these list their commits on
-[GitHub Releases](https://github.com/inspectsoftware/RoALT/releases).
+What changed in each RoALT release. Every release, patches included, is on
+[roalt.dev/changelog.html](https://roalt.dev/changelog.html).
 
-## 1.8.0 (2026-12-15)
+## 1.8.0 (2026-12-16)
 
 ### New
 
-- **QA channel.** Members of the QA team in the RoALT Community group get test builds before
-  release. Settings › About › Release channel shows **Stable** and **QA** only to them; picking QA
-  asks for a Roblox sign-in, saves a copy of your data, installs the newest QA build and restarts
-  into it. QA builds show an amber strip, have a **Report bug**
-  link, and lock without a valid QA sign-in. **Back to stable** installs the latest stable
-  release and puts back your data from before QA when stable can't open the QA build's data.
-  Nobody else sees the option, and RoALT contacts the QA service only after a tester signs in.
+- **RoALT for Linux and macOS (Beta).** The same app and the same vault, now outside Windows.
+  - **Linux** (64-bit Intel/AMD): AppImage, deb and rpm. Roblox runs through
+    [Sober](https://sober.vinegarhq.org/), and each account gets its own Sober profile. Running
+    several accounts at once needs the `passt` package; without it, one Roblox window runs at a
+    time. On Hyprland and Sway, previews, window layout and anti-AFK aren't available.
+  - **macOS** 14 or later, Apple Silicon and Intel: one dmg. It uses the normal Roblox app and
+    doesn't change it. The app isn't signed by Apple yet, so the first start needs System
+    Settings › Privacy & Security › Open Anyway. Previews need the Screen Recording permission;
+    anti-AFK and window layout need Accessibility.
+  - Your accounts are protected by the macOS Keychain or your Linux keyring, or by a master
+    password. CPU and memory limits, the Tuner's frame timing, Modpacks and the launch card are
+    only on Windows. RoALT hides what your system can't do.
+- **A simple mode.** Pick who's playing, pick a game, pick how to join, press Play. New installs
+  start with it, with the few settings most people need: graphics, FPS limit, sound, rejoining,
+  idle kicks and window layout. The **Advanced Mode** switch in the title bar brings back every
+  tool and setting. If you already have accounts in RoALT, Advanced Mode stays on.
+- **Aerozine launcher (experimental, Windows).** RoALT now starts games through
+  [Aerozine](https://github.com/inspectsoftware/Aerozine), our own open source launcher. A card
+  shows the game while it loads and goes away once you're in. To launch the way RoALT did before,
+  pick **Roblox's launcher** in Settings, under Launch through.
+- **Developer settings.** Settings › Developer holds AI agents (MCP), which moved there from Remote,
+  and the Remote relay. Every build can now use a relay you host yourself.
+- **Turn the master password off.** Press **Disable…** in Settings › Security, or tick
+  **Don't ask again on this PC** on the unlock screen. Your Windows, Mac or Linux sign-in then
+  protects your accounts.
 
-### Under the hood
+### Changed
 
-- Groundwork for macOS and Linux versions. Nothing changes on Windows, and no Mac or Linux
-  downloads are published yet.
+- **Play on the Roblox website opens Roblox's own launcher again.** RoALT no longer handles those
+  links. If it did on your PC, it hands them back once and tells you.
+- **Roblox opens on your main monitor.** Pick another one on Play; the choice now also counts with
+  window layout off. If you had picked a monitor before, pick it again.
+- **No more colour per account.** Accounts use their automatic colour. Group colours stay.
+
+### Fixed
+
+- Roblox's background copies no longer leave icons behind in the Windows tray after a launch.
+- The search box in Settings no longer has its outline cut off.
+- RoALT's text boxes no longer offer browser autofill.
+
+Thanks to [Lkasonor](https://github.com/Lkasonor), whose Linux port
+([#14](https://github.com/inspectsoftware/RoALT/pull/14)) helped shape Linux support.
 
 ## 1.7.0 (2026-12-09)
 

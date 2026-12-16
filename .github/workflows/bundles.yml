@@ -9,12 +9,17 @@ on:
       - server/**
       - web/**
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
 
 permissions:
   contents: read
 
 concurrency:
-  group: bundles-${{ github.ref }}
+  group: bundles-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -40,6 +45,11 @@ jobs:
         with:
           workspaces: src-tauri
           key: bundle
+      - name: Use the release's version
+        if: inputs.version != ''
+        env:
+          VERSION: ${{ inputs.version }}
+        run: node scripts/set-version.mjs "$VERSION"
       - run: npm ci
       - name: Build the AppImage, deb and rpm
         env:
@@ -57,22 +67,29 @@ jobs:
           chmod +x dist-linux/*.AppImage
           dpkg-deb --info dist-linux/*.deb
           rpm -qp --requires dist-linux/*.rpm
+          mkdir -p unpacked/deb unpacked/rpm
+          (cd unpacked && ../dist-linux/*.AppImage --appimage-extract >/dev/null)
+          dpkg-deb -x dist-linux/*.deb unpacked/deb
+          (cd unpacked/rpm && rpm2cpio ../../dist-linux/*.rpm | cpio -idm --quiet)
+          for app in unpacked/squashfs-root/usr/bin/roalt unpacked/deb/usr/bin/roalt unpacked/rpm/usr/bin/roalt; do
+            echo "$(sha256sum "$app" | cut -d' ' -f1)  RoALT-linux"
+          done | sort -u > dist-linux/app-linux.sums
           sha256sum dist-linux/*
+          cat dist-linux/app-linux.sums
+      - name: Start the AppImage
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- bash scripts/smoke.sh smoke/appimage dist-linux/*.AppImage
+      - name: Start the installed deb
+        run: |
+          sudo apt-get install -y ./dist-linux/*.deb
+          xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- bash scripts/smoke.sh smoke/deb roalt
       - uses: actions/upload-artifact@v7
         with:
           name: roalt-linux
           path: dist-linux
           retention-days: 14
           if-no-files-found: error
-      - name: Start the AppImage
-        env:
-          APPIMAGE_EXTRACT_AND_RUN: "1"
-        run: xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- bash scripts/smoke.sh smoke/appimage dist-linux/*.AppImage
-      - name: Start the installed deb
-        if: ${{ !cancelled() }}
-        run: |
-          sudo apt-get install -y ./dist-linux/*.deb
-          xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- bash scripts/smoke.sh smoke/deb roalt
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
@@ -82,7 +99,7 @@ jobs:
 
   linux-install:
     needs: linux
-    if: ${{ !cancelled() }}
+    if: inputs.version == ''
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -132,6 +149,11 @@ jobs:
         with:
           workspaces: src-tauri
           key: bundle
+      - name: Use the release's version
+        if: inputs.version != ''
+        env:
+          VERSION: ${{ inputs.version }}
+        run: node scripts/set-version.mjs "$VERSION"
       - run: npm ci
       - name: Build the universal app and dmg
         run: |
@@ -148,15 +170,17 @@ jobs:
           mkdir -p dist-macos
           tar -czf "dist-macos/RoALT-$version-macos-universal.app.tar.gz" -C "$bundles/macos" RoALT.app
           cp "$bundles"/dmg/*.dmg "dist-macos/RoALT-$version-macos-universal.dmg"
+          echo "$(shasum -a 256 "$app"/Contents/MacOS/* | cut -d' ' -f1)  RoALT-macos" > dist-macos/app-macos.sums
           shasum -a 256 dist-macos/*
+          cat dist-macos/app-macos.sums
+      - name: Start the app
+        run: bash scripts/smoke.sh smoke/app src-tauri/target/universal-apple-darwin/release/bundle/macos/RoALT.app/Contents/MacOS/*
       - uses: actions/upload-artifact@v7
         with:
           name: roalt-macos
           path: dist-macos
           retention-days: 14
           if-no-files-found: error
-      - name: Start the app
-        run: bash scripts/smoke.sh smoke/app src-tauri/target/universal-apple-darwin/release/bundle/macos/RoALT.app/Contents/MacOS/*
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:

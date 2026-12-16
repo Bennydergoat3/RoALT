@@ -14,6 +14,8 @@ on:
       - web/**
       - .github/FUNDING.yml
       - .github/workflows/ci.yml
+      - .github/workflows/roblox-mac.yml
+      - .github/workflows/sober.yml
       - .github/workflows/winget.yml
   workflow_dispatch:
 
@@ -155,21 +157,49 @@ jobs:
             dist-installer/RoALT-Setup-${{ steps.v.outputs.version }}.exe.sig
           if-no-files-found: error
 
-  release:
+  packages:
     needs: windows
+    uses: ./.github/workflows/bundles.yml
+    with:
+      version: ${{ needs.windows.outputs.version }}
+
+  release:
+    needs: [windows, packages]
+    if: ${{ !cancelled() && needs.windows.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
       id-token: write
       attestations: write
     steps:
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           name: windows
           path: dist
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: roalt-*
+          merge-multiple: true
+          path: dist
+      - name: Sign the Linux and macOS updates for the self-updater
+        env:
+          ROALT_UPDATE_KEY: ${{ secrets.ROALT_UPDATE_KEY }}
+        run: |
+          key=$(sed -nE 's/^const PUBLIC_KEY: &str = "([0-9a-f]{128})";\r?$/\1/p' src-tauri/src/self_update.rs)
+          for update in dist/*.AppImage dist/*.app.tar.gz; do
+            if [ -f "$update" ]; then
+              node scripts/qa-sign.mjs "$update" "$key"
+            else
+              echo "::warning::no $update: this release goes out without that system"
+            fi
+          done
       - uses: actions/attest-build-provenance@v2
         with:
-          subject-path: dist/RoALT-Setup-*.exe
+          subject-path: |
+            dist/RoALT-Setup-*.exe
+            dist/RoALT-*-linux-*
+            dist/RoALT-*-macos-*
       - name: Release with SHA-256 sums
         working-directory: dist
         env:
@@ -181,7 +211,10 @@ jobs:
           SIGNED: ${{ needs.windows.outputs.signed }}
           EXE_SHA: ${{ needs.windows.outputs.exe_sha }}
         run: |
+          apps=$(cat app-*.sums 2>/dev/null || true)
+          rm -f app-*.sums
           sha256sum -- * > SHA256SUMS.txt
+          if [ -n "$apps" ]; then echo "$apps" >> SHA256SUMS.txt; fi
           app=""
           if [[ "$EXE_SHA" =~ ^[0-9a-f]{64}$ ]]; then
             echo "$EXE_SHA  RoALT.exe" >> SHA256SUMS.txt
@@ -196,14 +229,21 @@ jobs:
           if [ -n "$PREV" ]; then
             changes=$(gh api "repos/$GH_REPO/compare/$PREV...$GITHUB_SHA" --jq '.commits[] | "- " + (.commit.message | split("\n")[0])')
           fi
+          others=""
+          if [ -f "RoALT-$VERSION-linux-x86_64.AppImage" ]; then
+            others+="- **Linux** (Beta), 64-bit Intel/AMD: \`RoALT-$VERSION-linux-x86_64.AppImage\`, \`RoALT-$VERSION-linux-amd64.deb\` (Debian, Ubuntu) or \`RoALT-$VERSION-linux-x86_64.rpm\` (Fedora, openSUSE). Needs [Sober](https://sober.vinegarhq.org/), and \`passt\` to run several accounts at once."$'\n'
+          fi
+          if [ -f "RoALT-$VERSION-macos-universal.dmg" ]; then
+            others+="- **macOS** (Beta) 14 or later, Apple Silicon and Intel: open \`RoALT-$VERSION-macos-universal.dmg\` and drag RoALT to Applications. It isn't signed by Apple: on first start, click **System Settings → Privacy & Security → Open Anyway**."$'\n'
+          fi
           log=$(gh api -H 'Accept: application/vnd.github.raw' "repos/$GH_REPO/contents/CHANGELOG.md?ref=$GITHUB_SHA" 2>/dev/null || true)
           section=$(printf '%s\n' "$log" | awk -v v="$VERSION" '/^## /{p = ($2 == v); next} p')
           { if [ -n "$section" ]; then printf '%s\n\n' "$section"; elif [ -n "$changes" ]; then printf '## Changes\n\n%s\n\n' "$changes"; fi; cat <<EOF
           $signing
 
-          - **Windows** 10 1809 or later, or Windows 11, x64: download and run `RoALT-Setup-$VERSION.exe`. If Windows SmartScreen warns on first run, click **More info → Run anyway**.
+          - **Windows** 10 1809 or later, or Windows 11, x64: download and run \`RoALT-Setup-$VERSION.exe\`. If Windows SmartScreen warns on first run, click **More info → Run anyway**.
           - Needs the Microsoft Edge WebView2 Runtime (built into Windows 11). Setup checks and offers Microsoft's download when missing.
-          - *(Optional)* SHA-256 checksums are below and in `SHA256SUMS.txt`. `RoALT-Setup-$VERSION.exe.sig` is the signature RoALT's built-in updater checks before running an update.$app
+          $others- *(Optional)* SHA-256 checksums are below and in \`SHA256SUMS.txt\`. The \`.sig\` files are the signatures RoALT's built-in updater checks before it updates.$app
 
           ~~~
           $(cat SHA256SUMS.txt)

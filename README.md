@@ -4,12 +4,13 @@
 
 <br>
 
-A fast, local-only account manager and multi-client launcher for Windows.<br>
+A fast, local-only account manager and multi-client launcher for Windows, with Linux and macOS in Beta.<br>
 Your cookies stay encrypted on your PC and never leave it.
 
 [![Latest release](https://img.shields.io/github/v/release/inspectsoftware/RoALT?style=for-the-badge&color=b4f000&labelColor=1a1a1a&label=release)](https://github.com/inspectsoftware/RoALT/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/inspectsoftware/RoALT/total?style=for-the-badge&color=2b2b2b&labelColor=1a1a1a)](https://github.com/inspectsoftware/RoALT/releases)
 [![Windows 10 | 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078d4?style=for-the-badge&logo=windows&labelColor=1a1a1a)](#-install)
+[![Linux and macOS: Beta](https://img.shields.io/badge/Linux%20%7C%20macOS-Beta-2b2b2b?style=for-the-badge&labelColor=1a1a1a)](#linux-beta)
 [![Discord](https://img.shields.io/badge/Discord-join-5865f2?style=for-the-badge&logo=discord&logoColor=white&labelColor=1a1a1a)](https://discord.gg/roaltdev)
 
 [![CI](https://img.shields.io/github/actions/workflow/status/inspectsoftware/RoALT/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/inspectsoftware/RoALT/actions/workflows/ci.yml)
@@ -23,6 +24,7 @@ Your cookies stay encrypted on your PC and never leave it.
 [**⬇ Download**](https://github.com/inspectsoftware/RoALT/releases/latest) &nbsp;·&nbsp;
 [**💬 Discord**](https://discord.gg/roaltdev) &nbsp;·&nbsp;
 [**🌐 Try it in your browser**](https://roalt.dev) &nbsp;·&nbsp;
+[**📋 Changelog**](https://roalt.dev/changelog.html) &nbsp;·&nbsp;
 [Quick start](#-quick-start) &nbsp;·&nbsp;
 [Privacy](#-safety-and-privacy) &nbsp;·&nbsp;
 [For developers](#-for-developers)
@@ -327,6 +329,8 @@ and play. You approve every device on the PC, and it's end-to-end encrypted. [Wh
 
 ## 📥 Install
 
+### Windows
+
 1. Download **`RoALT-Setup-<version>.exe`** from the [latest release](https://github.com/inspectsoftware/RoALT/releases/latest).
 2. Run it. No admin rights needed; it installs to `%LOCALAPPDATA%\Programs\RoALT`.
 3. Start RoALT from the Start menu or the desktop icon.
@@ -353,6 +357,37 @@ and play. You approve every device on the PC, and it's end-to-end encrypted. [Wh
 Your accounts and settings live in `%LOCALAPPDATA%\RoALT`. Uninstalling asks whether to keep them
 (a silent uninstall, like winget's, always keeps them). If you moved the data folder in Settings, the
 uninstaller leaves that folder alone: delete it yourself.
+
+### Linux (Beta)
+
+For 64-bit Intel/AMD PCs with Ubuntu 22.04, Debian 13, Fedora, openSUSE or newer.
+
+1. Install [Sober](https://sober.vinegarhq.org/), which runs Roblox on Linux, open it once and let it download Roblox:
+   `flatpak install flathub org.vinegarhq.Sober`
+2. Install the `passt` package to run several accounts at once. Without it, one Roblox window runs at a time (Ubuntu 22.04 doesn't have it).
+3. From the [latest release](https://github.com/inspectsoftware/RoALT/releases/latest), install the `.deb` (Debian, Ubuntu) or
+   `.rpm` (Fedora, openSUSE), or make the `.AppImage` executable and start it.
+
+Only the AppImage updates itself; for the others, RoALT tells you when there's a new package. Your data is in `~/.local/share/roalt`.
+Sober isn't made or supported by Roblox.
+
+### macOS (Beta)
+
+For macOS 14 or later, Apple Silicon and Intel.
+
+1. Install Roblox from roblox.com and open it once.
+2. Open the `.dmg` from the [latest release](https://github.com/inspectsoftware/RoALT/releases/latest) and drag RoALT to Applications.
+3. Start RoALT. macOS blocks it the first time because it isn't signed by Apple: go to **System Settings › Privacy & Security**,
+   scroll down and click **Open Anyway**.
+4. For previews, allow **Screen Recording**; for anti-AFK and window layout, allow **Accessibility**. RoALT's settings list both.
+   After an update, macOS may ask for them again.
+
+Your data is in `~/Library/Application Support/RoALT`.
+
+> [!NOTE]
+> Linux and macOS are new and less tested than Windows. CPU and memory limits, frame timing, Modpacks and the launch card are
+> Windows only. On Linux with Hyprland or Sway, previews, window layout and anti-AFK aren't available.
+> Something broken? [Open an issue](https://github.com/inspectsoftware/RoALT/issues) with your system and RoALT's version.
 
 <br>
 
@@ -668,11 +703,10 @@ Changing the master password, the vault mode or the recovery code deletes every 
 <summary><b>Does it work with Bloxstrap?</b></summary>
 <br>
 
-Yes. RoALT finds the bootstrappers you have installed; pick one under Settings, Launching, **Default Roblox launcher**
-and RoALT launches through it (as `-player`, the way Windows does) and follows its clients. It won't install Roblox updates
-over a bootstrapper, since the bootstrapper keeps Roblox up to date itself. RoALT's graphics flags and modpacks are skipped
-there, because a bootstrapper writes its own; pick Roblox or RoALT to keep them. Mods made for Bloxstrap's Modifications
-folder import into RoALT's Modpacks as they are.
+Yes. If a bootstrapper opens your Roblox links, RoALT launches through it and follows its clients. It won't install Roblox
+updates over a bootstrapper, since the bootstrapper keeps Roblox up to date itself. RoALT's graphics flags and modpacks are
+skipped there, because a bootstrapper writes its own. Mods made for Bloxstrap's Modifications folder import into RoALT's
+Modpacks as they are.
 
 </details>
 
@@ -832,7 +866,7 @@ npm run tauri dev        # run the app with hot reload
 ├─ installer/RoALT.iss     Inno Setup script
 ├─ scripts/                build-installer.ps1 · push-qa.ps1 · check-i18n.mjs · check-ipc.mjs · test-*.mjs
 ├─ docs/                   images/ · research/fixtures/ (recorded Roblox responses the tests read, no real cookies)
-└─ .github/workflows/      ci.yml · release.yml · winget.yml
+└─ .github/workflows/      ci.yml · bundles.yml (Linux and macOS packages) · release.yml · winget.yml · sober.yml · roblox-mac.yml
 ```
 
 <br>
@@ -881,6 +915,9 @@ Every push to `main` that changes the app is published by the Release workflow a
 release, as its notes. Installed copies are offered it within 6 hours. There is no draft to check
 first: only push what is ready. A push that changes only docs, `web/` or `server/` publishes nothing:
 the Remote dashboard and relay are deployed by hand, and the release still runs their tests.
+
+The Linux and macOS packages are built after Windows and started once on a runner. If one system fails, the
+release goes out without it and the run shows a warning. Run the workflow by hand to get a draft instead.
 
 For a minor or major version:
 

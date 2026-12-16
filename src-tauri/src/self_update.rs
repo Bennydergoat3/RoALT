@@ -217,21 +217,23 @@ fn sums_url(body: &[u8]) -> Result<Option<String>> {
         .filter(|u| Url::parse(u).is_ok_and(|u| allowed(&u, &ASSET_HOSTS[..1]))))
 }
 
-fn listed_hash(sums: &str, name: &str) -> Option<String> {
-    sums.lines().find_map(|l| {
-        let (hash, file) = l.trim().split_once(char::is_whitespace)?;
-        let file = file.trim_start().trim_start_matches('*');
-        (file.eq_ignore_ascii_case(name) && hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
-            .then(|| hash.to_ascii_lowercase())
-    })
+fn listed_hashes(sums: &str, name: &str) -> Vec<String> {
+    sums.lines()
+        .filter_map(|l| {
+            let (hash, file) = l.trim().split_once(char::is_whitespace)?;
+            let file = file.trim_start().trim_start_matches('*');
+            (file.eq_ignore_ascii_case(name) && hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
+                .then(|| hash.to_ascii_lowercase())
+        })
+        .collect()
 }
 
-async fn published_hash() -> Result<Option<String>> {
+async fn published_hashes() -> Result<Vec<String>> {
     let http = http()?;
     let body = get(&http, &format!("{TAGGED}{CURRENT}"), "application/vnd.github+json", MAX_JSON, Duration::from_secs(20)).await?;
-    let Some(url) = sums_url(&body)? else { return Ok(None) };
+    let Some(url) = sums_url(&body)? else { return Ok(Vec::new()) };
     let sums = get(&http, &url, "application/octet-stream", MAX_SUMS, Duration::from_secs(20)).await?;
-    Ok(listed_hash(&String::from_utf8_lossy(&sums), APP_EXE))
+    Ok(listed_hashes(&String::from_utf8_lossy(&sums), APP_EXE))
 }
 
 pub async fn verify_copy(online: bool) -> Result<CopyCheck> {
@@ -245,10 +247,11 @@ pub async fn verify_copy(online: bool) -> Result<CopyCheck> {
     let state = if DEV || crate::qa::BUILD {
         Some(CopyState::Dev)
     } else if online {
-        Some(match published_hash().await? {
-            Some(listed) if listed == sha256 => CopyState::Match,
-            Some(_) => CopyState::Mismatch,
-            None => CopyState::Unlisted,
+        let listed = published_hashes().await?;
+        Some(match listed.contains(&sha256) {
+            true => CopyState::Match,
+            false if listed.is_empty() => CopyState::Unlisted,
+            false => CopyState::Mismatch,
         })
     } else {
         None
@@ -872,9 +875,11 @@ mod tests {
             h.to_uppercase(),
             APP_EXE.to_ascii_lowercase(),
         );
-        assert_eq!(listed_hash(&sums, APP_EXE), Some(h));
-        assert_eq!(listed_hash(&format!("{}  RoALT-Setup-1.5.1.exe\n", "cd".repeat(32)), APP_EXE), None);
-        assert_eq!(listed_hash("", APP_EXE), None);
+        assert_eq!(listed_hashes(&sums, APP_EXE), [h.clone()]);
+        let deb = "12".repeat(32);
+        assert_eq!(listed_hashes(&format!("{sums}{deb}  {APP_EXE}\n"), APP_EXE), [h, deb], "each Linux package has its own copy");
+        assert!(listed_hashes(&format!("{}  RoALT-Setup-1.5.1.exe\n", "cd".repeat(32)), APP_EXE).is_empty());
+        assert!(listed_hashes("", APP_EXE).is_empty());
     }
 
     #[test]
