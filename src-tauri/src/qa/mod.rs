@@ -108,10 +108,13 @@ fn machine() -> &'static str {
     static GUID: OnceLock<String> = OnceLock::new();
     GUID.get_or_init(|| {
         #[cfg(windows)]
-        let guid = crate::launcher::client::reg_string(windows::Win32::System::Registry::HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Cryptography", Some("MachineGuid"));
+        {
+            crate::launcher::client::reg_string(windows::Win32::System::Registry::HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Cryptography", Some("MachineGuid")).unwrap_or_default()
+        }
         #[cfg(not(windows))]
-        let guid: Option<String> = None;
-        guid.unwrap_or_default()
+        {
+            String::new()
+        }
     })
 }
 

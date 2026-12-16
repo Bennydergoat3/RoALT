@@ -23,8 +23,6 @@ use crate::vault::Secret;
 
 #[cfg(windows)]
 const PLAYER: &str = "RobloxPlayerBeta.exe";
-#[cfg(target_os = "macos")]
-const PLAYER: &str = "RobloxPlayer";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClientExe {

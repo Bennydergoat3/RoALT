@@ -142,6 +142,9 @@ fn grow(app: &AppHandle, fallback: bool) {
         }
     }
     settle(&w, target.maximized);
+    if !fallback {
+        log::info!("main window shown");
+    }
 }
 
 fn place_window(w: &WebviewWindow, r: Rect) {

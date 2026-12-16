@@ -95,11 +95,10 @@ fn restore() -> Result<()> {
     Ok(())
 }
 
-#[cfg(test)]
+#[cfg(all(test, windows))]
 mod tests {
     use super::*;
 
-    #[cfg(windows)]
     #[test]
     fn only_another_programs_handler_that_still_exists_comes_back() {
         let bloxstrap = r#""C:\B\Bloxstrap.exe" -player "%1""#.to_owned();
@@ -109,7 +108,6 @@ mod tests {
         assert_eq!(usable(None, |_| true), None);
     }
 
-    #[cfg(windows)]
     #[test]
     fn writes_the_default_value_in_a_new_key() {
         use windows::Win32::System::Registry::{RegDeleteKeyW, RegDeleteTreeW};
