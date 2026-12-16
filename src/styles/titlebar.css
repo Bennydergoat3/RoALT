@@ -22,6 +22,56 @@
     justify-self: center;
     min-width: 0;
     display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .adv-toggle {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 9px;
+    height: 44px;
+    padding: 0 6px;
+    border-radius: var(--r-pill);
+    color: var(--fg-2);
+    font-size: 13px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .adv-toggle:hover {
+    color: var(--fg);
+  }
+  .adv-short {
+    display: none;
+  }
+  @container titlebar (width < 1180px) {
+    .adv-long {
+      display: none;
+    }
+    .adv-short {
+      display: inline;
+    }
+  }
+  @container titlebar (width < 1340px) {
+    .adv-toggle[aria-checked="true"] .adv-long {
+      display: none;
+    }
+    .adv-toggle[aria-checked="true"] .adv-short {
+      display: inline;
+    }
+  }
+  @container titlebar (width < 1500px) {
+    .titlebar-center:has(.island-capsule) .adv-long {
+      display: none;
+    }
+    .titlebar-center:has(.island-capsule) .adv-short {
+      display: inline;
+    }
+  }
+  @container titlebar (width < 1180px) {
+    .titlebar-center:has(.island-capsule) .adv-short {
+      display: none;
+    }
   }
   .titlebar-end {
     justify-self: end;
@@ -115,6 +165,22 @@
   @container titlebar (width < 1180px) {
     .wc.title-donate {
       display: none;
+    }
+  }
+  @container titlebar (width < 1500px) {
+    :is(.titlebar:has(.capsule-detail), .titlebar:has(.adv-toggle[aria-checked="true"]):has(.island-capsule)) :is(.wc.title-donate, .online-count, .online-count-sep) {
+      display: none;
+    }
+  }
+  @container titlebar (width < 1060px) {
+    .titlebar:has(.island-capsule) .titlebar-start > .wc {
+      display: none;
+    }
+    .titlebar-center {
+      gap: 4px;
+    }
+    .adv-toggle {
+      padding: 0 1px;
     }
   }
 

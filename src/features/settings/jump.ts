@@ -1,6 +1,6 @@
 import { useLayoutEffect, type RefObject } from "react";
 import type { QaStatus, Settings, VaultStatus } from "../../api";
-import { requestNavigation } from "../../app/navigation";
+import { navigate } from "../../app/navigation";
 import { getCachedCaps } from "../../app/platform";
 import { qk, queryClient } from "../../data";
 import { FOCUSABLE } from "../../ui/a11y";
@@ -51,7 +51,7 @@ export function jumpTo(id: string) {
   const ctx = snapshot();
   let e = entry(id);
   while (ctx && !shown(e, ctx) && (e.fallback ?? e.parent)) e = entry((e.fallback ?? e.parent)!);
-  requestNavigation(e.place.view, e.place.view === "settings" ? e.place.area : undefined);
+  navigate({ view: e.place.view, area: e.place.view === "settings" ? e.place.area : undefined, setting: e.id });
   requestJump(e.id);
 }
 

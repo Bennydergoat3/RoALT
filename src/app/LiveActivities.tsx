@@ -30,7 +30,7 @@ export function LiveActivities({ accounts, settings, onPick }: { accounts: Accou
   return (
     <>
       <LaunchCapsule onPick={onPick} />
-      <RunningCapsule accounts={accounts} />
+      {settings.advancedMode && <RunningCapsule accounts={accounts} />}
       <NoticeCapsule settings={settings} />
     </>
   );

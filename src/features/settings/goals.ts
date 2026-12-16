@@ -29,7 +29,7 @@ const LISTED: readonly Goal[] = [
   },
   {
     id: "look", icon: "palette", title: "settings.goal.look", say: "settings.goal.lookSay",
-    start: ["theme", "themes", "accent", "language"], tune: ["look", "lookShare", "corners", "background", "density", "tabLayout", "sounds", "motion", "seasonal", "skipSplash"], links: [],
+    start: ["theme", "themes", "accent", "language"], tune: ["look", "lookShare", "corners", "background", "density", "advancedMode", "tabLayout", "sounds", "motion", "seasonal", "skipSplash"], links: [],
   },
   {
     id: "protect", icon: "shield", title: "settings.goal.protect", say: "settings.goal.protectSay",

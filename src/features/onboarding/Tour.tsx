@@ -5,22 +5,31 @@ import { Button } from "../../ui/Button";
 import { flash } from "../../ui/flash";
 import { prefersReducedMotion } from "../../ui/motion";
 
-const STOPS: { section: string; view: View; title: Key; text: Key }[] = [
-  { section: "home", view: "dashboard", title: "onboarding.tour.homeTitle", text: "onboarding.tour.homeText" },
-  { section: "play", view: "launch", title: "onboarding.tour.playTitle", text: "onboarding.tour.playText" },
-  { section: "accounts", view: "accounts", title: "onboarding.tour.accountsTitle", text: "onboarding.tour.accountsText" },
-  { section: "settings", view: "settings", title: "onboarding.tour.settingsTitle", text: "onboarding.tour.settingsText" },
+type Stop = { tile: string; view: View; title: Key; text: Key };
+const STOPS: Stop[] = [
+  { tile: '.island [data-section="home"]', view: "dashboard", title: "onboarding.tour.homeTitle", text: "onboarding.tour.homeText" },
+  { tile: '.island [data-section="play"]', view: "launch", title: "onboarding.tour.playTitle", text: "onboarding.tour.playText" },
+  { tile: '.island [data-section="accounts"]', view: "accounts", title: "onboarding.tour.accountsTitle", text: "onboarding.tour.accountsText" },
+  { tile: '.island [data-section="settings"]', view: "settings", title: "onboarding.tour.settingsTitle", text: "onboarding.tour.settingsText" },
 ];
 
-export function Tour({ onClose }: { onClose: () => void }) {
+const SIMPLE_STOPS: Stop[] = [
+  { tile: '.island [data-section="play"]', view: "launch", title: "app.nav.launch", text: "simple.tourPlay" },
+  { tile: '.island [data-section="running"]', view: "dashboard", title: "simple.running", text: "simple.tourRunning" },
+  { tile: '.island [data-section="settings"]', view: "settings", title: "app.nav.settings", text: "simple.tourSettings" },
+  { tile: ".adv-toggle", view: "launch", title: "simple.advanced", text: "simple.tourAdvanced" },
+];
+
+export function Tour({ simple, onClose }: { simple: boolean; onClose: () => void }) {
+  const stops = simple ? SIMPLE_STOPS : STOPS;
   const [at, setAt] = useState(0);
   const bubble = useRef<HTMLDivElement>(null);
-  const stop = STOPS[at];
-  const last = at === STOPS.length - 1;
+  const stop = stops[at];
+  const last = at === stops.length - 1;
 
   useLayoutEffect(() => {
     requestNavigation(stop.view);
-    const tile = document.querySelector<HTMLElement>(`.island [data-section="${stop.section}"]`);
+    const tile = document.querySelector<HTMLElement>(stop.tile);
     tile?.style.setProperty("anchor-name", "--tour");
     const pill = tile?.querySelector<HTMLElement>(".island-item") ?? tile;
     if (pill) flash(pill, prefersReducedMotion());
@@ -42,7 +51,7 @@ export function Tour({ onClose }: { onClose: () => void }) {
 
   return (
     <div ref={bubble} popover="manual" role="dialog" aria-labelledby="onb-tour-title" className="menu onb-tour">
-      <p className="text-[12px] text-fg-3">{t("onboarding.tour.count", { n: at + 1, total: STOPS.length })}</p>
+      <p className="text-[12px] text-fg-3">{t("onboarding.tour.count", { n: at + 1, total: stops.length })}</p>
       <h3 id="onb-tour-title" className="onb-title">{t(stop.title)}</h3>
       <p className="text-fg-2 text-[13px]">{t(stop.text)}</p>
       <div className="flex justify-end gap-2 pt-2">

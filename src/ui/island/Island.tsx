@@ -163,6 +163,7 @@ const enterProps = (i: number | null) =>
 const named = (leaf: IslandLeaf) => [leaf.label, leaf.count, leaf.badge || undefined].filter((x) => x !== undefined).join(", ");
 
 function Item({ leaf, drag, enter }: { leaf: IslandLeaf; drag?: DragProps; enter: number | null }) {
+  const showName = leaf.current || !!leaf.alwaysNamed;
   return (
     <motion.button
       type="button"
@@ -171,15 +172,15 @@ function Item({ leaf, drag, enter }: { leaf: IslandLeaf; drag?: DragProps; enter
       data-ghost
       aria-current={leaf.current ? "page" : undefined}
       aria-label={named(leaf)}
-      data-tip={leaf.current ? undefined : leaf.label}
-      data-tip-kbd={leaf.current ? undefined : leaf.shortcut}
+      data-tip={showName ? undefined : leaf.label}
+      data-tip-kbd={showName ? undefined : leaf.shortcut}
       tabIndex={-1}
       onClick={leaf.onSelect}
       {...enterProps(enter)}
       {...(drag as object)}
     >
       <Icon name={leaf.icon} />
-      <Label shown={leaf.current}>
+      <Label shown={showName}>
         {leaf.label}
         {leaf.count !== undefined && <span className="island-count ms-1.5">{leaf.count}</span>}
       </Label>

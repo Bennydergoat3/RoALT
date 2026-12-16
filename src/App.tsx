@@ -183,14 +183,14 @@ function Root() {
         tools={
           <TitleTools
             dark={dark}
-            onRefresh={unlocked ? refresh : undefined}
+            onRefresh={unlocked && s?.advancedMode ? refresh : undefined}
             onToggleTheme={s ? () => setSettings.mutate({ theme: dark ? "light" : "dark" }) : undefined}
             onLock={unlocked && v.mode === "master" ? lock : undefined}
             vaultMode={unlocked ? v.mode : undefined}
             sideTabs={s?.tabLayout === "side"}
-            onToggleTabs={unlocked && s ? () => setSettings.mutate({ tabLayout: s.tabLayout === "side" ? "top" : "side" }) : undefined}
+            onToggleTabs={unlocked && s?.advancedMode ? () => setSettings.mutate({ tabLayout: s.tabLayout === "side" ? "top" : "side" }) : undefined}
             streamer={streamer}
-            onToggleStreamer={unlocked ? () => setSettings.mutate({ streamerMode: !streamer }) : undefined}
+            onToggleStreamer={unlocked && (s?.advancedMode || streamer) ? () => setSettings.mutate({ streamerMode: !streamer }) : undefined}
           />
         }
       />

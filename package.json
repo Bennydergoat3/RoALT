@@ -10,6 +10,7 @@
     "build:demo": "vite build --mode demo --base ./ --outDir dist-demo",
     "i18n:check": "node scripts/check-i18n.mjs",
     "typecheck": "tsc --noEmit",
+    "test:simple": "node --experimental-strip-types scripts/test-simple.mjs",
     "test:sounds": "node --experimental-strip-types scripts/test-sounds.mjs",
     "test:news": "node --experimental-strip-types scripts/test-news.mjs",
     "test:checkup": "node --experimental-strip-types scripts/test-checkup.mjs",

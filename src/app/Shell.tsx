@@ -2,7 +2,7 @@ import { Activity, Component, createElement, lazy, startTransition, Suspense, us
 import { createPortal } from "react-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { LoadFailed, toast, toastError } from "../ui/Toast";
-import { api, debugLog, events, type Favourite, type SameServer, type Settings, type VaultStatus } from "../api";
+import { api, debugLog, events, type Favourite, type LaunchTarget, type SameServer, type Settings, type VaultStatus } from "../api";
 import { prefetchView, qk, useAccounts, useGroups, useInstances, usePlatformCaps, useSetSettings } from "../data";
 import { viewTransitionsDisabled } from "./platform";
 import { t } from "../i18n";
@@ -14,7 +14,7 @@ import { useHomeTabs, useSectionOrder } from "../features/dashboard/homeLayout";
 import { favouriteAccountIds } from "../features/launch/Favourites";
 import { LaunchFlight } from "../features/launch/LaunchButton";
 import { lastLaunchAccount, setSessionFps } from "../features/launch/launchQueue";
-import { isLive } from "../features/launch/Running";
+import { isLive, isRunning } from "../features/launch/Running";
 import { draftFor, EMPTY_DRAFT, type Draft } from "../features/launch/target";
 import type { SettingsArea } from "../features/settings/areas";
 import { jumpTo } from "../features/settings/jumpTo";
@@ -30,6 +30,8 @@ import type { IslandLeaf, IslandModel } from "../ui/island/model";
 import { markViewEntering, motionPreference, pourFromLastPress, useMotionOff } from "../ui/motion";
 import { Divider, usePanelWidth } from "../ui/Resizer";
 import { readStored, writeStored } from "../ui/stored";
+import type { SimpleAsk, SimpleTab } from "../features/simple/SimpleView";
+import { AdvancedToggle } from "./AdvancedToggle";
 import { LiveActivities } from "./LiveActivities";
 import { MAIN_SECTIONS, requestNavigation, SECTION_ICON, SECTION_VIEW, SHORTCUT_VIEW, shortcutFor, TOOL_SECTIONS, useNavigationRequests, VIEW_NAME, type BrowseRequest, type Request, type Section, type View } from "./navigation";
 
@@ -60,6 +62,8 @@ const MonitorView = lazyView(() => import("../features/monitor/MonitorView"), (m
 const ServersView = lazyView(() => import("../features/servers/ServersView"), (m) => m.ServersView);
 const CrashesView = lazyView(() => import("../features/crashes/CrashesView"), (m) => m.CrashesView);
 const SettingsView = lazyView(() => import("../features/settings/SettingsView"), (m) => m.SettingsView);
+const SimpleView = lazyView(() => import("../features/simple/SimpleView"), (m) => m.SimpleView);
+const OfferDialog = lazy(() => import("../features/simple/OfferDialog"));
 const CommandPalette = lazy(() => import("./CommandPalette"));
 
 const LATER_FONTS: readonly (readonly [font: string, sample: string])[] = [
@@ -117,8 +121,9 @@ function WarmUp({ draw, mods }: { draw: (v: View) => ReactNode; mods: boolean })
   ) : null;
 }
 
+const SIMPLE_NAME = { play: "app.nav.launch", running: "simple.running", settings: "app.nav.settings" } as const;
 const MAIN = ".stage main";
-let browseSeq = 0;
+let askSeq = 0;
 
 function focusIn(selector: string) {
   const el = document.querySelector<HTMLElement>(selector);
@@ -178,19 +183,36 @@ export function Shell({ vault, settings, islandSlot, onLock }: { vault: VaultSta
   const wanted = useRef<View>(view);
   const known = useRef<Set<number> | null>(null);
   const seeded = useRef<number | null>(null);
-  const viewName = t(VIEW_NAME[view]);
+  const advanced = settings.advancedMode;
+  const { mutate: saveMode } = useSetSettings();
+  const [tab, setTab] = useState<SimpleTab>("play");
+  const [simpleAsk, setSimpleAsk] = useState<SimpleAsk | null>(null);
+  const [offer, setOffer] = useState<{ request: Request; open: boolean } | null>(null);
+  const onceAdvanced = useRef<Request | null>(null);
+  const setAdvanced = (on: boolean, then: Request | null = null) => {
+    onceAdvanced.current = then;
+    setSimpleAsk(null);
+    setOffer(null);
+    saveMode({ advancedMode: on });
+  };
+  const simplePlay = (link?: LaunchTarget) => {
+    setTab("play");
+    setSimpleAsk({ n: ++askSeq, link });
+  };
+  const viewName = t(advanced ? VIEW_NAME[view] : SIMPLE_NAME[tab]);
 
   useEffect(() => {
     document.title = `${viewName} · RoALT`;
   }, [viewName]);
 
   useEffect(() => {
+    if (!advanced) return;
     const load = () => {
       viewChunks.forEach((l) => void l());
       LATER_FONTS.forEach(([font, sample]) => void document.fonts?.load(font, sample).catch(() => {}));
     };
     return whenIdle(load, 3000, 1000);
-  }, []);
+  }, [advanced]);
 
   useEffect(() => {
     if (!accounts.data) return;
@@ -250,26 +272,39 @@ export function Shell({ vault, settings, islandSlot, onLock }: { vault: VaultSta
     go("servers", opts);
   };
 
-  const handlers = useRef({ go, openArea });
-  handlers.current = { go, openArea };
-  useNavigationRequests(
-    useCallback((r: Request) => {
-      if (r.view === "settings" && r.area) handlers.current.openArea(r.area);
-      else {
-        const browse = r.browse;
-        if (browse) setBrowseAsk({ ...browse, n: ++browseSeq });
-        if (r.play) setDraft(draftFor(r.play));
-        handlers.current.go(r.view);
-      }
-    }, []),
-  );
+  const route = (r: Request, opts: { focus?: string } = {}) => {
+    if (!advanced) {
+      if (r.play) simplePlay(r.play);
+      else if (r.setting) setOffer({ request: r, open: true });
+      else if (r.view === "launch") setTab("play");
+      else if (r.view === "dashboard") setTab("running");
+      else if (r.view === "settings" && !r.area) setTab("settings");
+      else setOffer({ request: r, open: true });
+      return;
+    }
+    if (r.view === "settings" && r.area) return openArea(r.area);
+    if (r.browse) setBrowseAsk({ ...r.browse, n: ++askSeq });
+    if (r.play) setDraft(draftFor(r.play));
+    if (r.view === "servers") openServers(opts);
+    else go(r.view, opts);
+  };
+
+  const handlers = useRef({ route, advanced });
+  handlers.current = { route, advanced };
+  useNavigationRequests(useCallback((r: Request) => handlers.current.route(r), []));
+
+  useEffect(() => {
+    const next = onceAdvanced.current;
+    if (!advanced || !next) return;
+    onceAdvanced.current = null;
+    if (next.setting) jumpTo(next.setting);
+    else handlers.current.route(next);
+  }, [advanced]);
 
   useEffect(() => {
     const take = () =>
       void api.takePendingLink().then((target) => {
-        if (!target) return;
-        setDraft(draftFor(target));
-        handlers.current.go("launch");
+        if (target) handlers.current.route({ view: "launch", play: target });
       }, toastError);
     take();
     const un = events.onOpenLink(take);
@@ -286,8 +321,10 @@ export function Shell({ vault, settings, islandSlot, onLock }: { vault: VaultSta
       api.targetParse(text).then((v) => {
         if (v.kind === "invalid") return toast(t("app.pasteNotLink"), "error");
         if (v.kind === "unsupported") return toast(v.reason, "error");
-        setDraft(v.kind === "target" ? draftFor(v.target) : { ...EMPTY_DRAFT, text, parsed: { text, value: v } });
-        handlers.current.go("launch");
+        if (v.kind === "target") return handlers.current.route({ view: "launch", play: v.target });
+        if (!handlers.current.advanced) return toast(t("app.pasteNotLink"), "error");
+        setDraft({ ...EMPTY_DRAFT, text, parsed: { text, value: v } });
+        handlers.current.route({ view: "launch" });
       }, toastError);
     };
     document.addEventListener("paste", onPaste);
@@ -309,8 +346,7 @@ export function Shell({ vault, settings, islandSlot, onLock }: { vault: VaultSta
       if (to) {
         e.preventDefault();
         if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-        if (to === "servers") openServers({ focus: MAIN });
-        else go(to, { focus: MAIN });
+        route({ view: to }, { focus: MAIN });
       } else if (e.code === "Digit9") {
         e.preventDefault();
         if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
@@ -323,7 +359,9 @@ export function Shell({ vault, settings, islandSlot, onLock }: { vault: VaultSta
         setPalette(true);
       } else if (e.code === "KeyF") {
         e.preventDefault();
-        if (!focusIn(".stage main [data-find], #settings-search, #account-filter")) go("accounts", { focus: "#account-filter" });
+        if (focusIn(".stage main [data-find], #settings-search, #account-filter")) return;
+        if (advanced) go("accounts", { focus: "#account-filter" });
+        else simplePlay();
       }
     };
     window.addEventListener("keydown", onKey);
@@ -344,12 +382,14 @@ export function Shell({ vault, settings, islandSlot, onLock }: { vault: VaultSta
     if (valid.length < ids.length) toast(t("app.leftOut", { count: ids.length - valid.length }));
     if (!valid.length) return;
     setPicked(valid);
-    go("launch");
+    if (advanced) go("launch");
+    else simplePlay();
   };
   const pickFavourite = (f: Favourite) => {
     setDraft(draftFor(f.target, f.id, f.name));
     const valid = favouriteAccountIds(f, accounts.data ?? []).filter((id) => accounts.data?.some((a) => a.id === id && a.status === "valid"));
     if (valid.length) setPicked(valid);
+    if (!advanced) return simplePlay(f.target);
     if (f.options.sameServer) setSameServer(f.options.sameServer);
     if (f.options.fpsCap) setSessionFps(f.options.fpsCap);
     go("launch");
@@ -366,6 +406,16 @@ export function Shell({ vault, settings, islandSlot, onLock }: { vault: VaultSta
       count: s === "accounts" && accounts.data!.length > 0 ? accounts.data!.length : undefined,
       onSelect: () => (s === "servers" ? openServers() : s === "accounts" ? showAll() : go(v)),
     };
+  };
+  const simpleLeaf = (id: SimpleTab, icon: IslandLeaf["icon"], shortcut: View, count?: number): IslandLeaf => ({
+    id, icon, count, label: t(SIMPLE_NAME[id]), shortcut: shortcutFor(shortcut), current: tab === id, alwaysNamed: true, onSelect: () => setTab(id),
+  });
+  const simpleModel: IslandModel = {
+    label: t("app.sections"),
+    main: [],
+    mainOrder: { ids: [], onOrder: () => {} },
+    groups: [],
+    end: [simpleLeaf("play", "play", "launch"), simpleLeaf("running", "grid", "dashboard", instances.filter(isRunning).length || undefined), simpleLeaf("settings", "settings", "settings")],
   };
   const toolSections = caps.mods ? TOOL_SECTIONS : TOOL_SECTIONS.filter((s) => s !== "mods");
   const model: IslandModel = {
@@ -451,14 +501,20 @@ export function Shell({ vault, settings, islandSlot, onLock }: { vault: VaultSta
       <SettingsView area={area} />
     );
 
-  const side = settings.tabLayout === "side";
+  const side = advanced && settings.tabLayout === "side";
   return (
     <div className="shell">
       <span className="sr-only" aria-live="polite">{viewName}</span>
       {phase !== "play" && <SeasonSnow />}
       {islandSlot &&
         phase !== "play" &&
-        createPortal(<Island model={model} live={<LiveActivities accounts={accounts.data} settings={settings} onPick={launchAs} />} />, islandSlot)}
+        createPortal(
+          <>
+            <Island key={String(advanced)} model={advanced ? model : simpleModel} live={<LiveActivities accounts={accounts.data} settings={settings} onPick={launchAs} />} />
+            <AdvancedToggle on={advanced} onChange={setAdvanced} />
+          </>,
+          islandSlot,
+        )}
       <LaunchFlight />
       {side && (
         <>
@@ -476,12 +532,21 @@ export function Shell({ vault, settings, islandSlot, onLock }: { vault: VaultSta
       )}
       <div className="stage">
         <Suspense fallback={null}>
-        <ViewStage key={view} still={still} enter={touring ? "none" : "view-in"} exit={touring || motionOff ? "none" : "view-out"} update="none" default="none">
-          {drawView(view)}
+        <ViewStage key={advanced ? view : "simple"} still={still} enter={touring ? "none" : "view-in"} exit={touring || motionOff ? "none" : "view-out"} update="none" default="none">
+          {advanced ? (
+            drawView(view)
+          ) : (
+            <SimpleView tab={tab} setTab={setTab} ask={simpleAsk} accounts={accounts.data} picked={picked} setPicked={setPicked} onAdd={() => openAdd()} onAdvanced={() => setAdvanced(true)} />
+          )}
         </ViewStage>
         </Suspense>
       </div>
-      <WarmUp draw={drawView} mods={caps.mods} />
+      {advanced && <WarmUp draw={drawView} mods={caps.mods} />}
+      {offer && (
+        <Suspense fallback={null}>
+          <OfferDialog request={offer.request} open={offer.open} onClose={() => setOffer({ ...offer, open: false })} onAdvanced={() => setAdvanced(true, offer.request)} />
+        </Suspense>
+      )}
 
       <Onboarding
         open={onboarding}
@@ -494,10 +559,10 @@ export function Shell({ vault, settings, islandSlot, onLock }: { vault: VaultSta
           setTouring(tour);
         }}
       />
-      {touring && <Tour onClose={() => setTouring(false)} />}
+      {touring && <Tour simple={!advanced} onClose={() => setTouring(false)} />}
       {palette && (
         <Suspense fallback={null}>
-          <CommandPalette accounts={accounts.data} onClose={() => setPalette(false)} onView={(v) => (v === "servers" ? openServers() : go(v))} onPickFavourite={pickFavourite} onAdd={() => openAdd()} onLock={onLock} />
+          <CommandPalette accounts={accounts.data} onClose={() => setPalette(false)} onView={(view) => route({ view })} onPickFavourite={pickFavourite} onAdd={() => openAdd()} onLock={onLock} />
         </Suspense>
       )}
       <SignInAgainHost />
@@ -505,11 +570,15 @@ export function Shell({ vault, settings, islandSlot, onLock }: { vault: VaultSta
         open={adding}
         startOn={addOn}
         firstRun={accounts.data.length === 0}
-        group={view === "accounts" ? group : null}
+        group={advanced && view === "accounts" ? group : null}
         onClose={() => setAdding(false)}
         onAdded={(a, into) => {
           if (accounts.data.length === 0) {
             setPicked([a.id]);
+            return;
+          }
+          if (!advanced) {
+            setPicked([...picked, a.id]);
             return;
           }
           if (into !== null && into === group) go("accounts");

@@ -164,6 +164,7 @@ const SETTINGS_ENTRIES: readonly Entry[] = [
     id: "density", place: appearance, label: "settings.density", hint: "settings.densityHint", field: "density", aliases: ["compact", "rows"],
     control: { kind: "segmented", options: [{ value: "detailed", label: "settings.densityDetailed" }, { value: "compact", label: "settings.densityCompact" }] },
   },
+  { id: "advancedMode", place: appearance, label: "simple.advanced", hint: "simple.advancedHint", field: "advancedMode", control: SWITCH, aliases: ["simple", "basic", "easy"] },
   {
     id: "tabLayout", place: appearance, label: "settings.tabLayout", hint: "settings.tabLayoutHint", field: "tabLayout", aliases: ["sidebar", "rail", "tabs"],
     control: { kind: "segmented", options: [{ value: "top", label: "settings.tabLayoutTop" }, { value: "side", label: "settings.tabLayoutSide" }] },

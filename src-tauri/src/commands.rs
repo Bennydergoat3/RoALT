@@ -2719,13 +2719,7 @@ pub async fn instances_apply_limits(app: AppHandle, s: State<'_, App>, limits: L
 
 fn remember_client(app: &AppHandle, s: &App, id: &str) {
     let Some(i) = s.tracker.get(id) else { return };
-    let prefs = crate::model::ClientPrefs { limits: i.limits, anti_afk: i.anti_afk };
-    let inherited = s.db.account(i.account_id).and_then(|a| {
-        let groups = s.db.groups()?;
-        Ok(crate::storage::with_group_defaults(AccountSummary { client_limits: None, ..a }, &groups).client_limits.unwrap_or_default())
-    });
-    let keep = if inherited.is_ok_and(|base| base == prefs) { None } else { Some(&prefs) };
-    match s.db.set_client_limits(i.account_id, keep) {
+    match s.db.remember_client_prefs(i.account_id, crate::model::ClientPrefs { limits: i.limits, anti_afk: i.anti_afk }) {
         Ok(()) => accounts_changed(app),
         Err(e) => log::warn!("the limits of account {} aren't remembered: {e}", i.account_id),
     }
@@ -2738,6 +2732,18 @@ pub fn instance_set_anti_afk(app: AppHandle, s: State<'_, App>, id: String, enab
     }
     instances_changed(&app);
     remember_client(&app, &s, &id);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn accounts_set_anti_afk(app: AppHandle, s: State<'_, App>, ids: Vec<i64>, enabled: bool) -> Result<()> {
+    for &id in &ids {
+        let prefs = s.db.effective(id)?.client_limits.unwrap_or_default();
+        s.db.remember_client_prefs(id, crate::model::ClientPrefs { anti_afk: enabled, ..prefs })?;
+        s.tracker.set_account_anti_afk(id, enabled);
+    }
+    accounts_changed(&app);
+    instances_changed(&app);
     Ok(())
 }
 
@@ -3797,7 +3803,7 @@ fn shareable(t: &LaunchTarget) -> bool {
     matches!(t, LaunchTarget::Place { .. } | LaunchTarget::Server { .. } | LaunchTarget::Universe { .. } | LaunchTarget::FollowUser { .. })
 }
 
-const PC_ONLY_SETTINGS: [&str; 2] = ["layoutMonitor", "onboarded"];
+const PC_ONLY_SETTINGS: [&str; 3] = ["layoutMonitor", "onboarded", "advancedMode"];
 const NOT_IN_SETTINGS_PATCH: [&str; 2] = ["multiInstance", "bandwidthKbps"];
 
 fn portable_settings(settings: serde_json::Value) -> serde_json::Value {
@@ -4474,6 +4480,7 @@ pub(crate) fn set_settings(app: &AppHandle, s: &App, patch: SettingsPatch) -> Re
     if let Some(m) = patch.mods_on { v.mods_on = m }
     if let Some(m) = patch.mods_ack { v.mods_ack = m }
     if let Some(o) = patch.onboarded { v.onboarded = o }
+    if let Some(a) = patch.advanced_mode { v.advanced_mode = a }
     if let Some(l) = patch.tab_layout { v.tab_layout = l }
     if let Some(c) = patch.close_to_tray { v.close_to_tray = c }
     if let Some(s) = patch.skip_splash { v.skip_splash = s }
@@ -4832,7 +4839,7 @@ mod tests {
 
     #[test]
     fn portable_settings_drop_this_pcs_own() {
-        let v = crate::commands::portable_settings(serde_json::json!({ "remote": {}, "layoutMonitor": "x", "onboarded": true, "autoBackup": {}, "fpsCap": 20 }));
+        let v = crate::commands::portable_settings(serde_json::json!({ "remote": {}, "layoutMonitor": "x", "onboarded": true, "advancedMode": true, "autoBackup": {}, "fpsCap": 20 }));
         assert_eq!(v, serde_json::json!({ "fpsCap": 20 }));
         let all = serde_json::to_string(&crate::commands::portable_settings(serde_json::to_value(crate::model::Settings::default()).unwrap())).unwrap().to_lowercase();
         for secret in ["remote", "relay", "webhook", "cookie", "password"] {

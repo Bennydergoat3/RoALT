@@ -259,6 +259,7 @@ export const api = {
   instancesApplyLimits: (limits: Limits) => invoke<number>("instances_apply_limits", { limits }),
   instanceTrim: (id: string) => invoke<[number, number]>("instance_trim", { id }),
   instanceSetAntiAfk: (id: string, enabled: boolean) => invoke<void>("instance_set_anti_afk", { id, enabled }),
+  accountsSetAntiAfk: (ids: number[], enabled: boolean) => invoke<void>("accounts_set_anti_afk", { ids, enabled }),
   instanceTakeControl: (id: string, on: boolean) => invoke<void>("instance_take_control", { id, on }),
   instanceThumbnail: (id: string, maxW: number, known: number) => invoke<ArrayBuffer>("instance_thumbnail", { id, maxW, known }),
   instanceThumbs: (places: ThumbPlace[]) => invoke<void>("instance_thumbs", { places }),

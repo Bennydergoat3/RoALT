@@ -67,13 +67,12 @@ export function shortcutFor(view: View) {
 
 export type BrowseRequest = { accountId: number; path?: string; pick?: boolean };
 
-export type Request = { view: View; area?: SettingsArea; browse?: BrowseRequest; play?: LaunchTarget };
+export type Request = { view: View; area?: SettingsArea; setting?: string; browse?: BrowseRequest; play?: LaunchTarget };
 const subs = new Set<(r: Request) => void>();
-export function requestNavigation(view: View, area?: SettingsArea, browse?: BrowseRequest, play?: LaunchTarget) {
-  subs.forEach((f) => f({ view, area, browse, play }));
-}
-export const playTarget = (target: LaunchTarget) => requestNavigation("launch", undefined, undefined, target);
-export const browseAs = (accountId: number, path?: string, pick?: boolean) => requestNavigation("browse", undefined, { accountId, path, pick });
+export const navigate = (r: Request) => subs.forEach((f) => f(r));
+export const requestNavigation = (view: View, area?: SettingsArea) => navigate({ view, area });
+export const playTarget = (target: LaunchTarget) => navigate({ view: "launch", play: target });
+export const browseAs = (accountId: number, path?: string, pick?: boolean) => navigate({ view: "browse", browse: { accountId, path, pick } });
 export function useNavigationRequests(handle: (r: Request) => void) {
   useEffect(() => {
     subs.add(handle);

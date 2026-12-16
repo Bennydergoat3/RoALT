@@ -67,6 +67,7 @@ pub struct FavouriteRow {
 const PUBLIC_GUARD_OFF_ONCE: &str = "public_guard_default_v2";
 const BACKGROUND_COVER_ONCE: &str = "background_cover_v2";
 const TUNER_FROM_MAIN_FIRST_ONCE: &str = "tuner_from_main_first";
+const ADVANCED_FOR_EXISTING_ONCE: &str = "advanced_for_existing";
 const MAX_ALIAS: usize = 64;
 const MAX_NOTES: usize = 2000;
 const MAX_GROUP_NAME: usize = 40;
@@ -173,6 +174,7 @@ impl Db {
         db.public_guard_off_once()?;
         db.background_cover_once()?;
         db.tuner_from_main_first_once()?;
+        db.advanced_for_existing_once()?;
         Ok(db)
     }
 
@@ -214,6 +216,16 @@ impl Db {
             self.save_settings(&s)?;
         }
         self.set_setting_value(TUNER_FROM_MAIN_FIRST_ONCE, Some("1"))
+    }
+
+    fn advanced_for_existing_once(&self) -> Result<()> {
+        if self.setting_value(ADVANCED_FOR_EXISTING_ONCE)?.is_some() {
+            return Ok(());
+        }
+        if !self.accounts()?.is_empty() {
+            self.save_settings(&Settings { advanced_mode: true, ..self.settings()? })?;
+        }
+        self.set_setting_value(ADVANCED_FOR_EXISTING_ONCE, Some("1"))
     }
 
     pub fn copy_to<T>(&self, path: &Path, then: impl FnOnce() -> Result<T>) -> Result<T> {
@@ -381,6 +393,12 @@ impl Db {
     pub fn set_client_limits(&self, id: i64, prefs: Option<&crate::model::ClientPrefs>) -> Result<()> {
         let json = prefs.map(serde_json::to_string).transpose().map_err(|e| AppError::Internal(e.to_string()))?;
         found(self.conn().execute("UPDATE accounts SET client_limits = ?2 WHERE id = ?1", params![id, json])?)
+    }
+
+    pub fn remember_client_prefs(&self, id: i64, prefs: crate::model::ClientPrefs) -> Result<()> {
+        let own = AccountSummary { client_limits: None, ..self.account(id)? };
+        let inherited = with_group_defaults(own, &self.groups()?).client_limits.unwrap_or_default();
+        self.set_client_limits(id, (inherited != prefs).then_some(&prefs))
     }
 
     pub fn account_profiles(&self) -> Result<std::collections::HashMap<i64, crate::performance::Profile>> {
@@ -2209,6 +2227,24 @@ mod tests {
         }
         assert_eq!(Settings::default().tuner.mode, crate::model::TunerMode::Watch);
 
+        for has_account in [true, false] {
+            let db4 = Db::open_in_memory().unwrap();
+            assert!(!db4.settings().unwrap().advanced_mode, "a new install starts simple");
+            db4.save_settings(&Settings { fps_cap: 45, ..Settings::default() }).unwrap();
+            if has_account {
+                add(&db4, 7);
+            }
+            db4.advanced_for_existing_once().unwrap();
+            assert!(!db4.settings().unwrap().advanced_mode, "accounts added after the first start change nothing");
+            db4.set_setting_value(ADVANCED_FOR_EXISTING_ONCE, None).unwrap();
+            db4.advanced_for_existing_once().unwrap();
+            let v = db4.settings().unwrap();
+            assert_eq!((v.advanced_mode, v.fps_cap), (has_account, 45));
+            db4.save_settings(&Settings { advanced_mode: false, ..v }).unwrap();
+            db4.advanced_for_existing_once().unwrap();
+            assert!(!db4.settings().unwrap().advanced_mode, "the user's later choice stays");
+        }
+
         assert_eq!(db.setting_value("discord_webhook").unwrap(), None);
         db.set_setting_value("discord_webhook", Some("00ff")).unwrap();
         db.save_settings(&s).unwrap();
@@ -2282,6 +2318,14 @@ mod tests {
         assert!(db.full_quality_accounts().unwrap().is_empty(), "the first group says no");
         assert_eq!(db.account(a).unwrap().fps_cap, None);
         assert_eq!(db.effective(b).unwrap(), db.account(b).unwrap());
+
+        let on = crate::model::ClientPrefs::default();
+        db.remember_client_prefs(a, on).unwrap();
+        assert_eq!(db.effective(a).unwrap().client_limits, Some(on), "the account's own choice beats the group's");
+        db.remember_client_prefs(a, prefs).unwrap();
+        assert_eq!(db.account(a).unwrap().client_limits, None, "what the group gives anyway isn't stored");
+        db.remember_client_prefs(b, on).unwrap();
+        assert_eq!(db.account(b).unwrap().client_limits, None, "nor is the default");
 
         db.update_account(a, &patch(|p| p.fps_cap = Some(15))).unwrap();
         db.update_account(a, &patch(|p| p.full_quality = Some(true))).unwrap();

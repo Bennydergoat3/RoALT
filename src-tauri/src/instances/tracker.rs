@@ -713,6 +713,12 @@ impl Tracker {
         true
     }
 
+    pub fn set_account_anti_afk(&self, account_id: i64, on: bool) {
+        for e in self.entries().iter_mut().filter(|e| e.inst.account_id == account_id && e.inst.state != InstanceState::Exited) {
+            e.inst.anti_afk = on;
+        }
+    }
+
     pub fn afk_clients(&self) -> Vec<super::afk::AfkClient> {
         self.entries()
             .iter()
@@ -2505,6 +2511,12 @@ mod tests {
         assert_eq!(t.afk_clients().iter().map(|c| (c.pid, c.since)).collect::<Vec<_>>(), [(100, start + 4_000)]);
         t.mark_afk(&id, start + 4_500);
         assert_eq!(t.afk_clients()[0].since, start + 4_500);
+        let account = t.get(&id).unwrap().account_id;
+        t.set_account_anti_afk(account + 1, false);
+        assert_eq!(t.afk_clients().len(), 1, "another account's choice");
+        t.set_account_anti_afk(account, false);
+        assert!(t.afk_clients().is_empty());
+        t.set_account_anti_afk(account, true);
         assert!(t.set_anti_afk(&id, false) && t.afk_clients().is_empty());
 
         append(&log, &["[FLog::Network] Disconnection Notification. Reason: 267".into()]);

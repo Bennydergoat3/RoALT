@@ -90,7 +90,7 @@ let settings: Settings = {
   adaptive: { enabled: false, background: { cpuCap: 25, eco: true, trimEveryMin: null, affinity: null } }, bandwidthKbps: 0,
   antiAfk: { enabled: false, intervalMin: 15 },
   discord: { crash: true, hang: true, memRestart: true, disconnect: true, restart: true, breaker: true, batchDone: true, launch: false, signIn: true, throttle: false, update: true, pc: false, statusEveryMin: 0, ping: "", pingLevel: "urgent", reportAt: "", vault: false, tuner: false },
-  autoUpdate: false, restartFleetForUpdates: false, stuckDetect: false, selfUpdate: true, tabLayout: "top", discordPresence: true, discordRpc: { showGame: true, showCount: true, showElapsed: true, showButtons: true, customDetails: "", customState: "", activity: "playing", statusText: "app", image: "logo", imageUrl: "", imageText: "", idleDetails: "", idleState: "", onlyInGame: false, button1Label: "", button1Url: "", button2Label: "", button2Url: "" }, onlineCount: true, news: true, restartEveryH: 0, closeAfterH: 0, showSponsor: true, signInWatch: true, refreshSessions: false, mcpAccess: "off", toggleHotkey: "", tileHotkey: "", minimizeHotkey: "", nextClientHotkey: "", prevClientHotkey: "", minimizeOnLaunch: false, microWidth: 320, microHeight: 240, tinyOnLaunch: false, panicHotkey: "", cleanLogs: false, fpsCap: 0, lowGraphics: true, skipSplash: false, seasonal: true, protectMain: true, muteOnLaunch: false, windowLayout: "off", windowTitles: "off", streamerMode: false, launchMonitor: "", keepSpots: false, lighterRendering: true, renderFlags: { msaa: "x1", texture: "lowest", mode: "default", graySky: false, noGrass: true, lowestFrm: true, pauseVoxelizer: false },
+  autoUpdate: false, restartFleetForUpdates: false, stuckDetect: false, selfUpdate: true, advancedMode: true, tabLayout: "top", discordPresence: true, discordRpc: { showGame: true, showCount: true, showElapsed: true, showButtons: true, customDetails: "", customState: "", activity: "playing", statusText: "app", image: "logo", imageUrl: "", imageText: "", idleDetails: "", idleState: "", onlyInGame: false, button1Label: "", button1Url: "", button2Label: "", button2Url: "" }, onlineCount: true, news: true, restartEveryH: 0, closeAfterH: 0, showSponsor: true, signInWatch: true, refreshSessions: false, mcpAccess: "off", toggleHotkey: "", tileHotkey: "", minimizeHotkey: "", nextClientHotkey: "", prevClientHotkey: "", minimizeOnLaunch: false, microWidth: 320, microHeight: 240, tinyOnLaunch: false, panicHotkey: "", cleanLogs: false, fpsCap: 0, lowGraphics: true, skipSplash: false, seasonal: true, protectMain: true, muteOnLaunch: false, windowLayout: "off", windowTitles: "off", streamerMode: false, launchMonitor: "", keepSpots: false, lighterRendering: true, renderFlags: { msaa: "x1", texture: "lowest", mode: "default", graySky: false, noGrass: true, lowestFrm: true, pauseVoxelizer: false },
   launcher: "aerozine", customFlags: {}, customFlagsScope: "global", lockPurchases: true, rolimonsValues: false,
   allowPublicNetworks: true, language: "", modsOn: true, modsAck: false, onboarded: false,
   remote: { enabled: false, pcName: "", blockOnPublicNetwork: false, relayUrl: "wss://remote.roalt.dev/ws/remote", allowViewPreviews: true, alerts: false },
@@ -788,12 +788,20 @@ const GAMES: Record<number, [name: string, creator: string, universeId: number]>
   4410028153: ["Sky Islands", "Sky Islands Team", 1559201384],
   7719004215: ["Mega Obby", "ObbyWorks", 2650339475],
 };
+const ART_COLORS = ["#e4572e", "#17bebb", "#ffc914", "#2e86ab", "#76b041", "#a23b72", "#f18f01", "#5b5f97"];
+const art = (name: string) => {
+  const n = [...name].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
+  const [bg, fg] = [ART_COLORS[n % 8], ART_COLORS[(n + 1 + ((n >>> 3) % 7)) % 8]];
+  const shape = [`<circle cx="75" cy="58" r="36" fill="${fg}"/>`, `<path d="M20 106 75 20l55 86z" fill="${fg}"/>`, `<rect x="38" y="22" width="74" height="66" rx="10" fill="${fg}" transform="rotate(12 75 55)"/>`][n % 3];
+  return `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 150 150"><rect width="150" height="150" fill="${bg}"/>${shape}<rect y="112" width="150" height="38" fill="rgba(0,0,0,.45)"/><text x="75" y="138" font-family="Arial" font-weight="900" font-size="19" fill="#fff" text-anchor="middle">${name.split(" ")[0].toUpperCase()}</text></svg>`)}`;
+};
+const CATALOG = ["Fruit Seas", "Fruit Battlegrounds", "Fruit Farm Tycoon", "Sky Islands", "Mega Obby", "Pet Valley", "Pet Catchers", "Pet Trading Plaza", "Tower Run", "Tower Defense Legends", "Mine Rush", "Tiny Kingdoms", "Neon Drift", "Garden Grow", "Steal An Egg", "Brick Battle", "Doors Below", "Speed Simulator", "Anime Arena", "Blade Duels", "Bee Garden", "Night Shift Survival", "Cafe Tycoon", "Driving District", "High School Life", "Escape The Lab"];
 function fakeGame(placeId: number): GameInfo {
   const [name, creator, universeId] = GAMES[placeId] ?? [`Test Place ${placeId}`, "RoALT Dev", 1_000_000 + (placeId % 9_000_000)];
   return {
     placeId, universeId, rootPlaceId: placeId, name, creator, maxPlayers: 12,
     playing: fakeServers(placeId).reduce((n, s) => n + s.playing, 0), visits: (placeId % 997) * 1_000_003,
-    iconUrl: placeId === SKY.placeId ? ISLAND : null, privateServers: placeId !== OBBY.placeId,
+    iconUrl: art(name), privateServers: placeId !== OBBY.placeId,
   };
 }
 function fakeStats(universeId: number): GameStats {
@@ -1349,7 +1357,7 @@ async function handle(cmd: string, args: Args): Promise<unknown> {
     case "games_popular": {
       await sleep(500);
       const games = (names: string[], seed: number) =>
-        names.map((name, i) => ({ universeId: seed + i, rootPlaceId: 4410028153 + seed + i, name, playing: 120_000 - i * 9_000 - seed, upVotes: 9_000 - i * 400, downVotes: 600 + i * 90, iconUrl: null }));
+        names.map((name, i) => ({ universeId: seed + i, rootPlaceId: 4410028153 + seed + i, name, playing: 120_000 - i * 9_000 - seed, upVotes: 9_000 - i * 400, downVotes: 600 + i * 90, iconUrl: art(name) }));
       return [
         { id: "top-trending", name: "Top Trending", games: games(["Sky Islands", "Mega Obby", "Pet Valley", "Tower Run", "Fruit Seas", "Mine Rush"], 0) },
         { id: "up-and-coming", name: "Up-and-Coming", games: games(["Tiny Kingdoms", "Neon Drift", "Garden Grow"], 100) },
@@ -1360,7 +1368,7 @@ async function handle(cmd: string, args: Args): Promise<unknown> {
       await sleep(400);
       const q = String(args.query).trim();
       if (q.length < 2 || q.length > 50) return fail("invalid", "Type 2 to 50 characters to search for a game.");
-      const games = ["Fruit Seas", "Fruit Battlegrounds", "Fruit Farm Tycoon"].map((name, i) => ({ universeId: 900 + i, rootPlaceId: 5510028153 + i, name: `${name} (${q})`, playing: 80_000 - i * 30_000, upVotes: 5_000, downVotes: 400, iconUrl: null }));
+      const games = CATALOG.filter((n) => n.toLowerCase().includes(q.toLowerCase())).slice(0, 8).map((name, i) => ({ universeId: 900 + CATALOG.indexOf(name), rootPlaceId: 5510028153 + CATALOG.indexOf(name), name, playing: 80_000 - i * 7_000, upVotes: 5_000, downVotes: 400, iconUrl: art(name) }));
       return { games, players: [{ userId: 156, username: "builderman", displayName: "Builderman" }] };
     }
     case "playtime_list":
@@ -1503,6 +1511,20 @@ async function handle(cmd: string, args: Args): Promise<unknown> {
       if (!i) return fail("notFound", "Not found.");
       i.antiAfk = args.enabled;
       remember(i);
+      instancesChanged();
+      return null;
+    }
+    case "accounts_set_anti_afk": {
+      for (const id of args.ids as number[]) {
+        const a = find(id);
+        if (!a) continue;
+        a.clientLimits = { limits: a.clientLimits?.limits ?? { cpuCap: null, eco: false, trimEveryMin: null, affinity: null }, antiAfk: args.enabled };
+        for (const i of instances.filter((x) => x.accountId === id && x.state !== "exited")) {
+          i.antiAfk = args.enabled;
+          remember(i);
+        }
+      }
+      changed();
       instancesChanged();
       return null;
     }
@@ -2189,6 +2211,7 @@ if (preview.get("lang")) settings.language = preview.get("lang")!;
 const accentArg = preview.get("accent")?.replace(/^#/, "");
 if (accentArg && /^[0-9a-f]{6}$/i.test(accentArg)) settings.accent = `#${accentArg.toLowerCase()}`;
 if (preview.get("layout") === "side") settings.tabLayout = "side";
+if (preview.has("simple") || preview.has("fresh")) settings.advancedMode = false;
 if (preview.has("rolimons")) settings.rolimonsValues = true;
 if (preview.get("mods") === "none") mods = [];
 if (preview.has("closeask")) setTimeout(() => void emit("app://close-ask"), 1500);

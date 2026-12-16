@@ -947,6 +947,7 @@ fn main() {
             commands::instances_apply_limits,
             commands::instance_trim,
             commands::instance_set_anti_afk,
+            commands::accounts_set_anti_afk,
             commands::instance_take_control,
             commands::instances_metrics,
             commands::system_usage,

@@ -71,12 +71,13 @@ const bulk = () => queryClient.getQueryData<BulkProgress | null>(qk.bulk);
 
 type Job = { account: AccountSummary; where: Where; fpsCap?: number | null; moveFrom?: string };
 
-async function runLocal(jobs: Job[]) {
-  if (state.step !== null || !jobs.length) return;
+async function runLocal(jobs: Job[]): Promise<boolean> {
+  if (state.step !== null || !jobs.length) return false;
   const g = gen;
   const current = () => g === gen;
   const step = (s: string | null) => current() && set({ step: s });
   const id = `local:${++seq}`;
+  let started = false;
   const p = bulk();
   if (p?.done) dismissBulk(queryClient, p.batchId);
   const only = jobs.length === 1 && !("draft" in jobs[0].where) ? (jobs[0].where as LaunchTarget) : null;
@@ -87,7 +88,7 @@ async function runLocal(jobs: Job[]) {
   });
   try {
     for (const [n, { account: a, where, fpsCap, moveFrom }] of jobs.entries()) {
-      if (!current()) return;
+      if (!current()) return started;
       const running = bulk();
       const busy = !!running && !running.done;
       const list = queryClient.getQueryData<AccountSummary[]>(qk.accounts);
@@ -95,7 +96,7 @@ async function runLocal(jobs: Job[]) {
       if (state.local?.id !== id || state.local.cancel || busy || gone) {
         if (busy) toast(t("launch.batchRunning"), "error");
         stopRest(id, n, busy ? t("launch.batchRunning") : null);
-        return;
+        return started;
       }
       setRow(id, n, { stage: { kind: "ticket" } });
       step(t("launch.step.ticket"));
@@ -103,7 +104,7 @@ async function runLocal(jobs: Job[]) {
       let timer = 0;
       try {
         const target = "draft" in where ? await resolveTarget(where.draft, where.setDraft, (name) => step(t("launch.step.lookup", { name }))) : where;
-        if (!current()) return;
+        if (!current()) return started;
         asked = true;
         if (jobs.length === 1) patchLocal(id, () => ({ target }));
         step(t("launch.step.ticket"));
@@ -111,18 +112,19 @@ async function runLocal(jobs: Job[]) {
         // Roblox's bootstrapper changes the pid.
         setRow(id, n, { at: Date.now() });
         const info = moveFrom ? await api.instanceMove(moveFrom, target, fpsCap) : await api.launch(a.id, target, fpsCap);
-        if (!current()) return;
+        started = true;
+        if (!current()) return started;
         launched(a, info);
         setRow(id, n, { stage: { kind: "starting" } });
       } catch (e) {
-        if (!current()) return;
+        if (!current()) return started;
         launchFailed(e);
         const { kind } = asError(e);
         const refused = asked && kind === "invalid";
         setRow(id, n, { stage: kind === "cancelled" ? { kind: "cancelled" } : { kind: "failed", message: failText(e) } });
         if (refused || kind === "cancelled" || kind === "locked") {
           stopRest(id, n + 1, kind === "cancelled" ? null : failText(e));
-          return;
+          return started;
         }
       } finally {
         clearTimeout(timer);
@@ -134,30 +136,33 @@ async function runLocal(jobs: Job[]) {
       step(null);
     }
   }
+  return started;
 }
 
 export const launchOne = (account: AccountSummary, where: Where, fpsCap?: number | null, moveFrom?: string) => runLocal([{ account, where, fpsCap, moveFrom }]);
 
 export const launchEach = (list: Job[]) => runLocal(list);
 
-export async function launchSame(accounts: AccountSummary[], where: Where, opts: { sameServer?: SameServer; fpsCap?: number | null } = {}) {
-  if (state.step !== null || !accounts.length) return;
+export async function launchSame(accounts: AccountSummary[], where: Where, opts: { sameServer?: SameServer; fpsCap?: number | null } = {}): Promise<boolean> {
+  if (state.step !== null || !accounts.length) return false;
   const g = gen;
   const step = (s: string | null) => g === gen && set({ step: s });
   step(t("launch.step.batch"));
   try {
     const target = "draft" in where ? await resolveTarget(where.draft, where.setDraft, (name) => step(t("launch.step.lookup", { name }))) : where;
-    if (g !== gen) return;
+    if (g !== gen) return false;
     step(t("launch.step.batch"));
     const delayMs = queryClient.getQueryData<Settings>(qk.settings)?.launchDelayMs ?? 6000;
     const batchId = await api.bulkLaunch({ accountIds: accounts.map((a) => a.id), target, delayMs, sameServer: opts.sameServer ?? "off", fpsCap: opts.fpsCap || null });
-    if (g !== gen) return;
+    if (g !== gen) return true;
     const now = bulk()?.batchId === batchId ? null : await api.bulkCurrent().catch(() => null);
-    if (g !== gen) return;
+    if (g !== gen) return true;
     if (now?.batchId === batchId && bulk()?.batchId !== batchId) queryClient.setQueryData(qk.bulk, now);
     set({ local: null });
+    return true;
   } catch (e) {
     if (g === gen) launchFailed(e);
+    return false;
   } finally {
     step(null);
   }

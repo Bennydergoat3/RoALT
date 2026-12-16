@@ -29,7 +29,7 @@ import { EncryptionRow, MacPermissionsRow, MasterPasswordRow, PublicNetworkRow, 
 import { DevApiRow, McpRow, RelayRow } from "./rows/developer";
 import { ShortcutsTable } from "./rows/shortcuts";
 
-const RENDERERS: RowRenderers = {
+export const RENDERERS: RowRenderers = {
   ...PERFORMANCE_RENDERERS,
   multi: MultiRow,
   mcp: McpRow,

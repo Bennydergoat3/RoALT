@@ -397,6 +397,7 @@ pub struct Settings {
     pub mods_on: bool,
     pub mods_ack: bool,
     pub onboarded: bool,
+    pub advanced_mode: bool,
     pub remote: RemoteSettings,
     pub auto_backup: AutoBackup,
 }
@@ -982,6 +983,7 @@ prev_client_hotkey: String::new(),
             mods_on: true,
             mods_ack: false,
             onboarded: false,
+            advanced_mode: false,
             remote: RemoteSettings::default(),
             auto_backup: AutoBackup::default(),
         }
@@ -1164,6 +1166,8 @@ pub struct SettingsPatch {
     pub mods_ack: Option<bool>,
     #[ts(optional)]
     pub onboarded: Option<bool>,
+    #[ts(optional)]
+    pub advanced_mode: Option<bool>,
     #[ts(optional)]
     pub remote: Option<RemoteSettings>,
 }

@@ -8,6 +8,7 @@ export type IslandLeaf = {
   count?: number;
   badge?: number;
   current: boolean;
+  alwaysNamed?: boolean;
   onSelect: () => void;
 };
 

@@ -42,7 +42,7 @@ export const AREAS: readonly AreaDef[] = [
     label: "settings.section.appearance",
     icon: "palette",
     groups: [
-      { label: "settings.group.look", ids: ["theme", "themes", "look", "lookShare", "accent", "corners", "background", "density", "tabLayout", "language", "sounds", "motion", "seasonal"] },
+      { label: "settings.group.look", ids: ["theme", "themes", "look", "lookShare", "accent", "corners", "background", "density", "advancedMode", "tabLayout", "language", "sounds", "motion", "seasonal"] },
       { label: "settings.group.window", ids: ["closeToTray", "skipSplash"] },
     ],
   },
