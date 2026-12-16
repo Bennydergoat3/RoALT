@@ -1,0 +1,162 @@
+name: Linux and macOS bundles
+
+on:
+  push:
+    branches: ["release/**"]
+    paths-ignore:
+      - "**.md"
+      - docs/**
+      - server/**
+      - web/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bundles-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  linux:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install build and smoke test packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
+            librsvg2-dev patchelf libxdo-dev libssl-dev rpm xvfb dbus-x11 imagemagick
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: bundle
+      - run: npm ci
+      - name: Build the AppImage, deb and rpm
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: npx tauri build --config src-tauri/tauri.linux.conf.json
+      - name: Collect the files
+        run: |
+          set -euo pipefail
+          version=$(node -p 'require("./src-tauri/tauri.conf.json").version')
+          bundles=src-tauri/target/release/bundle
+          mkdir -p dist-linux
+          cp "$bundles"/appimage/*.AppImage "dist-linux/RoALT-$version-linux-x86_64.AppImage"
+          cp "$bundles"/deb/*.deb "dist-linux/RoALT-$version-linux-amd64.deb"
+          cp "$bundles"/rpm/*.rpm "dist-linux/RoALT-$version-linux-x86_64.rpm"
+          chmod +x dist-linux/*.AppImage
+          dpkg-deb --info dist-linux/*.deb
+          rpm -qp --requires dist-linux/*.rpm
+          sha256sum dist-linux/*
+      - uses: actions/upload-artifact@v7
+        with:
+          name: roalt-linux
+          path: dist-linux
+          retention-days: 14
+          if-no-files-found: error
+      - name: Start the AppImage
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- bash scripts/smoke.sh smoke/appimage dist-linux/*.AppImage
+      - name: Start the installed deb
+        if: ${{ !cancelled() }}
+        run: |
+          sudo apt-get install -y ./dist-linux/*.deb
+          xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- bash scripts/smoke.sh smoke/deb roalt
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: smoke-linux
+          path: smoke
+          retention-days: 7
+
+  linux-install:
+    needs: linux
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { image: "debian:13", install: "apt-get update && apt-get install -y ./*.deb" }
+          - { image: "ubuntu:22.04", install: "apt-get update && apt-get install -y ./*.deb" }
+          - { image: "ubuntu:24.04", install: "apt-get update && apt-get install -y ./*.deb" }
+          - { image: "ubuntu:26.04", install: "apt-get update && apt-get install -y ./*.deb" }
+          - { image: "fedora:latest", install: "dnf install -y ./*.rpm" }
+          - { image: "opensuse/tumbleweed", install: "zypper --non-interactive install --allow-unsigned-rpm ./*.rpm" }
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: roalt-linux
+          path: files
+      - name: Install in ${{ matrix.image }}
+        env:
+          IMAGE: ${{ matrix.image }}
+          INSTALL: ${{ matrix.install }}
+        run: |
+          docker run --rm -v "$PWD/files:/files" -w /files -e INSTALL "$IMAGE" bash -c '
+            set -e
+            eval "$INSTALL"
+            libraries=$(ldd "$(command -v roalt)")
+            ! grep "not found" <<<"$libraries"
+            ls /usr/lib*/lib*appindicator3.so.1 /usr/lib/*/lib*appindicator3.so.1 2>/dev/null | grep .
+          '
+
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: bundle
+      - run: npm ci
+      - name: Build the universal app and dmg
+        run: |
+          build() { npx tauri build --target universal-apple-darwin --config src-tauri/tauri.macos.conf.json; }
+          build || build
+      - name: Collect the files
+        run: |
+          set -euo pipefail
+          version=$(node -p 'require("./src-tauri/tauri.conf.json").version')
+          bundles=src-tauri/target/universal-apple-darwin/release/bundle
+          app="$bundles/macos/RoALT.app"
+          codesign --verify --deep --strict "$app"
+          lipo "$app"/Contents/MacOS/* -verify_arch arm64 x86_64
+          mkdir -p dist-macos
+          tar -czf "dist-macos/RoALT-$version-macos-universal.app.tar.gz" -C "$bundles/macos" RoALT.app
+          cp "$bundles"/dmg/*.dmg "dist-macos/RoALT-$version-macos-universal.dmg"
+          shasum -a 256 dist-macos/*
+      - uses: actions/upload-artifact@v7
+        with:
+          name: roalt-macos
+          path: dist-macos
+          retention-days: 14
+          if-no-files-found: error
+      - name: Start the app
+        run: bash scripts/smoke.sh smoke/app src-tauri/target/universal-apple-darwin/release/bundle/macos/RoALT.app/Contents/MacOS/*
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: smoke-macos
+          path: smoke
+          retention-days: 7
