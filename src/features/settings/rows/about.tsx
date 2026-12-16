@@ -18,6 +18,7 @@ import { useRow } from "../kit/rowError";
 import { SettingRow } from "../kit/SettingRow";
 import { unhideUpdate } from "../UpdateBanner";
 import { BackToStable } from "../../qa/BackToStable";
+import { ProfileCode } from "../../qa/ProfileCode";
 
 const RELEASES = "https://github.com/inspectsoftware/RoALT/releases";
 
@@ -96,6 +97,7 @@ function ReleaseChannel() {
   return (
     <>
       {waiting && !qa && <span className="text-fg-3">{t("qa.lock.waiting")}</span>}
+      {waiting && !qa && <ProfileCode />}
       {switching && <span className="text-fg-3">{t("qa.switching")}</span>}
       <Segmented
         label={t("settings.releaseChannel")}

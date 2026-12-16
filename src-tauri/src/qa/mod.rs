@@ -3,7 +3,7 @@ mod oauth;
 mod restore;
 
 use std::path::Path;
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 use base64::Engine;
@@ -16,7 +16,7 @@ use crate::App;
 use crate::commands::now_ms;
 use crate::error::{AppError, Result};
 use crate::self_update::hex_key;
-use crate::model::{QaStatus, QaUser};
+use crate::model::{QaCode, QaStatus, QaUser};
 use crate::storage::Db;
 
 pub use gate::{Build, MAX_INSTALLER};
@@ -44,11 +44,12 @@ const CLOCK_SLACK_S: i64 = 5 * 60;
 const CHECK_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 const RETRY_LOCKED: Duration = Duration::from_secs(60);
 const WHILE_LOCKED: &[&str] = &[
-    "qa_status", "qa_sign_in", "qa_sign_out", "qa_back_to_stable", "vault_status", "settings_get", "settings_set", "platform_caps", "background_get", "online_ping",
+    "qa_status", "qa_sign_in", "qa_code_start", "qa_code_finish", "qa_sign_out", "qa_back_to_stable", "vault_status", "settings_get", "settings_set", "platform_caps", "background_get", "online_ping",
     "remote_status", "app_quit", "window_to_tray", "splash_done", "extras", "app_activity",
 ];
 
 static STARTED_LOCKED: OnceLock<bool> = OnceLock::new();
+static CODE_TICKET: Mutex<Option<String>> = Mutex::new(None);
 
 #[derive(Serialize, Deserialize)]
 struct Session {
@@ -79,10 +80,14 @@ impl From<gate::Fail> for AppError {
             gate::Fail::Ended => tr!("Your QA sign-in ended. Sign in again."),
             gate::Fail::NotQa => tr!("This Roblox account isn't QA in RoALT Community."),
             gate::Fail::BadCode => tr!("Roblox didn't accept the sign-in. Try again."),
+            gate::Fail::CodeMissing => tr!("RoALT can't see the code in your Roblox About text yet. Check that you saved it and that everyone can see your bio, then try again."),
+            gate::Fail::CodeExpired => tr!("This code has run out. Close this and get a new one."),
             gate::Fail::Busy => tr!("Too many sign-in attempts. Try again in a few minutes."),
             gate::Fail::Gone => tr!("This QA build was withdrawn."),
             gate::Fail::Mismatch => tr!("The downloaded QA build didn't match what the QA server listed."),
-            gate::Fail::Down => tr!("RoALT's QA server can't be reached. Try again later."),
+            gate::Fail::Roblox => tr!("RoALT's QA server can't get an answer from Roblox. Try again later."),
+            gate::Fail::Unreachable => tr!("RoALT can't connect to its QA server. Your network, VPN or antivirus may be blocking it. Try another network or a VPN."),
+            gate::Fail::Down => tr!("RoALT's QA server had a problem. Try again later."),
         })
     }
 }
@@ -329,20 +334,49 @@ pub fn callback(app: &AppHandle, link: &str) {
             let app = app.clone();
             tauri::async_runtime::spawn(async move {
                 if let Err(e) = complete(&app, &code, &verifier, &nonce).await {
-                    log::info!("QA sign-in failed: {e}");
-                    let _ = app.emit(QA_FAILED_EVENT, e.to_string());
+                    report_failed(&app, &e);
                 }
             });
         }
     }
 }
 
-async fn complete(app: &AppHandle, code: &str, verifier: &str, nonce: &str) -> Result<()> {
-    let s = app.state::<App>();
+fn report_failed(app: &AppHandle, e: &AppError) {
+    log::info!("QA sign-in failed: {e}");
+    let _ = app.emit(QA_FAILED_EVENT, e.to_string());
+}
+
+fn not_while_updating(s: &App) -> Result<()> {
     if s.self_update.installing() {
         return Err(AppError::Invalid(tr!("RoALT is already being updated.")));
     }
-    let login = gate::login(code, verifier, nonce, &install(&s.db)?).await?;
+    Ok(())
+}
+
+async fn complete(app: &AppHandle, code: &str, verifier: &str, nonce: &str) -> Result<()> {
+    let s = app.state::<App>();
+    not_while_updating(&s)?;
+    signed_in(app, gate::login(code, verifier, nonce, &install(&s.db)?).await?).await
+}
+
+pub async fn start_code(app: &AppHandle, user_id: i64) -> Result<QaCode> {
+    let started = gate::start_code(user_id, &install(&app.state::<App>().db)?).await?;
+    *CODE_TICKET.lock().unwrap_or_else(|e| e.into_inner()) = Some(started.ticket);
+    Ok(QaCode { code: started.code, user: started.user })
+}
+
+pub async fn finish_code(app: &AppHandle) -> Result<()> {
+    not_while_updating(&app.state::<App>())?;
+    let ticket = CODE_TICKET.lock().unwrap_or_else(|e| e.into_inner()).clone().ok_or(gate::Fail::CodeExpired)?;
+    let login = gate::login_with_code(&ticket).await?;
+    if let Err(e) = signed_in(app, login).await {
+        report_failed(app, &e);
+    }
+    Ok(())
+}
+
+async fn signed_in(app: &AppHandle, login: gate::Login) -> Result<()> {
+    let s = app.state::<App>();
     s.db.set_setting_value(SESSION_KEY, Some(&json(&Session { token: login.token, user: login.user })))?;
     log::info!("QA: signed in");
     let latest = refresh(app).await?;

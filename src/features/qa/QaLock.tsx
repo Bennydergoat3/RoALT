@@ -3,6 +3,7 @@ import { api, events, type QaStatus } from "../../api";
 import { toastError } from "../../ui/Toast";
 import { t } from "../../i18n";
 import { BackToStable } from "./BackToStable";
+import { ProfileCode } from "./ProfileCode";
 import "../vault/vault.css";
 
 export function QaLock({ status }: { status: QaStatus }) {
@@ -29,6 +30,7 @@ export function QaLock({ status }: { status: QaStatus }) {
         <button type="button" className="btn btn-primary" onClick={signIn} aria-disabled={waiting || undefined} data-autofocus>
           {waiting ? t("qa.lock.waiting") : t("qa.lock.signIn")}
         </button>
+        <ProfileCode />
         <button type="button" className="btn" onClick={() => setAsking(true)}>{t("qa.lock.back")}</button>
       </div>
       <BackToStable status={status} open={asking} onClose={() => setAsking(false)} />

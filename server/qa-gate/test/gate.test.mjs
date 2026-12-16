@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { handle, b64url, fromB64url } from "../gate.js";
 import { Store } from "../store.js";
-import { byteRange, limitKey } from "../gate.js";
+import { byteRange, limitKey, shows } from "../gate.js";
 
 const ECDSA = { name: "ECDSA", namedCurve: "P-256" };
 const ES256 = { name: "ECDSA", hash: "SHA-256" };
@@ -74,14 +74,16 @@ function bucket(files) {
 }
 
 const EXE = Uint8Array.from({ length: 64 }, (_, i) => i);
-let store, calls, roles, tokenAnswer, membershipStatus;
+let store, calls, roles, bios, tokenAnswer, membershipStatus, cloudStatus;
 
 beforeEach(() => {
   store = new Store(sqlite());
   calls = [];
   roles = { "111": [QA, MEMBER], "222": [MEMBER], "333": [STAFF, QA, MEMBER] };
+  bios = {};
   tokenAnswer = null;
   membershipStatus = 200;
+  cloudStatus = 200;
   env.BUCKET = bucket({
     "qa/latest.json": JSON.stringify({ version: "1.8.0-qa.1", notes: "first", size: 64, sha256: "a".repeat(64) }),
     "qa/RoALT-Setup-1.8.0-qa.1.exe": EXE,
@@ -99,10 +101,25 @@ globalThis.fetch = async (url, init = {}) => {
   if (m) {
     assert.equal(init.headers["x-api-key"], "api-key-1");
     if (membershipStatus === "down") throw new TypeError("network down");
+    if (cloudStatus !== 200) return new Response("", { status: cloudStatus });
     if (membershipStatus !== 200) return new Response("{}", { status: membershipStatus });
     const user = /users\/(\d+)/.exec(decodeURIComponent(m[1]))[1];
     const r = roles[user];
     return Response.json({ groupMemberships: r ? [{ user: `users/${user}`, role: r[0], roles: r }] : [] });
+  }
+  const cloudUser = /^https:\/\/apis\.roblox\.com\/cloud\/v2\/users\/(\d+)$/.exec(url);
+  if (cloudUser) {
+    assert.equal(init.headers["x-api-key"], "api-key-1");
+    if (cloudStatus !== 200) return new Response("", { status: cloudStatus });
+    const about = bios[cloudUser[1]];
+    return Response.json({ id: cloudUser[1], name: `user${cloudUser[1]}`, ...(about === undefined ? {} : { about }) });
+  }
+  const pub = /^https:\/\/groups\.roblox\.com\/v2\/users\/(\d+)\/groups\/roles$/.exec(url);
+  if (pub) {
+    if (membershipStatus === "down") throw new TypeError("network down");
+    if (membershipStatus !== 200) return new Response("{}", { status: membershipStatus });
+    const r = roles[pub[1]];
+    return Response.json({ data: r ? [{ group: { id: 32843330 }, role: { id: Number(r[0].split("/").pop()) } }] : [] });
   }
   throw new Error(`unexpected fetch ${url}`);
 };
@@ -212,11 +229,11 @@ test("malformed login bodies are refused before Roblox is asked", async () => {
   assert.ok(!calls.some((c) => c.url.endsWith("/oauth/v1/token")));
 });
 
-test("a code Roblox rejects is a bad_code, a Roblox outage is unavailable", async () => {
+test("a code Roblox rejects is a bad_code, a Roblox outage is roblox_unavailable", async () => {
   tokenAnswer = async () => new Response("{}", { status: 400 });
   assert.equal(await errorOf(await call("POST", "/v1/login", { body: loginBody() })), "bad_code");
   tokenAnswer = async () => new Response("{}", { status: 502 });
-  assert.equal((await call("POST", "/v1/login", { body: loginBody() })).status, 503);
+  assert.equal(await errorOf(await call("POST", "/v1/login", { body: loginBody() })), "roblox_unavailable");
 });
 
 test("logins are limited to 10 per IP per 10 minutes", async () => {
@@ -240,6 +257,26 @@ test("IPv6 logins count per /64, and all logins share a cap", async () => {
   assert.equal((await call("POST", "/v1/login", { body: loginBody(), headers: { "cf-connecting-ip": "2001:db8:1:2::ff" } })).status, 429);
   for (let i = 0; i < 49; i++) await call("POST", "/v1/login", { body: loginBody(), headers: { "cf-connecting-ip": `10.0.0.${i}` } });
   assert.equal((await call("POST", "/v1/login", { body: loginBody(), headers: { "cf-connecting-ip": "10.0.1.1" } })).status, 429, "61st login in the window");
+});
+
+test("the gateway's client IP counts only with the gateway key", async () => {
+  robloxIssues(claimsFor("111"));
+  const via = (key, ip) => ({ "cf-connecting-ip": "141.0.0.1", ...(key && { "x-roalt-gateway": key }), ...(ip && { "x-roalt-client-ip": ip }) });
+  const status = async (headers) => (await call("POST", "/v1/login", { body: loginBody(), headers })).status;
+  try {
+    env.GATEWAY_KEY = "gateway-key-1";
+    for (let i = 0; i < 10; i++) assert.equal(await status(via("gateway-key-1", "1.2.3.4")), 200);
+    assert.equal(await status(via("gateway-key-1", "1.2.3.4")), 429);
+    assert.equal(await status(via("gateway-key-1", "5.6.7.8")), 200, "another tester behind the gateway");
+    for (let i = 0; i < 7; i++) assert.equal(await status(via("wrong", `9.9.9.${i}`)), 200);
+    assert.equal(await status(via(null, "9.9.9.8")), 200, "no key");
+    assert.equal(await status(via("gateway-key-1", null)), 200, "no client IP");
+    delete env.GATEWAY_KEY;
+    assert.equal(await status(via("undefined", "9.9.9.9")), 200, "no key set on the Worker");
+    assert.equal(await status(via("", "9.9.9.10")), 429, "all of those counted for the connecting IP");
+  } finally {
+    delete env.GATEWAY_KEY;
+  }
 });
 
 test("ranges are clamped to the file", () => {
@@ -284,12 +321,12 @@ test("losing the QA role ends every session of that user once the cached answer 
   assert.equal((await call("GET", "/v1/status", { token, now: T0 + 12 * MIN })).status, 401);
 });
 
-test("while Roblox is down an answer up to an hour old is used, then 503", async () => {
+test("while Roblox is down an answer up to an hour old is used, then 502", async () => {
   const token = await signIn("111");
   membershipStatus = 429;
   assert.equal((await call("GET", "/v1/status", { token, now: T0 + 50 * MIN })).status, 200);
   const res = await call("GET", "/v1/status", { token, now: T0 + 61 * MIN });
-  assert.equal(res.status, 503);
+  assert.equal(res.status, 502);
   membershipStatus = 200;
   assert.equal((await call("GET", "/v1/status", { token, now: T0 + 62 * MIN })).status, 200);
 });
@@ -360,12 +397,117 @@ test("a rotated Roblox signing key is fetched once the cached set is a minute ol
   servedKeys = [robloxJwk];
 });
 
-test("Roblox answering with no JSON or not at all is unavailable, not a crash", async () => {
+test("Roblox answering with no JSON or not at all is roblox_unavailable, not a crash", async () => {
   tokenAnswer = async () => new Response("<html>blocked</html>", { status: 200 });
-  assert.equal((await call("POST", "/v1/login", { body: loginBody() })).status, 503);
+  assert.equal((await call("POST", "/v1/login", { body: loginBody() })).status, 502);
   tokenAnswer = async () => Response.json(null);
   assert.equal((await call("POST", "/v1/login", { body: loginBody() })).status, 401);
   robloxIssues(claimsFor("111"));
   membershipStatus = "down";
-  assert.equal((await call("POST", "/v1/login", { body: loginBody() })).status, 503);
+  assert.equal((await call("POST", "/v1/login", { body: loginBody() })).status, 502);
+});
+
+test("a refused membership check logs the endpoint and Roblox's status, not the query", async () => {
+  robloxIssues(claimsFor("111"));
+  membershipStatus = 403;
+  const logged = [];
+  const warn = console.warn;
+  console.warn = (...args) => logged.push(args.join(" "));
+  try {
+    assert.equal(await errorOf(await call("POST", "/v1/login", { body: loginBody() })), "roblox_unavailable");
+  } finally {
+    console.warn = warn;
+  }
+  assert.deepEqual(logged, [
+    "qa-gate: Roblox failed /cloud/v2/groups/32843330/memberships 403 ",
+    "qa-gate: Roblox failed /v2/users/111/groups/roles 403 ",
+  ]);
+});
+
+test("when the Open Cloud check fails, Roblox's public group roles decide", async () => {
+  cloudStatus = 400;
+  const logged = [];
+  const warn = console.warn;
+  console.warn = (...args) => logged.push(args.join(" "));
+  try {
+    robloxIssues(claimsFor("111"));
+    assert.equal((await call("POST", "/v1/login", { body: loginBody() })).status, 200);
+    robloxIssues(claimsFor("222"));
+    assert.equal(await errorOf(await call("POST", "/v1/login", { body: loginBody() })), "not_qa");
+  } finally {
+    console.warn = warn;
+  }
+  assert.match(logged[0], /^qa-gate: Roblox failed \/cloud\/v2\/groups\/32843330\/memberships 400 /);
+});
+
+const startCode = (user, opts = {}) => call("POST", "/v1/code", { body: { user, install: INSTALL }, ...opts });
+const finishCode = (ticket, opts = {}) => call("POST", "/v1/code/login", { body: { ticket }, ...opts });
+
+test("a QA member signs in with a code in their About text, once", async () => {
+  const started = await startCode("111");
+  assert.equal(started.status, 200);
+  const { ticket, code, user } = await started.json();
+  assert.match(code, /^[a-z]+( [a-z]+){4}$/);
+  assert.deepEqual(user, { id: "111", name: "user111" });
+
+  assert.equal(await errorOf(await finishCode(ticket)), "code_missing", "no About text, or a hidden one");
+  bios["111"] = "hi, I test games";
+  assert.equal((await finishCode(ticket)).status, 409);
+
+  bios["111"] = `hi, I test games\n${code.toUpperCase()}`;
+  const done = await finishCode(ticket);
+  assert.equal(done.status, 200);
+  const { token, user: signedIn } = await done.json();
+  assert.deepEqual(signedIn, { id: "111", name: "user111" });
+  const { lease: l } = await (await call("GET", "/v1/status", { token })).json();
+  assert.equal(JSON.parse(new TextDecoder().decode(fromB64url(l.split(".")[0]))).install, INSTALL);
+
+  assert.equal((await finishCode(ticket)).status, 410, "used up");
+});
+
+test("a code seen on someone's profile is useless without the ticket it was made with", async () => {
+  const { code } = await (await startCode("111")).json();
+  bios["111"] = code;
+  const other = await (await startCode("111")).json();
+  assert.notEqual(other.code, code);
+  assert.equal((await finishCode(other.ticket)).status, 409);
+  assert.equal((await finishCode("x".repeat(43))).status, 410);
+});
+
+test("a code ends after 15 minutes and only starts for QA members", async () => {
+  const { ticket, code } = await (await startCode("111")).json();
+  bios["111"] = code;
+  assert.equal((await finishCode(ticket, { now: T0 + 15 * MIN })).status, 410);
+  assert.equal(await errorOf(await startCode("222")), "not_qa");
+  for (const user of ["", "0111", 111, "111/../1", undefined]) assert.equal((await startCode(user)).status, 400, String(user));
+  assert.equal((await finishCode("short")).status, 400);
+});
+
+test("losing the QA role between the code and the sign-in refuses it", async () => {
+  const { ticket, code } = await (await startCode("111")).json();
+  bios["111"] = code;
+  roles["111"] = [MEMBER];
+  assert.equal((await finishCode(ticket, { now: T0 + 11 * MIN })).status, 403);
+});
+
+test("codes share the sign-in limit, and a refused API key is reported before anyone edits a profile", async () => {
+  const from = { "cf-connecting-ip": "1.2.3.4" };
+  for (let i = 0; i < 10; i++) assert.equal((await startCode("111", { headers: from })).status, 200);
+  assert.equal((await startCode("111", { headers: from })).status, 429);
+  assert.equal((await finishCode("x".repeat(43), { headers: from })).status, 429);
+  cloudStatus = 400;
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    assert.equal(await errorOf(await startCode("111")), "roblox_unavailable");
+  } finally {
+    console.warn = warn;
+  }
+});
+
+test("the code must stand as whole words", () => {
+  assert.ok(shows("apple, river - cloud", "apple river cloud"));
+  assert.ok(!shows("pineapple river cloud", "apple river cloud"));
+  assert.ok(!shows("apple river", "apple river cloud"));
+  assert.ok(!shows("", "apple river cloud"));
 });

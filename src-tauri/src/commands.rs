@@ -1570,6 +1570,17 @@ pub fn qa_sign_in(app: AppHandle) -> Result<()> {
 }
 
 #[tauri::command]
+pub async fn qa_code_start(app: AppHandle, s: State<'_, App>, name: String) -> Result<crate::model::QaCode> {
+    let user = user_lookup(s, name).await?;
+    crate::qa::start_code(&app, user.user_id).await
+}
+
+#[tauri::command]
+pub async fn qa_code_finish(app: AppHandle) -> Result<()> {
+    crate::qa::finish_code(&app).await
+}
+
+#[tauri::command]
 pub async fn qa_sign_out(app: AppHandle) -> Result<crate::model::QaStatus> {
     crate::qa::sign_out(&app).await
 }

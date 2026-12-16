@@ -6,16 +6,17 @@ use reqwest::redirect::Policy;
 
 use crate::model::{Feature, HostUse};
 
-pub fn client(who: &str) -> Option<reqwest::Client> {
+pub fn builder() -> reqwest::ClientBuilder {
     reqwest::Client::builder()
         .user_agent(concat!("RoALT/", env!("CARGO_PKG_VERSION")))
         .https_only(true)
         .redirect(Policy::none())
         .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(20))
-        .build()
-        .inspect_err(|e| log::warn!("{who}: http client unavailable: {e}"))
-        .ok()
+}
+
+pub fn client(who: &str) -> Option<reqwest::Client> {
+    builder().build().inspect_err(|e| log::warn!("{who}: http client unavailable: {e}")).ok()
 }
 
 pub async fn text(who: &str, sent: reqwest::Result<reqwest::Response>, max: usize) -> Option<String> {

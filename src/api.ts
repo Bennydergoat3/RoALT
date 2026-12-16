@@ -17,6 +17,7 @@ import type { AccountPatch } from "./bindings/AccountPatch";
 import type { AccountPresence } from "./bindings/AccountPresence";
 import type { AccountSummary } from "./bindings/AccountSummary";
 import type { AppUpdate } from "./bindings/AppUpdate";
+import type { QaCode } from "./bindings/QaCode";
 import type { QaStatus } from "./bindings/QaStatus";
 import type { BandwidthStatus } from "./bindings/BandwidthStatus";
 import type { BulkProgress } from "./bindings/BulkProgress";
@@ -115,6 +116,7 @@ export type {
   AccountPatch, AccountSummary, ConflictPolicy, ErrorPayload, Group,
   ImportReport, InstallProgress, MacPermissions, PlatformCaps, PlatformOs, Settings, SettingsPatch, VaultMode, VaultStatus,
   RemoteDevice, RemotePairPending, RemotePairSession, RemoteRole, RemoteState,
+  QaCode,
   QaStatus,
 };
 export type { AccountStatus } from "./bindings/AccountStatus";
@@ -383,6 +385,8 @@ export const api = {
   selfUpdateInstall: () => invoke<void>("self_update_install"),
   qaStatus: (check = false) => invoke<QaStatus>("qa_status", { check }),
   qaSignIn: () => invoke<void>("qa_sign_in"),
+  qaCodeStart: (name: string) => invoke<QaCode>("qa_code_start", { name }),
+  qaCodeFinish: () => invoke<void>("qa_code_finish"),
   qaSignOut: () => invoke<QaStatus>("qa_sign_out"),
   qaBackToStable: (startFresh: boolean) => invoke<void>("qa_back_to_stable", { startFresh }),
   dataDirInfo: () => invoke<DataDir>("data_dir_info"),

@@ -1874,6 +1874,14 @@ pub struct QaUser {
 #[derive(Serialize, TS, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
+pub struct QaCode {
+    pub code: String,
+    pub user: QaUser,
+}
+
+#[derive(Serialize, TS, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct QaStatus {
     pub visible: bool,
     pub build: bool,

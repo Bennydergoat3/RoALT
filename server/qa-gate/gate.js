@@ -11,6 +11,13 @@ const LEASE_S = 72 * 60 * 60;
 const LOGIN_WINDOW_MS = 10 * MINUTE;
 const LOGINS_PER_WINDOW = 10;
 const ALL_LOGINS_PER_WINDOW = 60;
+const CODE_LASTS_MS = 15 * MINUTE;
+const CODE_WORDS = 5;
+const WORDS =
+  (
+    "apple river cloud maple stone tiger piano lemon ocean panda candle garden window rocket basket button castle copper cotton desert dragon eagle falcon feather forest galaxy ginger guitar hammer harbor honey island " +
+    "jacket jungle kettle ladder lantern marble meadow melon mirror mitten mountain muffin needle nickel orange otter paper parrot pebble pencil pepper planet pocket pumpkin rabbit ribbon saddle salmon silver spoon sunset turtle"
+  ).split(" ");
 const JWKS_TTL_MS = HOUR;
 const JWKS_REFETCH_MS = MINUTE;
 
@@ -38,7 +45,15 @@ class Refusal extends Error {
 const badRequest = () => new Refusal(400, "bad_request");
 const badToken = () => new Refusal(401, "bad_token");
 const notQa = () => new Refusal(403, "not_qa");
+const codeMissing = () => new Refusal(409, "code_missing");
+const codeExpired = () => new Refusal(410, "code_expired");
 const unavailable = () => new Refusal(503, "unavailable");
+
+function robloxFailed(url, status, body) {
+  const why = `${body?.error ?? body?.code ?? ""} ${body?.message ?? body?.errors?.[0]?.message ?? ""}`.trim().slice(0, 300);
+  console.warn("qa-gate: Roblox failed", new URL(url).pathname, status, why);
+  return new Refusal(502, "roblox_unavailable");
+}
 
 function json(status, body) {
   return new Response(body === null ? null : JSON.stringify(body), {
@@ -60,9 +75,15 @@ export function fromB64url(s) {
 async function robloxJson(url, init) {
   try {
     const r = await fetch(url, init);
-    return { status: r.status, ok: r.ok, body: r.ok ? await r.json() : await r.json().catch(() => null) };
-  } catch {
-    throw unavailable();
+    if (r.ok) return { status: r.status, ok: true, body: await r.json() };
+    const raw = await r.text().catch(() => "");
+    try {
+      return { status: r.status, ok: false, body: JSON.parse(raw) };
+    } catch {
+      return { status: r.status, ok: false, body: { message: `${r.headers.get("content-type") ?? "no type"}: ${raw}` } };
+    }
+  } catch (e) {
+    throw robloxFailed(url, "no answer", { error: e?.name });
   }
 }
 
@@ -81,7 +102,7 @@ async function robloxKey(kid, now) {
   if (!stale && jwks.keys.has(kid)) return jwks.keys.get(kid);
   if (!stale && now - jwks.at < JWKS_REFETCH_MS) throw badToken();
   const r = await robloxJson(CERTS_URL);
-  if (!r.ok) throw unavailable();
+  if (!r.ok) throw robloxFailed(CERTS_URL, r.status, r.body);
   const keys = new Map();
   for (const k of r.body.keys ?? []) {
     if (k.kty !== "EC" || k.crv !== "P-256" || typeof k.kid !== "string") continue;
@@ -121,11 +142,33 @@ export async function verifyIdToken(idToken, env, nonce, now) {
 }
 
 async function membership(env, user) {
+  try {
+    return await cloudMembership(env, user);
+  } catch {
+    return publicMembership(env, user);
+  }
+}
+
+async function publicMembership(env, user) {
+  const url = `https://groups.roblox.com/v2/users/${user}/groups/roles`;
+  const r = await robloxJson(url);
+  if (!r.ok) throw robloxFailed(url, r.status, r.body);
+  return (r.body.data ?? []).some((g) => String(g.group?.id) === env.GROUP_ID && String(g.role?.id) === env.QA_ROLE_ID);
+}
+
+async function cloudUser(env, user) {
+  const url = `https://apis.roblox.com/cloud/v2/users/${user}`;
+  const r = await robloxJson(url, { headers: { "x-api-key": env.ROBLOX_API_KEY } });
+  if (!r.ok) throw robloxFailed(url, r.status, r.body);
+  const { name, about } = r.body ?? {};
+  return { name: typeof name === "string" && name ? name.slice(0, 64) : user, about: typeof about === "string" ? about : "" };
+}
+
+async function cloudMembership(env, user) {
   const filter = encodeURIComponent(`user == 'users/${user}'`);
-  const r = await robloxJson(`https://apis.roblox.com/cloud/v2/groups/${env.GROUP_ID}/memberships?maxPageSize=10&filter=${filter}`, {
-    headers: { "x-api-key": env.ROBLOX_API_KEY },
-  });
-  if (!r.ok) throw unavailable();
+  const url = `https://apis.roblox.com/cloud/v2/groups/${env.GROUP_ID}/memberships?maxPageSize=10&filter=${filter}`;
+  const r = await robloxJson(url, { headers: { "x-api-key": env.ROBLOX_API_KEY } });
+  if (!r.ok) throw robloxFailed(url, r.status, r.body);
   const want = `groups/${env.GROUP_ID}/roles/${env.QA_ROLE_ID}`;
   return (r.body.groupMemberships ?? []).some((m) => m.user === `users/${user}` && [...(m.roles ?? []), m.role].includes(want));
 }
@@ -162,7 +205,7 @@ async function exchange(env, code, verifier) {
     console.warn("qa-gate: Roblox refused the code", r.status, String(r.body?.error ?? "").slice(0, 64));
     throw new Refusal(400, "bad_code");
   }
-  if (!r.ok) throw unavailable();
+  if (!r.ok) throw robloxFailed(TOKEN_URL, r.status, r.body);
   return r.body;
 }
 
@@ -223,24 +266,72 @@ export function limitKey(ip) {
   return `${groups.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, "")).join(":")}::/64`;
 }
 
-async function login(request, env, store, ctx, now) {
-  const { mine, all } = await store.hit(limitKey(request.headers.get("cf-connecting-ip") ?? "unknown"), now, LOGIN_WINDOW_MS);
+async function clientIp(request, env) {
+  const key = request.headers.get("x-roalt-gateway");
+  const forwarded = request.headers.get("x-roalt-client-ip");
+  if (env.GATEWAY_KEY && key && forwarded && (await sha256hex(key)) === (await sha256hex(env.GATEWAY_KEY))) return forwarded;
+  return request.headers.get("cf-connecting-ip") ?? "unknown";
+}
+
+async function limitLogins(request, env, store, now) {
+  const { mine, all } = await store.hit(limitKey(await clientIp(request, env)), now, LOGIN_WINDOW_MS);
   if (mine > LOGINS_PER_WINDOW || all > ALL_LOGINS_PER_WINDOW) throw new Refusal(429, "rate_limited");
-  let body;
+}
+
+async function readBody(request) {
   try {
-    body = await request.json();
+    return (await request.json()) ?? {};
   } catch {
     throw badRequest();
   }
-  const { code, verifier, nonce, install } = body ?? {};
+}
+
+const randomToken = () => b64url(crypto.getRandomValues(new Uint8Array(32)));
+
+async function openSession(env, store, { user, name }, install, now) {
+  if (!(await isQa(env, store, user, now))) throw notQa();
+  const token = randomToken();
+  await store.createSession(await sha256hex(token), user, name, install, now);
+  return json(200, { token, user: { id: user, name } });
+}
+
+async function login(request, env, store, ctx, now) {
+  await limitLogins(request, env, store, now);
+  const { code, verifier, nonce, install } = await readBody(request);
   if (!fits(CODE, code) || !fits(VERIFIER, verifier) || !fits(NONCE, nonce) || !fits(UUID, install)) throw badRequest();
   const tokens = await exchange(env, code, verifier);
   if (typeof tokens?.refresh_token === "string") ctx.waitUntil(revoke(env, tokens.refresh_token));
-  const { user, name } = await verifyIdToken(tokens?.id_token, env, nonce, now);
+  return openSession(env, store, await verifyIdToken(tokens?.id_token, env, nonce, now), install, now);
+}
+
+async function startCode(request, env, store, now) {
+  await limitLogins(request, env, store, now);
+  const { user, install } = await readBody(request);
+  if (!fits(USER_ID, user) || !fits(UUID, install)) throw badRequest();
   if (!(await isQa(env, store, user, now))) throw notQa();
-  const token = b64url(crypto.getRandomValues(new Uint8Array(32)));
-  await store.createSession(await sha256hex(token), user, name, install, now);
-  return json(200, { token, user: { id: user, name } });
+  const { name } = await cloudUser(env, user);
+  const words = Array.from(crypto.getRandomValues(new Uint8Array(CODE_WORDS)), (b) => WORDS[b % WORDS.length]).join(" ");
+  const ticket = randomToken();
+  await store.createCode(await sha256hex(ticket), user, words, install, now);
+  return json(200, { ticket, code: words, user: { id: user, name } });
+}
+
+export function shows(about, words) {
+  return ` ${about.toLowerCase().replace(/[^a-z]+/g, " ")} `.includes(` ${words} `);
+}
+
+async function finishCode(request, env, store, now) {
+  await limitLogins(request, env, store, now);
+  const { ticket } = await readBody(request);
+  if (!fits(TOKEN, ticket)) throw badRequest();
+  const hash = await sha256hex(ticket);
+  const started = await store.code(hash, now, CODE_LASTS_MS);
+  if (!started) throw codeExpired();
+  const { name, about } = await cloudUser(env, started.user);
+  if (!shows(about, started.words)) throw codeMissing();
+  const opened = await openSession(env, store, { user: started.user, name }, started.install, now);
+  await store.endCode(hash);
+  return opened;
 }
 
 async function status(request, env, store, now) {
@@ -303,6 +394,8 @@ export async function handle(request, env, store, ctx, now) {
   const { pathname } = new URL(request.url);
   try {
     if (request.method === "POST" && pathname === "/v1/login") return await login(request, env, store, ctx, now);
+    if (request.method === "POST" && pathname === "/v1/code") return await startCode(request, env, store, now);
+    if (request.method === "POST" && pathname === "/v1/code/login") return await finishCode(request, env, store, now);
     if (request.method === "GET" && pathname === "/v1/status") return await status(request, env, store, now);
     if (request.method === "POST" && pathname === "/v1/logout") return await logout(request, store);
     const d = request.method === "GET" && DOWNLOAD.exec(pathname);

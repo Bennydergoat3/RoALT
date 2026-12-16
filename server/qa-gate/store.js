@@ -7,6 +7,7 @@ export class Store {
     sql.exec(`CREATE INDEX IF NOT EXISTS sessions_user ON sessions (user)`);
     sql.exec(`CREATE TABLE IF NOT EXISTS verdicts (user TEXT PRIMARY KEY, ok INTEGER NOT NULL, at INTEGER NOT NULL)`);
     sql.exec(`CREATE TABLE IF NOT EXISTS logins (ip TEXT NOT NULL, at INTEGER NOT NULL)`);
+    sql.exec(`CREATE TABLE IF NOT EXISTS codes (hash TEXT PRIMARY KEY, user TEXT NOT NULL, words TEXT NOT NULL, install TEXT NOT NULL, at INTEGER NOT NULL)`);
     sql.exec(`CREATE TABLE IF NOT EXISTS downloads (user TEXT NOT NULL, version TEXT NOT NULL, at INTEGER NOT NULL)`);
   }
 
@@ -18,6 +19,19 @@ export class Store {
     this.sql.exec(`DELETE FROM logins WHERE at <= ?`, now - windowMs);
     this.sql.exec(`INSERT INTO logins (ip, at) VALUES (?, ?)`, ip, now);
     return { mine: this.rows(`SELECT COUNT(*) AS n FROM logins WHERE ip = ?`, ip)[0].n, all: this.rows(`SELECT COUNT(*) AS n FROM logins`)[0].n };
+  }
+
+  createCode(hash, user, words, install, now) {
+    this.sql.exec(`INSERT INTO codes (hash, user, words, install, at) VALUES (?, ?, ?, ?, ?)`, hash, user, words, install, now);
+  }
+
+  code(hash, now, lastsMs) {
+    this.sql.exec(`DELETE FROM codes WHERE at <= ?`, now - lastsMs);
+    return this.rows(`SELECT user, words, install FROM codes WHERE hash = ?`, hash)[0] ?? null;
+  }
+
+  endCode(hash) {
+    this.sql.exec(`DELETE FROM codes WHERE hash = ?`, hash);
   }
 
   createSession(hash, user, name, install, now) {
@@ -58,4 +72,4 @@ export class Store {
   }
 }
 
-export const STORE_METHODS = ["hit", "createSession", "session", "endSession", "endUser", "verdict", "setVerdict", "logDownload"];
+export const STORE_METHODS = ["hit", "createCode", "code", "endCode", "createSession", "session", "endSession", "endUser", "verdict", "setVerdict", "logDownload"];

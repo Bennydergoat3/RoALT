@@ -1007,6 +1007,8 @@ fn main() {
             commands::self_update_check,
             commands::qa_status,
             commands::qa_sign_in,
+            commands::qa_code_start,
+            commands::qa_code_finish,
             commands::qa_sign_out,
             commands::qa_back_to_stable,
             commands::self_update_install,
