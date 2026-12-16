@@ -258,6 +258,7 @@ fn main_window(app: &AppHandle, data_dir: &Path, skip_splash: bool, seasonal: bo
         .inner_size(splash::DEFAULT.0, splash::DEFAULT.1)
         .visible(false)
         .background_color(bg)
+        .general_autofill_enabled(false)
         .on_navigation(in_app);
     #[cfg(windows)]
     {

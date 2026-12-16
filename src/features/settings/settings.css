@@ -16,8 +16,8 @@
     display: grid;
     gap: 8px;
     max-height: calc(100vh - var(--titlebar-h) - var(--page-pt) - 16px);
-    margin: -2px;
-    padding: 2px;
+    margin: -4px;
+    padding: 4px;
     overflow: auto;
     scrollbar-width: thin;
   }
