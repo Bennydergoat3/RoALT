@@ -37,6 +37,10 @@ logs() {
   done
 }
 
+free_semaphore() {
+  python3 -c "import ctypes; print('semaphore removed:', ctypes.CDLL(None).sem_unlink(b'/RobloxPlayerUniq') == 0)"
+}
+
 round() {
   name="$1"
   first="$2"
@@ -48,6 +52,7 @@ round() {
   sleep 25
   echo "first alone: $(kill -0 $one 2>/dev/null && echo running || echo gone)"
   state
+  [ "${4:-}" = free ] && free_semaphore
   HOME="$second" "$player" -protocolString "$(link 222000222)" >"$out/$name-2.txt" 2>&1 &
   two=$!
   sleep 40
@@ -66,7 +71,12 @@ round() {
 }
 
 round shared "$HOME" "$HOME"
+round shared-freed "$HOME" "$HOME" free
+round separate-freed "$work/home-c" "$work/home-d" free
 round separate "$work/home-a" "$work/home-b"
+cp "$HOME"/Library/Logs/Roblox/*_Player_*_last.log "$out/"
+cp "$HOME"/Library/Roblox/GlobalBasicSettings_13.xml "$out/" 2>/dev/null
+find "$HOME/Library/Roblox" -maxdepth 2 | head -n 40
 echo "=== crash reports"
 ls "$HOME/Library/Logs/DiagnosticReports" 2>/dev/null
 for report in "$HOME"/Library/Logs/DiagnosticReports/Roblox*.ips; do

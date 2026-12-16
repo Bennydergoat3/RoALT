@@ -186,7 +186,7 @@ export function PublicNetworkRow() {
   );
 }
 
-function MacPermissionsList() {
+export function MacPermissionsList() {
   const qc = useQueryClient();
   const perms = useMacPermissions();
   const [busy, setBusy] = useState<"screenRecording" | "accessibility" | null>(null);
