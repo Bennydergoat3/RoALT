@@ -903,8 +903,10 @@ To roll back, push a revert commit. A run of a commit older than the latest rele
 ## 📜 Disclaimer
 
 RoALT is an independent project, not affiliated with or endorsed by Roblox Corporation. Use it only
-with accounts you own. Roblox doesn't officially support running several clients at once and may
+with accounts you own. I, inspectsoftware/iso, the creator of RoALT, am not responsible for any harm caused by the use of this software. Roblox doesn't officially support running several clients at once and may
 change how its client behaves at any time.
+
+Attribution required: If your project uses RoALT, whether it's built on top of it or includes any of its code, you must credit RoALT clearly, for example in your README, credits page, or documentation.
 
 <div align="center">
 <br>
