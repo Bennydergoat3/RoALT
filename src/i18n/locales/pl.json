@@ -2788,7 +2788,7 @@
   "settings.relayIsOfficial": "Przekaźnik RoALT",
   "settings.relayIsCustom": "Własny przekaźnik",
   "settings.goal.build": "Twórz z RoALT",
-  "settings.goal.buildSay": "Agenci AI, API dla deweloperów i własny przekaźnik.",
+  "settings.goal.buildSay": "Agenci AI i własny przekaźnik.",
   "remote.ownRelay": "Używasz własnego przekaźnika: {host}",
   "remote.ownRelayChange": "Zmień",
   "remote.codeOnly": "Otwórz swój panel Remote i wpisz:",

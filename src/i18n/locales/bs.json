@@ -2788,7 +2788,7 @@
   "settings.relayIsOfficial": "RoALT-ov relej",
   "settings.relayIsCustom": "Tvoj relej",
   "settings.goal.build": "Gradi na RoALT-u",
-  "settings.goal.buildSay": "AI agenti, API za programere i tvoj relej.",
+  "settings.goal.buildSay": "AI agenti i tvoj relej.",
   "remote.ownRelay": "Koristiš svoj relej: {host}",
   "remote.ownRelayChange": "Promijeni",
   "remote.codeOnly": "Otvori svoju Remote kontrolnu tablu i unesi:",

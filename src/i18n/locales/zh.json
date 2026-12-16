@@ -2632,7 +2632,7 @@
   "settings.relayIsOfficial": "RoALT 的中继",
   "settings.relayIsCustom": "你自己的中继",
   "settings.goal.build": "基于 RoALT 构建",
-  "settings.goal.buildSay": "AI 代理、开发者 API 和你自己的中继。",
+  "settings.goal.buildSay": "AI 代理和你自己的中继。",
   "remote.ownRelay": "正在使用自己的中继：{host}",
   "remote.ownRelayChange": "更改",
   "remote.codeOnly": "打开你自己的 Remote 控制面板并输入：",

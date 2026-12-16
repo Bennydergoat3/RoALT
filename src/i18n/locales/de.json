@@ -2710,7 +2710,7 @@
   "settings.relayIsOfficial": "RoALTs Relay",
   "settings.relayIsCustom": "Dein eigenes Relay",
   "settings.goal.build": "Auf RoALT aufbauen",
-  "settings.goal.buildSay": "KI-Agenten, die Entwickler-API und dein eigenes Relay.",
+  "settings.goal.buildSay": "KI-Agenten und dein eigenes Relay.",
   "remote.ownRelay": "Eigenes Relay aktiv: {host}",
   "remote.ownRelayChange": "Ändern",
   "remote.codeOnly": "Öffne dein eigenes Remote-Dashboard und gib ein:",

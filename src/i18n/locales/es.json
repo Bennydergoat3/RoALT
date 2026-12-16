@@ -2710,7 +2710,7 @@
   "settings.relayIsOfficial": "Relé de RoALT",
   "settings.relayIsCustom": "Tu propio relé",
   "settings.goal.build": "Crear con RoALT",
-  "settings.goal.buildSay": "Agentes de IA, la API para desarrolladores y tu propio relé.",
+  "settings.goal.buildSay": "Agentes de IA y tu propio relé.",
   "remote.ownRelay": "Usando tu propio relé: {host}",
   "remote.ownRelayChange": "Cambiar",
   "remote.codeOnly": "Abre tu propio panel de Remote e introduce:",

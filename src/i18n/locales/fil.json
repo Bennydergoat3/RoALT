@@ -2710,7 +2710,7 @@
   "settings.relayIsOfficial": "Relay ng RoALT",
   "settings.relayIsCustom": "Sarili mong relay",
   "settings.goal.build": "Bumuo gamit ang RoALT",
-  "settings.goal.buildSay": "Mga AI agent, ang developer API at sarili mong relay.",
+  "settings.goal.buildSay": "Mga AI agent at sarili mong relay.",
   "remote.ownRelay": "Gumagamit ng sarili mong relay: {host}",
   "remote.ownRelayChange": "Palitan",
   "remote.codeOnly": "Buksan ang sarili mong Remote dashboard at ilagay ang:",

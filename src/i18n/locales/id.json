@@ -2632,7 +2632,7 @@
   "settings.relayIsOfficial": "Relay RoALT",
   "settings.relayIsCustom": "Relay sendiri",
   "settings.goal.build": "Bangun di atas RoALT",
-  "settings.goal.buildSay": "Agen AI, API developer, dan relay milikmu sendiri.",
+  "settings.goal.buildSay": "Agen AI dan relay milikmu sendiri.",
   "remote.ownRelay": "Memakai relay sendiri: {host}",
   "remote.ownRelayChange": "Ubah",
   "remote.codeOnly": "Buka dasbor Remote milikmu dan masukkan:",

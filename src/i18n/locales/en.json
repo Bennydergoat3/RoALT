@@ -2710,7 +2710,7 @@
   "settings.relayIsOfficial": "RoALT's relay",
   "settings.relayIsCustom": "Your own relay",
   "settings.goal.build": "Build on RoALT",
-  "settings.goal.buildSay": "AI agents, the developer API and your own relay.",
+  "settings.goal.buildSay": "AI agents and your own relay.",
   "remote.ownRelay": "Using your own relay: {host}",
   "remote.ownRelayChange": "Change",
   "remote.codeOnly": "Open the Remote dashboard you run and enter:",

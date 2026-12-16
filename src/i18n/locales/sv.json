@@ -2710,7 +2710,7 @@
   "settings.relayIsOfficial": "RoALT:s relä",
   "settings.relayIsCustom": "Eget relä",
   "settings.goal.build": "Bygg på RoALT",
-  "settings.goal.buildSay": "AI-agenter, utvecklar-API:t och ditt eget relä.",
+  "settings.goal.buildSay": "AI-agenter och ditt eget relä.",
   "remote.ownRelay": "Använder eget relä: {host}",
   "remote.ownRelayChange": "Ändra",
   "remote.codeOnly": "Öppna din egen Remote-panel och ange:",

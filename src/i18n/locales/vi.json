@@ -2632,7 +2632,7 @@
   "settings.relayIsOfficial": "Máy chuyển tiếp của RoALT",
   "settings.relayIsCustom": "Máy chuyển tiếp riêng",
   "settings.goal.build": "Xây dựng trên RoALT",
-  "settings.goal.buildSay": "Tác tử AI, API cho nhà phát triển và máy chuyển tiếp riêng.",
+  "settings.goal.buildSay": "Tác tử AI và máy chuyển tiếp riêng.",
   "remote.ownRelay": "Đang dùng máy chuyển tiếp riêng: {host}",
   "remote.ownRelayChange": "Đổi",
   "remote.codeOnly": "Mở bảng điều khiển Remote của bạn và nhập:",

@@ -2788,7 +2788,7 @@
   "settings.relayIsOfficial": "Ретранслятор RoALT",
   "settings.relayIsCustom": "Свой ретранслятор",
   "settings.goal.build": "Разработка на RoALT",
-  "settings.goal.buildSay": "ИИ-агенты, API для разработчиков и свой ретранслятор.",
+  "settings.goal.buildSay": "ИИ-агенты и свой ретранслятор.",
   "remote.ownRelay": "Используется свой ретранслятор: {host}",
   "remote.ownRelayChange": "Изменить",
   "remote.codeOnly": "Откройте свою панель Remote и введите:",

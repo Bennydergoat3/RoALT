@@ -3022,7 +3022,7 @@
   "settings.relayIsOfficial": "مُرحّل RoALT",
   "settings.relayIsCustom": "مُرحّلك الخاص",
   "settings.goal.build": "ابنِ على RoALT",
-  "settings.goal.buildSay": "وكلاء الذكاء الاصطناعي وواجهة API للمطوّرين ومُرحّلك الخاص.",
+  "settings.goal.buildSay": "وكلاء الذكاء الاصطناعي ومُرحّلك الخاص.",
   "remote.ownRelay": "تستخدم مُرحّلك الخاص: {host}",
   "remote.ownRelayChange": "تغيير",
   "remote.codeOnly": "افتح لوحة Remote الخاصة بك وأدخل:",

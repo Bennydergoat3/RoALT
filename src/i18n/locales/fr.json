@@ -2710,7 +2710,7 @@
   "settings.relayIsOfficial": "Relais de RoALT",
   "settings.relayIsCustom": "Votre propre relais",
   "settings.goal.build": "Créer avec RoALT",
-  "settings.goal.buildSay": "Agents IA, l'API développeur et votre propre relais.",
+  "settings.goal.buildSay": "Agents IA et votre propre relais.",
   "remote.ownRelay": "Relais personnel utilisé : {host}",
   "remote.ownRelayChange": "Modifier",
   "remote.codeOnly": "Ouvrez votre tableau de bord Remote et saisissez :",

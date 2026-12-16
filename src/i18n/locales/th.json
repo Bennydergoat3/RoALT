@@ -2632,7 +2632,7 @@
   "settings.relayIsOfficial": "รีเลย์ของ RoALT",
   "settings.relayIsCustom": "รีเลย์ของคุณเอง",
   "settings.goal.build": "สร้างบน RoALT",
-  "settings.goal.buildSay": "เอเจนต์ AI, API สำหรับนักพัฒนา และรีเลย์ของคุณเอง",
+  "settings.goal.buildSay": "เอเจนต์ AI และรีเลย์ของคุณเอง",
   "remote.ownRelay": "กำลังใช้รีเลย์ของคุณเอง: {host}",
   "remote.ownRelayChange": "เปลี่ยน",
   "remote.codeOnly": "เปิดแดชบอร์ด Remote ของคุณแล้วป้อน:",

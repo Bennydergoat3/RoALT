@@ -2710,7 +2710,7 @@
   "settings.relayIsOfficial": "RoALT'ın aktarıcısı",
   "settings.relayIsCustom": "Kendi aktarıcın",
   "settings.goal.build": "RoALT üzerine kur",
-  "settings.goal.buildSay": "Yapay zekâ ajanları, geliştirici API'si ve kendi aktarıcın.",
+  "settings.goal.buildSay": "Yapay zekâ ajanları ve kendi aktarıcın.",
   "remote.ownRelay": "Kendi aktarıcın kullanılıyor: {host}",
   "remote.ownRelayChange": "Değiştir",
   "remote.codeOnly": "Kendi Remote panelini aç ve gir:",

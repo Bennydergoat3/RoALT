@@ -214,7 +214,6 @@ const SETTINGS_ENTRIES: readonly Entry[] = [
     id: "mcp", place: developer, label: "settings.mcp", hint: "settings.mcpShort", more: "settings.mcpHint", field: "mcpAccess",
     control: CUSTOM, risk: "remoteInput", aliases: ["mcp", "ai", "agent", "claude", "cursor", "llm", "bot"],
   },
-  { id: "devApi", place: developer, label: "settings.devApi", hint: "settings.devApiShort", more: "settings.devApiHint", control: ACTION, aliases: ["api", "developer", "key", "bench", "portal", "docs"] },
   {
     id: "relay", place: developer, label: "settings.relay", hint: "settings.relayShort", more: "settings.relayHint", control: CUSTOM, invalidates: ["remote"],
     aliases: ["relay", "self-host", "server", "wss", "websocket", "custom"],

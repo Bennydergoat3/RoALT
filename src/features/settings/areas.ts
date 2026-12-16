@@ -16,7 +16,6 @@ export const AREAS: readonly AreaDef[] = [
     groups: [
       { label: "performance.presets", ids: ["presets", "maxAlts", "balanced", "defaults"], panel: "presets" },
       { label: "performance.bench.title", ids: ["bench"], panel: "bench" },
-      { label: "performance.capacity.title", ids: ["capacity"], panel: "capacity" },
       { label: "performance.os.title", ids: ["osChecks"], panel: "windows" },
       { label: "performance.fineTune", ids: ["fpsCap", "lowGraphics", "lighterRendering", "customFlags", "gpu", "minimize", "tinyOnLaunch", "mute"] },
       { label: "performance.section.cpuMemory", ids: ["tuner", "adaptive", "fairCap", "loadShield", "spread", "trim", "memThrottle", "memRestart", "memPressureClose"] },
@@ -53,7 +52,7 @@ export const AREAS: readonly AreaDef[] = [
     groups: [{ ids: ["encryption", "masterPassword", "recoveryCode", "autoLock", "lockOnSessionLock", "clipboard", "signInWatch", "refreshSessions", "lockPurchases", "publicNetworks", "macPermissions", "streamer", "vaultActivity"] }],
   },
   { id: "remote", label: "settings.section.remote", icon: "globe", groups: [{ ids: ["remoteDashboard"], panel: "remote" }] },
-  { id: "developer", label: "settings.section.developer", icon: "terminal", groups: [{ ids: ["mcp", "devApi", "relay"] }] },
+  { id: "developer", label: "settings.section.developer", icon: "terminal", groups: [{ ids: ["mcp", "relay"] }] },
   { id: "data", label: "settings.section.data", icon: "database", groups: [{ ids: ["dataFolder", "backup", "config", "autoBackup", "cache", "cleanLogs", "browserData"] }] },
   { id: "about", label: "settings.section.about", icon: "info", groups: [{ ids: ["selfUpdate", "releaseChannel", "onlineCount", "news", "showSponsor", "rolimons", "verifyCopy", "requests", "version", "replayTour", "support"] }] },
   {

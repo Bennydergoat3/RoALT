@@ -2632,7 +2632,7 @@
   "settings.relayIsOfficial": "RoALT のリレー",
   "settings.relayIsCustom": "自分のリレー",
   "settings.goal.build": "RoALT で開発する",
-  "settings.goal.buildSay": "AI エージェント、開発者向け API、自分のリレー。",
+  "settings.goal.buildSay": "AI エージェント、自分のリレー。",
   "remote.ownRelay": "自分のリレーを使用中: {host}",
   "remote.ownRelayChange": "変更",
   "remote.codeOnly": "自分の Remote ダッシュボードを開いて次を入力：",

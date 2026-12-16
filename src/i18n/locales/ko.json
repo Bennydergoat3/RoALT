@@ -2632,7 +2632,7 @@
   "settings.relayIsOfficial": "RoALT 릴레이",
   "settings.relayIsCustom": "내 릴레이",
   "settings.goal.build": "RoALT로 만들기",
-  "settings.goal.buildSay": "AI 에이전트, 개발자 API, 내 릴레이.",
+  "settings.goal.buildSay": "AI 에이전트, 내 릴레이.",
   "remote.ownRelay": "내 릴레이 사용 중: {host}",
   "remote.ownRelayChange": "변경",
   "remote.codeOnly": "직접 운영하는 Remote 대시보드를 열고 입력하세요:",

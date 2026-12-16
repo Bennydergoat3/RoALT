@@ -41,7 +41,7 @@ const LISTED: readonly Goal[] = [
     start: [], tune: [], links: ["presence", "webhook", "ev.crash", "ev.disconnect", "statusSummary", "reportAt", "acct.discordMuted"],
   },
   { id: "keys", icon: "keyboard", title: "settings.goal.keys", say: "settings.goal.keysSay", start: ["keyToggle", "keyTile", "keyMinimize", "keyNextClient", "keyPrevClient"], tune: [], links: [], end: ["keys"] },
-  { id: "build", icon: "terminal", title: "settings.goal.build", say: "settings.goal.buildSay", start: ["mcp"], tune: ["devApi", "relay"], links: [] },
+  { id: "build", icon: "terminal", title: "settings.goal.build", say: "settings.goal.buildSay", start: ["mcp"], tune: ["relay"], links: [] },
   { id: "about", icon: "info", title: "settings.goal.about", say: "settings.goal.aboutSay", start: ["selfUpdate"], tune: ["releaseChannel", "onlineCount", "news", "showSponsor", "rolimons", "verifyCopy", "requests", "version", "replayTour", "support"], links: [] },
 ];
 
