@@ -1,7 +1,9 @@
 use std::fs::File;
 use std::io::{Read, Write};
 use std::path::Path;
-use std::process::{Command, Stdio};
+#[cfg(not(target_os = "linux"))]
+use std::process::Command;
+use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -193,6 +195,10 @@ pub fn pick(body: &[u8], current: &str) -> Result<Option<Release>> {
             })
     };
     let name = asset_name(&version);
+    if !cfg!(windows) && l.assets.iter().all(|a| a.name != name) {
+        log::info!("update: RoALT {version} has no build for this system");
+        return Ok(None);
+    }
     match (url(name.clone()), url(format!("{name}.sig"))) {
         (Some(exe), Some(sig)) => Ok(Some(Release { version, exe, sig })),
         _ => Err(failed(tr!("RoALT {version} is out, but without a signed installer. Get it from GitHub Releases.", version = version))),
@@ -529,6 +535,8 @@ fn idle(s: &App) -> Result<()> {
 async fn run_offer(s: &App, http: &reqwest::Client, offer: Offer, before_run: impl FnOnce() -> Result<()>) -> Result<()> {
     let (key, version) = (offer.key(), offer.version().to_owned());
     *lock(&s.self_update.available) = Some(version.clone());
+    #[cfg(not(windows))]
+    let target = replaceable(&version)?;
     let (bytes, sig) = match offer {
         Offer::Stable(release) => {
             let refused = || AppError::Invalid(tr!("The downloaded RoALT installer was not run: its signature file is malformed."));
@@ -574,9 +582,6 @@ async fn run_offer(s: &App, http: &reqwest::Client, offer: Offer, before_run: im
         if !status.success() || !new_app.is_dir() {
             return Err(AppError::Internal(tr!("Could not start RoALT's installer: {why}", why = "archive extraction failed")));
         }
-        let target = current_app_bundle().ok_or_else(|| {
-            AppError::Invalid(tr!("RoALT {version} is out, but without a signed installer. Get it from GitHub Releases.", version = version))
-        })?;
         let backup = target.with_extension("app.old");
         let _ = std::fs::remove_dir_all(&backup);
         std::fs::rename(&target, &backup).map_err(|e| AppError::Internal(tr!("Could not start RoALT's installer: {why}", why = e)))?;
@@ -586,8 +591,10 @@ async fn run_offer(s: &App, http: &reqwest::Client, offer: Offer, before_run: im
         }
         let _ = std::fs::remove_dir_all(&backup);
         let _ = Command::new("/usr/bin/open")
-            .args(["-n"])
+            .arg("-n")
             .arg(&target)
+            .arg("--args")
+            .args(crate::watchdog::after_this())
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -597,27 +604,52 @@ async fn run_offer(s: &App, http: &reqwest::Client, offer: Offer, before_run: im
     {
         use std::os::unix::fs::PermissionsExt;
         drop(pinned);
-        let target = std::env::var_os("APPIMAGE").filter(|v| !v.is_empty()).map(std::path::PathBuf::from).ok_or_else(|| {
-            AppError::Invalid(format!(
-                "RoALT {} is available. Update via your package manager (.deb/.rpm) or GitHub Releases.",
-                version
-            ))
-        })?;
         let parent = target.parent().ok_or_else(|| AppError::Internal("AppImage folder is unknown.".into()))?;
         let staged = parent.join(format!(".roalt-update-{}.AppImage", std::process::id()));
-        std::fs::copy(&file_path, &staged).map_err(|e| AppError::Internal(tr!("Could not start RoALT's installer: {why}", why = e)))?;
-        let _ = std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755));
-        std::fs::rename(&staged, &target).map_err(|e| {
-            let _ = std::fs::remove_file(&staged);
-            AppError::Internal(tr!("Could not start RoALT's installer: {why}", why = e))
-        })?;
-        let _ = Command::new(&target)
+        std::fs::copy(&file_path, &staged)
+            .and_then(|_| std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755)))
+            .and_then(|()| std::fs::rename(&staged, &target))
+            .map_err(|e| {
+                let _ = std::fs::remove_file(&staged);
+                AppError::Internal(tr!("Could not start RoALT's installer: {why}", why = e))
+            })?;
+        let _ = crate::platform::host_command(&target)
+            .args(crate::watchdog::after_this())
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn();
     }
     Ok(())
+}
+
+#[cfg(not(windows))]
+fn replaceable(version: &str) -> Result<std::path::PathBuf> {
+    #[cfg(target_os = "macos")]
+    let target = current_app_bundle();
+    #[cfg(target_os = "linux")]
+    let target = std::env::var_os("APPIMAGE").filter(|v| !v.is_empty()).map(std::path::PathBuf::from);
+    #[cfg(target_os = "macos")]
+    if target.as_deref().is_some_and(runs_from_download) {
+        return Err(AppError::Invalid(tr!("Move RoALT to your Applications folder, open it from there, then update again.")));
+    }
+    target
+        .filter(|t| t.parent().is_some_and(can_write))
+        .ok_or_else(|| AppError::Invalid(tr!("RoALT can't update this copy by itself. Get version {version} from GitHub Releases.", version = version)))
+}
+
+#[cfg(not(windows))]
+fn can_write(dir: &Path) -> bool {
+    let probe = dir.join(format!(".roalt-write-{}", std::process::id()));
+    let ok = File::create_new(&probe).is_ok();
+    let _ = std::fs::remove_file(&probe);
+    ok
+}
+
+// macOS runs a quarantined app that was never moved from a random read-only folder named AppTranslocation.
+#[cfg(target_os = "macos")]
+fn runs_from_download(app: &Path) -> bool {
+    app.starts_with("/Volumes") || app.components().any(|c| c.as_os_str() == "AppTranslocation")
 }
 
 #[cfg(target_os = "macos")]
@@ -753,8 +785,12 @@ mod tests {
         let recorded = fixture();
         assert_eq!(pick(&body(&recorded), "0.5.1").unwrap(), None, "same version");
         assert_eq!(pick(&body(&recorded), "0.6.0").unwrap(), None, "older");
-        let e = pick(&body(&recorded), "0.5.0").unwrap_err().to_string();
-        assert!(e.contains("without a signed installer"), "{e}");
+        if cfg!(windows) {
+            let e = pick(&body(&recorded), "0.5.0").unwrap_err().to_string();
+            assert!(e.contains("without a signed installer"), "{e}");
+        } else {
+            assert_eq!(pick(&body(&recorded), "0.5.0").unwrap(), None, "a release for another system only");
+        }
 
         let name = asset_name("0.5.1");
         let signed = with_sig(recorded);
@@ -783,9 +819,26 @@ mod tests {
         ] {
             let mut v = signed.clone();
             v["assets"][0][field] = value.into();
-            assert!(pick(&body(&v), "0.5.0").is_err(), "{field} = {value}");
+            assert!(!matches!(pick(&body(&v), "0.5.0"), Ok(Some(_))), "{field} = {value}");
         }
         assert!(pick(b"<html>", "0.5.0").is_err());
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn only_a_writable_folder_can_be_updated() {
+        let dir = TempDir::new(TEMP_PREFIX).unwrap();
+        assert!(can_write(&dir.0));
+        assert_eq!(std::fs::read_dir(&dir.0).unwrap().count(), 0, "the probe file is gone");
+        assert!(!can_write(&dir.0.join("missing")));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_copy_that_was_never_installed_is_recognised() {
+        assert!(runs_from_download(Path::new("/Volumes/RoALT/RoALT.app")));
+        assert!(runs_from_download(Path::new("/private/var/folders/x/T/AppTranslocation/0-1/d/RoALT.app")));
+        assert!(!runs_from_download(Path::new("/Applications/RoALT.app")));
     }
 
     #[test]

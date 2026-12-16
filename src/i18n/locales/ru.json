@@ -2864,5 +2864,8 @@
   "simple.tourAdvanced": "Включите, чтобы видеть все инструменты и настройки. Выключить можно в любой момент.",
   "simple.except_one": "Кроме {count} аккаунта",
   "simple.except_few": "Кроме {count} аккаунтов",
-  "simple.except_many": "Кроме {count} аккаунтов"
+  "simple.except_many": "Кроме {count} аккаунтов",
+  "settings.globalKeyHintWayland": "В Wayland работает, только пока впереди окно Roblox или другое окно X11. Пусто: нет.",
+  "settings.shutdownShortOwn": "RoALT выключит компьютер, когда время выйдет.",
+  "settings.shutdownHintOwn": "Не закрывайте RoALT: иначе выключение отменится. Приложения могут закрыться без вопросов, поэтому сначала сохраните работу."
 }

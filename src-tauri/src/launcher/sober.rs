@@ -2,11 +2,11 @@
 //! Sober itself allows one copy per data folder and holds a fixed local port.
 
 use std::collections::BTreeMap;
-use std::ffi::OsString;
-use std::os::unix::ffi::OsStringExt;
+use std::fs::File;
+use std::io::{Read, Seek};
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::sync::OnceLock;
+use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -26,6 +26,11 @@ const LOGS: [&str; 2] = ["data/sober/appData/logs", "data/sober/sober_logs"];
 const COPIES: &str = "roalt-copies.json";
 const FLAGS: &str = "roalt-flags.json";
 const CLOSING: Duration = Duration::from_secs(5);
+const CONNECTING: Duration = Duration::from_secs(5);
+const RESOLVER: &str = "/run/systemd/resolve/io.systemd.Resolve";
+// Holds Sober back until its network has a route. 100 steps outlast `CONNECTING`.
+const WAIT_FOR_NETWORK: &str =
+    r#"n=0; until [ "$(wc -l </proc/net/route)" -gt 1 ] || [ $n -ge 100 ]; do n=$((n+1)); sleep 0.1; done; exec "$0" "$@""#;
 
 fn profiles() -> Option<PathBuf> {
     Some(crate::data_dir().ok()?.0.join("sober-profiles"))
@@ -59,6 +64,7 @@ pub fn flatpak_scope(app_id: &str) -> Option<&'static str> {
 pub struct Prepared {
     pub command: Command,
     pub home: PathBuf,
+    pub own_network: bool,
     pub warning: Option<String>,
 }
 
@@ -73,7 +79,7 @@ pub fn prepare(ctx: &LinuxLaunch<'_>, flags: Map<String, Value>, link: &Secret) 
     if !until(CLOSING, || !homes_in_use().contains(&home)) {
         return Err(AppError::Invalid(tr!("This account's last Sober window is still open. Close it, then launch again.")));
     }
-    let own_network = own_network(ctx.multi_instance, !homes_in_use().is_empty(), can_isolate)?;
+    let own_network = own_network(ctx.multi_instance, !homes_in_use().is_empty(), has_pasta)?;
     let app = app_dir(&home);
     std::fs::create_dir_all(app.join("data/sober"))?;
     restrict_path(&home, true);
@@ -94,7 +100,7 @@ pub fn prepare(ctx: &LinuxLaunch<'_>, flags: Map<String, Value>, link: &Secret) 
     if std::env::var_os("XAUTHORITY").is_none() && authority.is_file() {
         command.env("XAUTHORITY", authority);
     }
-    Ok(Prepared { command, home, warning })
+    Ok(Prepared { command, home, own_network, warning })
 }
 
 fn flatpak_user_dir(home: &Path) -> PathBuf {
@@ -107,64 +113,144 @@ fn own_network(multi: bool, others: bool, can_isolate: impl FnOnce() -> bool) ->
         return if others { Err(AppError::Invalid(tr!("Another Sober window is open. Close it, or turn on multi-instance to run several accounts."))) } else { Ok(false) };
     }
     match (can_isolate(), others) {
-        (false, true) => Err(AppError::Invalid(tr!(
-            "Sober only lets one window run at a time unless each has its own network, and this PC can't give it one. Install {package} with your package manager, then launch again.",
-            package = "passt"
-        ))),
+        (false, true) => Err(no_network()),
         (own, _) => Ok(own),
     }
 }
 
-// pasta runs its command as user 0 of a new user namespace; the session bus only accepts the real user id.
-fn isolated() -> Vec<String> {
-    // SAFETY: both only read this process's own ids.
-    let (uid, gid) = unsafe { (libc::getuid(), libc::getgid()) };
-    ["pasta", "--config-net", "--quiet", "--", "unshare", "--user"]
-        .map(str::to_owned)
-        .into_iter()
-        .chain([format!("--map-user={uid}"), format!("--map-group={gid}"), "--".to_owned()])
-        .collect()
+fn no_network() -> AppError {
+    AppError::Invalid(tr!(
+        "Sober only lets one window run at a time unless each has its own network, and this PC can't give it one. Install {package} with your package manager, then launch again.",
+        package = "passt"
+    ))
 }
 
-fn can_isolate() -> bool {
-    static WORKS: OnceLock<()> = OnceLock::new();
-    if WORKS.get().is_some() {
-        return true;
+fn has_pasta() -> bool {
+    host_command("pasta").arg("--version").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
+}
+
+pub struct Network(Child);
+
+impl Drop for Network {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
     }
-    let line = isolated();
-    let done = host_command(&line[0]).args(&line[1..]).arg("true").stdin(Stdio::null()).stdout(Stdio::null()).output();
-    match done {
-        Ok(o) if o.status.success() => WORKS.set(()).is_ok() || WORKS.get().is_some(),
-        Ok(o) => {
-            log::warn!("Sober can't get its own network: {}", String::from_utf8_lossy(&o.stderr).trim());
-            false
-        }
-        Err(e) => {
-            log::warn!("Sober can't get its own network: pasta didn't start: {e}");
-            false
+}
+
+pub fn connect(launcher: u32) -> Result<Network> {
+    connect_to(launcher).map_err(|why| {
+        log::warn!("Sober can't get its own network: {why}");
+        no_network()
+    })
+}
+
+fn connect_to(launcher: u32) -> std::result::Result<Network, String> {
+    let mut inside = None;
+    until(CONNECTING, || {
+        inside = sandboxes().into_iter().find(|s| s.pid == launcher).and_then(|s| s.inside);
+        inside.is_some()
+    });
+    let inside = inside.ok_or("Flatpak didn't start its sandbox")?;
+    let net = format!("/proc/{inside}/ns/net");
+    let owner = File::open(&net).and_then(|n| owner_of(&n)).map_err(|e| format!("{net}: {e}"))?;
+    let local_dns = if uses_local_dns(&std::fs::read_to_string("/etc/resolv.conf").unwrap_or_default()) { "53" } else { "none" };
+    let mut errors = unnamed_file().map_err(|e| e.to_string())?;
+    let pasta = host_command("pasta")
+        .args(["--config-net", "--quiet", "--foreground", "-t", "none", "-u", "none", "-T", local_dns, "-U", local_dns, "--userns"])
+        .arg(format!("/proc/{}/fd/{}", std::process::id(), owner.as_raw_fd()))
+        .args(["--netns", &net])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(errors.try_clone().map_err(|e| e.to_string())?)
+        .spawn()
+        .map_err(|e| format!("pasta didn't start: {e}"))?;
+    let mut network = Network(pasta);
+    let routes = format!("/proc/{inside}/net/route");
+    let mut ended = false;
+    let connected = until(CONNECTING, || {
+        ended = !matches!(network.0.try_wait(), Ok(None));
+        ended || std::fs::read_to_string(&routes).is_ok_and(|r| r.lines().count() > 1)
+    });
+    if connected && !ended {
+        return Ok(network);
+    }
+    drop(network);
+    let mut why = String::new();
+    let _ = errors.rewind().and_then(|()| errors.read_to_string(&mut why));
+    Err(format!("pasta: {}", why.trim()))
+}
+
+fn unnamed_file() -> std::io::Result<File> {
+    let path = std::env::temp_dir().join(format!("roalt-pasta-{}", uuid::Uuid::new_v4()));
+    let file = File::options().read(true).write(true).create_new(true).open(&path)?;
+    std::fs::remove_file(path)?;
+    Ok(file)
+}
+
+// Flatpak puts the app in a second user namespace below the one that owns the network; pasta needs the owner.
+fn owner_of(net: &File) -> std::io::Result<OwnedFd> {
+    const NS_GET_USERNS: libc::Ioctl = 0xb701;
+    // SAFETY: the ioctl takes no argument; a result of 0 or more is a new descriptor that nothing else owns.
+    unsafe {
+        match libc::ioctl(net.as_raw_fd(), NS_GET_USERNS) {
+            fd if fd >= 0 => Ok(OwnedFd::from_raw_fd(fd)),
+            _ => Err(std::io::Error::last_os_error()),
         }
     }
+}
+
+// systemd-resolved answers on 127.0.0.53, which `RESOLVER` covers; only other local servers need port 53.
+fn uses_local_dns(resolv_conf: &str) -> bool {
+    resolv_conf.lines().filter_map(|l| l.trim().strip_prefix("nameserver")).any(|a| matches!(a.trim(), "127.0.0.1" | "::1"))
 }
 
 fn command_line(own_network: bool, scope: &str, x11: bool) -> Vec<String> {
-    let mut line = if own_network { isolated() } else { Vec::new() };
-    line.extend(["flatpak", "run", scope].map(str::to_owned));
+    let mut line = ["flatpak", "run", scope].map(str::to_owned).to_vec();
     if x11 {
         // Sober crashes with only one of the two socket options.
         line.extend(["--socket=x11", "--nosocket=wayland", "--env=SDL_VIDEODRIVER=x11"].map(str::to_owned));
     }
+    if own_network {
+        line.extend(["--unshare=network".to_owned(), format!("--filesystem={RESOLVER}"), "--command=sh".to_owned()]);
+    }
     line.push(APP_ID.to_owned());
+    if own_network {
+        line.extend(["-c", WAIT_FOR_NETWORK, "sober"].map(str::to_owned));
+    }
     line
 }
 
-fn home_of(pid: u32) -> Option<PathBuf> {
-    let env = std::fs::read(format!("/proc/{pid}/environ")).ok()?;
-    let home = env.split(|&b| b == 0).find_map(|v| v.strip_prefix(b"HOME="))?;
-    Some(PathBuf::from(OsString::from_vec(home.to_vec())))
+struct Sandbox {
+    pid: u32,
+    inside: Option<u32>,
+    data: PathBuf,
+}
+
+fn sandboxes() -> Vec<Sandbox> {
+    let runtime = std::env::var_os("XDG_RUNTIME_DIR").filter(|v| !v.is_empty()).map(PathBuf::from);
+    // SAFETY: only reads this process's own id.
+    let runtime = runtime.unwrap_or_else(|| PathBuf::from(format!("/run/user/{}", unsafe { libc::getuid() })));
+    let Ok(entries) = std::fs::read_dir(runtime.join(".flatpak")) else { return Vec::new() };
+    entries.flatten().filter_map(|e| sandbox(&e.path())).filter(|s| process::start_time(s.pid).is_some()).collect()
+}
+
+fn sandbox(dir: &Path) -> Option<Sandbox> {
+    let info = std::fs::read_to_string(dir.join("info")).ok()?;
+    let value = |key: &str| info.lines().find_map(|l| l.strip_prefix(key)?.strip_prefix('='));
+    if value("name") != Some(APP_ID) {
+        return None;
+    }
+    let bwrap: Option<Value> = std::fs::read(dir.join("bwrapinfo.json")).ok().and_then(|j| serde_json::from_slice(&j).ok());
+    Some(Sandbox {
+        pid: std::fs::read_to_string(dir.join("pid")).ok()?.trim().parse().ok()?,
+        inside: bwrap.and_then(|b| u32::try_from(b.get("child-pid")?.as_u64()?).ok()),
+        data: PathBuf::from(value("instance-path")?),
+    })
 }
 
 fn homes_in_use() -> Vec<PathBuf> {
-    process::roblox_processes().iter().filter_map(|p| home_of(p.pid)).collect()
+    sandboxes().into_iter().filter_map(|s| Some(s.data.parent()?.parent()?.parent()?.to_path_buf())).collect()
 }
 
 fn until(limit: Duration, mut done: impl FnMut() -> bool) -> bool {
@@ -331,9 +417,58 @@ mod tests {
     #[test]
     fn the_command_names_the_installation_and_both_sockets() {
         assert_eq!(command_line(false, "--user", false), ["flatpak", "run", "--user", APP_ID]);
-        let line = command_line(true, "--system", true).join(" ");
-        assert!(line.starts_with("pasta --config-net --quiet -- unshare --user --map-user="), "{line}");
-        assert!(line.ends_with("-- flatpak run --system --socket=x11 --nosocket=wayland --env=SDL_VIDEODRIVER=x11 org.vinegarhq.Sober"), "{line}");
+        let line = command_line(true, "--system", true);
+        let options = ["--socket=x11", "--nosocket=wayland", "--env=SDL_VIDEODRIVER=x11", "--unshare=network"];
+        assert_eq!(line[..3], ["flatpak", "run", "--system"]);
+        assert_eq!(line[3..7], options);
+        assert_eq!(line[8..], ["--command=sh", APP_ID, "-c", WAIT_FOR_NETWORK, "sober"]);
+    }
+
+    #[test]
+    fn reads_flatpaks_notes_about_a_running_sober() {
+        let dir = temp();
+        assert!(sandbox(&dir).is_none());
+        let info = |app: &str| format!("[Application]\nname={app}\n\n[Instance]\ninstance-path=/home/me/p/roalt_7/.var/app/{app}\n");
+        std::fs::write(dir.join("info"), info(APP_ID)).unwrap();
+        std::fs::write(dir.join("pid"), "4853").unwrap();
+        let s = sandbox(&dir).unwrap();
+        assert_eq!((s.pid, s.inside), (4853, None));
+        assert_eq!(s.data, app_dir(Path::new("/home/me/p/roalt_7")));
+        std::fs::write(dir.join("bwrapinfo.json"), "{\n    \"child-pid\": 4863,\n    \"net-namespace\": 4026532279\n}").unwrap();
+        assert_eq!(sandbox(&dir).unwrap().inside, Some(4863));
+        std::fs::write(dir.join("info"), info("org.gnome.Maps")).unwrap();
+        assert!(sandbox(&dir).is_none(), "another app");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn only_a_dns_server_on_this_pc_needs_its_port() {
+        assert!(uses_local_dns("# mine\nnameserver 127.0.0.1\n"));
+        assert!(uses_local_dns("nameserver 192.168.1.1\nnameserver ::1"));
+        assert!(!uses_local_dns("nameserver 127.0.0.53\noptions edns0"));
+        assert!(!uses_local_dns(""));
+    }
+
+    #[test]
+    #[ignore = "needs Flatpak, Sober, pasta and the internet"]
+    fn a_sandbox_with_its_own_network_reaches_roblox() {
+        let home = temp();
+        let real_home = home_dir().unwrap();
+        let mut line = command_line(true, flatpak_scope(APP_ID).unwrap(), false);
+        *line.last_mut().unwrap() = "curl".into();
+        for _ in 0..5 {
+            let mut curl = host_command(&line[0]);
+            curl.args(&line[1..]).args(["-sS", "-m", "20", "-o", "/dev/null", "-w", "%{http_code}", "https://www.roblox.com/"]);
+            curl.env("FLATPAK_USER_DIR", flatpak_user_dir(&real_home)).env("HOME", &home).stdout(Stdio::piped());
+            let curl = curl.spawn().unwrap();
+            let network = connect_to(curl.id()).unwrap();
+            assert!(homes_in_use().contains(&home));
+            let done = curl.wait_with_output().unwrap();
+            assert_eq!(String::from_utf8_lossy(&done.stdout), "200");
+            drop(network);
+        }
+        assert!(!homes_in_use().contains(&home));
+        std::fs::remove_dir_all(&home).unwrap();
     }
 
     #[test]

@@ -2706,5 +2706,8 @@
   "simple.tourRunning": "ดูว่าใครเล่นอยู่ แสดงหน้าต่างหรือปิดได้",
   "simple.tourSettings": "กราฟิก FPS เสียง และการเข้าร่วมใหม่ สำหรับทุกบัญชีหรือบัญชีเดียว",
   "simple.tourAdvanced": "เปิดเพื่อดูเครื่องมือและการตั้งค่าทั้งหมด ปิดได้ทุกเมื่อ",
-  "simple.except_other": "ยกเว้น {count} บัญชี"
+  "simple.except_other": "ยกเว้น {count} บัญชี",
+  "settings.globalKeyHintWayland": "บน Wayland ใช้ได้เฉพาะเมื่อหน้าต่าง Roblox หรือหน้าต่าง X11 อื่นอยู่ด้านหน้า เว้นว่าง: ไม่ใช้",
+  "settings.shutdownShortOwn": "RoALT จะปิดเครื่องเมื่อหมดเวลา",
+  "settings.shutdownHintOwn": "เปิด RoALT ทิ้งไว้ ถ้าปิดจะเป็นการยกเลิกการปิดเครื่อง แอปอาจปิดโดยไม่ถาม จึงควรบันทึกงานก่อน"
 }

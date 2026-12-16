@@ -2706,5 +2706,8 @@
   "simple.tourRunning": "プレイ中のアカウントを確認し、ウィンドウの表示や終了ができます。",
   "simple.tourSettings": "グラフィック、FPS、音、再参加を、全員または 1 つのアカウントごとに設定します。",
   "simple.tourAdvanced": "オンにするとすべてのツールと設定が表示されます。いつでもオフに戻せます。",
-  "simple.except_other": "{count} 件のアカウントを除く"
+  "simple.except_other": "{count} 件のアカウントを除く",
+  "settings.globalKeyHintWayland": "Wayland では、Roblox などの X11 ウィンドウが前面にあるときだけ使えます。空欄: なし。",
+  "settings.shutdownShortOwn": "時間になると RoALT がコンピューターをシャットダウンします。",
+  "settings.shutdownHintOwn": "RoALT を起動したままにしてください。閉じるとシャットダウンは取り消されます。アプリが確認なしで閉じることがあるため、先に作業を保存してください。"
 }

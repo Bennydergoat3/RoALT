@@ -568,5 +568,20 @@
   "Invalid relay URL.": "URL relay tidak valid.",
   "Relay URL must use wss:// (or ws://localhost for local testing).": "URL relay harus memakai wss:// (atau ws://localhost untuk uji lokal).",
   "A custom relay's URL must end in /ws/remote.": "URL relay sendiri harus diakhiri /ws/remote.",
-  "Play links on the Roblox website no longer open RoALT. Launches from RoALT use Aerozine.": "Tautan Main di situs Roblox tidak lagi membuka RoALT. Peluncuran dari RoALT memakai Aerozine."
+  "Play links on the Roblox website no longer open RoALT. Launches from RoALT use Aerozine.": "Tautan Main di situs Roblox tidak lagi membuka RoALT. Peluncuran dari RoALT memakai Aerozine.",
+  "macOS didn't let RoALT bring that client to the front.": "macOS tidak mengizinkan RoALT membawa klien itu ke depan.",
+  "macOS didn't let RoALT move that Roblox window.": "macOS tidak mengizinkan RoALT memindahkan jendela Roblox itu.",
+  "RoALT can't move Roblox windows yet. Allow RoALT in System Settings › Privacy & Security › Accessibility.": "RoALT belum bisa memindahkan jendela Roblox. Izinkan RoALT di Pengaturan Sistem › Privasi & Keamanan › Aksesibilitas.",
+  "Sober isn't installed. Install it from Flathub (org.vinegarhq.Sober), open it once, then try again.": "Sober belum terpasang. Pasang dari Flathub (org.vinegarhq.Sober), buka sekali, lalu coba lagi.",
+  "Open Sober once so it can download Roblox, then launch again.": "Buka Sober sekali agar bisa mengunduh Roblox, lalu luncurkan lagi.",
+  "This account's last Sober window is still open. Close it, then launch again.": "Jendela Sober terakhir akun ini masih terbuka. Tutup dulu, lalu luncurkan lagi.",
+  "Could not copy Roblox for this account: {why}": "Tidak dapat menyalin Roblox untuk akun ini: {why}",
+  "Another Sober window is open. Close it, or turn on multi-instance to run several accounts.": "Jendela Sober lain sedang terbuka. Tutup, atau aktifkan multi-instance untuk menjalankan beberapa akun.",
+  "Sober only lets one window run at a time unless each has its own network, and this PC can't give it one. Install {package} with your package manager, then launch again.": "Sober hanya mengizinkan satu jendela pada satu waktu kecuali masing-masing punya jaringan sendiri, dan PC ini tidak bisa menyediakannya. Pasang {package} dengan manajer paket Anda, lalu luncurkan lagi.",
+  "FFlags weren't applied: {why}": "FFlags tidak diterapkan: {why}",
+  "Sober's config.json is damaged.": "File config.json Sober rusak.",
+  "RoALT couldn't read its key from your system's keychain or keyring, so it can't open your accounts. Allow RoALT to use it, or unlock it.\n\nTry again?": "RoALT tidak dapat membaca kuncinya dari keychain atau keyring sistem Anda, jadi tidak bisa membuka akun Anda. Izinkan RoALT menggunakannya, atau buka kuncinya.\n\nCoba lagi?",
+  "RoALT needs its key to open your accounts. Nothing was changed.": "RoALT memerlukan kuncinya untuk membuka akun Anda. Tidak ada yang diubah.",
+  "Move RoALT to your Applications folder, open it from there, then update again.": "Pindahkan RoALT ke folder Aplikasi, buka dari sana, lalu perbarui lagi.",
+  "RoALT can't update this copy by itself. Get version {version} from GitHub Releases.": "RoALT tidak bisa memperbarui salinan ini sendiri. Unduh versi {version} dari GitHub Releases."
 }

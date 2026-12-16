@@ -568,5 +568,20 @@
   "Invalid relay URL.": "URL máy chuyển tiếp không hợp lệ.",
   "Relay URL must use wss:// (or ws://localhost for local testing).": "URL máy chuyển tiếp phải dùng wss:// (hoặc ws://localhost để thử cục bộ).",
   "A custom relay's URL must end in /ws/remote.": "URL của máy chuyển tiếp riêng phải kết thúc bằng /ws/remote.",
-  "Play links on the Roblox website no longer open RoALT. Launches from RoALT use Aerozine.": "Liên kết Chơi trên trang Roblox không còn mở RoALT. Các lần khởi chạy từ RoALT dùng Aerozine."
+  "Play links on the Roblox website no longer open RoALT. Launches from RoALT use Aerozine.": "Liên kết Chơi trên trang Roblox không còn mở RoALT. Các lần khởi chạy từ RoALT dùng Aerozine.",
+  "macOS didn't let RoALT bring that client to the front.": "macOS không cho RoALT đưa client đó lên trước.",
+  "macOS didn't let RoALT move that Roblox window.": "macOS không cho RoALT di chuyển cửa sổ Roblox đó.",
+  "RoALT can't move Roblox windows yet. Allow RoALT in System Settings › Privacy & Security › Accessibility.": "RoALT chưa thể di chuyển cửa sổ Roblox. Hãy cho phép RoALT trong Cài đặt hệ thống › Quyền riêng tư & Bảo mật › Trợ năng.",
+  "Sober isn't installed. Install it from Flathub (org.vinegarhq.Sober), open it once, then try again.": "Chưa cài Sober. Hãy cài từ Flathub (org.vinegarhq.Sober), mở một lần rồi thử lại.",
+  "Open Sober once so it can download Roblox, then launch again.": "Mở Sober một lần để nó tải Roblox, rồi khởi chạy lại.",
+  "This account's last Sober window is still open. Close it, then launch again.": "Cửa sổ Sober gần nhất của tài khoản này vẫn đang mở. Hãy đóng nó rồi khởi chạy lại.",
+  "Could not copy Roblox for this account: {why}": "Không thể sao chép Roblox cho tài khoản này: {why}",
+  "Another Sober window is open. Close it, or turn on multi-instance to run several accounts.": "Một cửa sổ Sober khác đang mở. Hãy đóng nó, hoặc bật Nhiều instance để chạy nhiều tài khoản.",
+  "Sober only lets one window run at a time unless each has its own network, and this PC can't give it one. Install {package} with your package manager, then launch again.": "Sober chỉ cho chạy một cửa sổ mỗi lần trừ khi mỗi cửa sổ có mạng riêng, và PC này không cấp được. Hãy cài {package} bằng trình quản lý gói rồi khởi chạy lại.",
+  "FFlags weren't applied: {why}": "FFlags chưa được áp dụng: {why}",
+  "Sober's config.json is damaged.": "Tệp config.json của Sober bị hỏng.",
+  "RoALT couldn't read its key from your system's keychain or keyring, so it can't open your accounts. Allow RoALT to use it, or unlock it.\n\nTry again?": "RoALT không đọc được khóa của mình từ chuỗi khóa của hệ thống nên không thể mở các tài khoản của bạn. Hãy cho phép RoALT dùng hoặc mở khóa nó.\n\nThử lại?",
+  "RoALT needs its key to open your accounts. Nothing was changed.": "RoALT cần khóa của mình để mở các tài khoản của bạn. Không có gì bị thay đổi.",
+  "Move RoALT to your Applications folder, open it from there, then update again.": "Hãy chuyển RoALT vào thư mục Ứng dụng, mở từ đó, rồi cập nhật lại.",
+  "RoALT can't update this copy by itself. Get version {version} from GitHub Releases.": "RoALT không thể tự cập nhật bản này. Hãy tải phiên bản {version} từ GitHub Releases."
 }

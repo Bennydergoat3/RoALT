@@ -585,5 +585,20 @@
   "Invalid relay URL.": "Hindi valid ang relay URL.",
   "Relay URL must use wss:// (or ws://localhost for local testing).": "Dapat gumamit ang relay URL ng wss:// (o ws://localhost para sa lokal na pagsubok).",
   "A custom relay's URL must end in /ws/remote.": "Dapat magtapos sa /ws/remote ang URL ng sarili mong relay.",
-  "Play links on the Roblox website no longer open RoALT. Launches from RoALT use Aerozine.": "Hindi na binubuksan ng mga Play link sa website ng Roblox ang RoALT. Ang mga paglunsad mula sa RoALT ay gumagamit ng Aerozine."
+  "Play links on the Roblox website no longer open RoALT. Launches from RoALT use Aerozine.": "Hindi na binubuksan ng mga Play link sa website ng Roblox ang RoALT. Ang mga paglunsad mula sa RoALT ay gumagamit ng Aerozine.",
+  "macOS didn't let RoALT bring that client to the front.": "Hindi pinayagan ng macOS ang RoALT na dalhin sa harap ang client na iyon.",
+  "macOS didn't let RoALT move that Roblox window.": "Hindi pinayagan ng macOS ang RoALT na ilipat ang Roblox window na iyon.",
+  "RoALT can't move Roblox windows yet. Allow RoALT in System Settings › Privacy & Security › Accessibility.": "Hindi pa mailipat ng RoALT ang mga Roblox window. Payagan ang RoALT sa System Settings › Privacy & Security › Accessibility.",
+  "Sober isn't installed. Install it from Flathub (org.vinegarhq.Sober), open it once, then try again.": "Hindi naka-install ang Sober. I-install ito mula sa Flathub (org.vinegarhq.Sober), buksan nang isang beses, saka subukan ulit.",
+  "Open Sober once so it can download Roblox, then launch again.": "Buksan nang isang beses ang Sober para ma-download nito ang Roblox, saka mag-launch ulit.",
+  "This account's last Sober window is still open. Close it, then launch again.": "Bukas pa ang huling Sober window ng account na ito. Isara ito, saka mag-launch ulit.",
+  "Could not copy Roblox for this account: {why}": "Hindi makopya ang Roblox para sa account na ito: {why}",
+  "Another Sober window is open. Close it, or turn on multi-instance to run several accounts.": "May ibang Sober window na bukas. Isara ito, o i-on ang multi-instance para magpatakbo ng ilang account.",
+  "Sober only lets one window run at a time unless each has its own network, and this PC can't give it one. Install {package} with your package manager, then launch again.": "Isang window lang sa bawat pagkakataon ang pinapayagan ng Sober maliban kung may sariling network ang bawat isa, at hindi ito maibigay ng PC na ito. I-install ang {package} gamit ang package manager mo, saka mag-launch ulit.",
+  "FFlags weren't applied: {why}": "Hindi na-apply ang FFlags: {why}",
+  "Sober's config.json is damaged.": "Sira ang config.json ng Sober.",
+  "RoALT couldn't read its key from your system's keychain or keyring, so it can't open your accounts. Allow RoALT to use it, or unlock it.\n\nTry again?": "Hindi mabasa ng RoALT ang key nito mula sa keychain o keyring ng system mo, kaya hindi nito mabuksan ang mga account mo. Payagan ang RoALT na gamitin ito, o i-unlock ito.\n\nSubukan ulit?",
+  "RoALT needs its key to open your accounts. Nothing was changed.": "Kailangan ng RoALT ang key nito para mabuksan ang mga account mo. Walang binago.",
+  "Move RoALT to your Applications folder, open it from there, then update again.": "Ilipat ang RoALT sa Applications folder mo, buksan ito mula roon, saka mag-update ulit.",
+  "RoALT can't update this copy by itself. Get version {version} from GitHub Releases.": "Hindi ma-update ng RoALT ang kopyang ito nang mag-isa. Kunin ang version {version} sa GitHub Releases."
 }

@@ -2864,5 +2864,8 @@
   "simple.tourAdvanced": "Włącz, aby zobaczyć wszystkie narzędzia i ustawienia. Możesz to wyłączyć w każdej chwili.",
   "simple.except_one": "Oprócz {count} konta",
   "simple.except_few": "Oprócz {count} kont",
-  "simple.except_many": "Oprócz {count} kont"
+  "simple.except_many": "Oprócz {count} kont",
+  "settings.globalKeyHintWayland": "W Wayland działa tylko wtedy, gdy na wierzchu jest okno Roblox lub inne okno X11. Puste: brak.",
+  "settings.shutdownShortOwn": "RoALT wyłączy komputer, gdy czas minie.",
+  "settings.shutdownHintOwn": "Zostaw RoALT włączony: zamknięcie go anuluje wyłączenie. Aplikacje mogą zamknąć się bez pytania, więc najpierw zapisz pracę."
 }

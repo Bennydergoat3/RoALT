@@ -568,5 +568,20 @@
   "Invalid relay URL.": "릴레이 URL이 올바르지 않습니다.",
   "Relay URL must use wss:// (or ws://localhost for local testing).": "릴레이 URL은 wss://를 써야 합니다(로컬 테스트는 ws://localhost).",
   "A custom relay's URL must end in /ws/remote.": "직접 운영하는 릴레이 URL은 /ws/remote로 끝나야 합니다.",
-  "Play links on the Roblox website no longer open RoALT. Launches from RoALT use Aerozine.": "이제 Roblox 웹사이트의 플레이 링크는 RoALT를 열지 않습니다. RoALT에서의 실행은 Aerozine을 사용합니다."
+  "Play links on the Roblox website no longer open RoALT. Launches from RoALT use Aerozine.": "이제 Roblox 웹사이트의 플레이 링크는 RoALT를 열지 않습니다. RoALT에서의 실행은 Aerozine을 사용합니다.",
+  "macOS didn't let RoALT bring that client to the front.": "macOS가 RoALT에서 해당 클라이언트를 앞으로 가져오는 것을 허용하지 않았어요.",
+  "macOS didn't let RoALT move that Roblox window.": "macOS가 RoALT에서 해당 Roblox 창을 옮기는 것을 허용하지 않았어요.",
+  "RoALT can't move Roblox windows yet. Allow RoALT in System Settings › Privacy & Security › Accessibility.": "RoALT가 아직 Roblox 창을 옮길 수 없어요. 시스템 설정 › 개인정보 보호 및 보안 › 손쉬운 사용에서 RoALT를 허용하세요.",
+  "Sober isn't installed. Install it from Flathub (org.vinegarhq.Sober), open it once, then try again.": "Sober가 설치되어 있지 않아요. Flathub(org.vinegarhq.Sober)에서 설치하고 한 번 연 다음 다시 시도하세요.",
+  "Open Sober once so it can download Roblox, then launch again.": "Sober를 한 번 열어 Roblox를 다운로드하게 한 다음 다시 실행하세요.",
+  "This account's last Sober window is still open. Close it, then launch again.": "이 계정의 이전 Sober 창이 아직 열려 있어요. 닫은 다음 다시 실행하세요.",
+  "Could not copy Roblox for this account: {why}": "이 계정용 Roblox를 복사할 수 없어요: {why}",
+  "Another Sober window is open. Close it, or turn on multi-instance to run several accounts.": "다른 Sober 창이 열려 있어요. 닫거나, 여러 계정을 실행하려면 다중 인스턴스를 켜세요.",
+  "Sober only lets one window run at a time unless each has its own network, and this PC can't give it one. Install {package} with your package manager, then launch again.": "Sober는 창마다 자체 네트워크가 없으면 한 번에 창 하나만 실행할 수 있는데, 이 PC에서는 네트워크를 따로 줄 수 없어요. 패키지 관리자로 {package}을(를) 설치한 다음 다시 실행하세요.",
+  "FFlags weren't applied: {why}": "FFlags가 적용되지 않았어요: {why}",
+  "Sober's config.json is damaged.": "Sober의 config.json이 손상되었어요.",
+  "RoALT couldn't read its key from your system's keychain or keyring, so it can't open your accounts. Allow RoALT to use it, or unlock it.\n\nTry again?": "RoALT가 시스템의 키체인 또는 키링에서 키를 읽지 못해 계정을 열 수 없어요. RoALT가 사용하도록 허용하거나 잠금을 해제하세요.\n\n다시 시도할까요?",
+  "RoALT needs its key to open your accounts. Nothing was changed.": "계정을 열려면 RoALT의 키가 필요해요. 변경된 것은 없어요.",
+  "Move RoALT to your Applications folder, open it from there, then update again.": "RoALT를 응용 프로그램 폴더로 옮기고 거기서 연 다음 다시 업데이트하세요.",
+  "RoALT can't update this copy by itself. Get version {version} from GitHub Releases.": "RoALT가 이 사본을 스스로 업데이트할 수 없어요. GitHub Releases에서 {version} 버전을 받으세요."
 }

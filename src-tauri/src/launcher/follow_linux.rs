@@ -9,6 +9,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
+use super::sober::Network;
 use crate::instances::{logwatch, process};
 
 const STEP: Duration = Duration::from_millis(500);
@@ -59,14 +60,17 @@ impl ClientLog {
         writeln!(File::create(&self.log)?, "[RoALT] web launch, websiteBTId is {}", self.browser_tracker_id)
     }
 
-    pub fn follow(mut self, mut child: Child, started: u64) {
+    pub fn follow(mut self, mut child: Child, started: u64, network: Option<Network>) {
         self.client = (child.id(), started);
         let note = self.log.with_extension(FOLLOWED);
         let saved = serde_json::to_vec(&self).map_err(std::io::Error::from).and_then(|j| std::fs::write(&note, j));
         if let Err(e) = saved {
             log::debug!("client {}: its log won't be followed after a restart: {e}", child.id());
         }
-        self.spawn(move || !matches!(child.try_wait(), Ok(None)));
+        self.spawn(move || {
+            let _connected = &network;
+            !matches!(child.try_wait(), Ok(None))
+        });
     }
 
     fn spawn(mut self, mut ended: impl FnMut() -> bool + Send + 'static) {

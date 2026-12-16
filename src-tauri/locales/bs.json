@@ -602,5 +602,20 @@
   "Invalid relay URL.": "Neispravan URL releja.",
   "Relay URL must use wss:// (or ws://localhost for local testing).": "URL releja mora koristiti wss:// (ili ws://localhost za lokalno testiranje).",
   "A custom relay's URL must end in /ws/remote.": "URL vlastitog releja mora završavati s /ws/remote.",
-  "Play links on the Roblox website no longer open RoALT. Launches from RoALT use Aerozine.": "Linkovi za igru na Roblox web stranici više ne otvaraju RoALT. Pokretanja iz RoALT-a koriste Aerozine."
+  "Play links on the Roblox website no longer open RoALT. Launches from RoALT use Aerozine.": "Linkovi za igru na Roblox web stranici više ne otvaraju RoALT. Pokretanja iz RoALT-a koriste Aerozine.",
+  "macOS didn't let RoALT bring that client to the front.": "macOS nije dozvolio RoALT-u da taj klijent dovede u prvi plan.",
+  "macOS didn't let RoALT move that Roblox window.": "macOS nije dozvolio RoALT-u da pomjeri taj Roblox prozor.",
+  "RoALT can't move Roblox windows yet. Allow RoALT in System Settings › Privacy & Security › Accessibility.": "RoALT još ne može pomjerati Roblox prozore. Dozvolite RoALT u Postavke sistema › Privatnost i sigurnost › Pristupačnost.",
+  "Sober isn't installed. Install it from Flathub (org.vinegarhq.Sober), open it once, then try again.": "Sober nije instaliran. Instalirajte ga s Flathuba (org.vinegarhq.Sober), otvorite ga jednom, pa pokušajte ponovo.",
+  "Open Sober once so it can download Roblox, then launch again.": "Otvorite Sober jednom da preuzme Roblox, pa pokrenite ponovo.",
+  "This account's last Sober window is still open. Close it, then launch again.": "Posljednji Sober prozor ovog računa je još otvoren. Zatvorite ga, pa pokrenite ponovo.",
+  "Could not copy Roblox for this account: {why}": "Roblox se nije mogao kopirati za ovaj račun: {why}",
+  "Another Sober window is open. Close it, or turn on multi-instance to run several accounts.": "Otvoren je drugi Sober prozor. Zatvorite ga ili uključite više instanci da pokrenete više računa.",
+  "Sober only lets one window run at a time unless each has its own network, and this PC can't give it one. Install {package} with your package manager, then launch again.": "Sober dozvoljava samo jedan prozor istovremeno, osim ako svaki ima vlastitu mrežu, a ovaj računar mu je ne može dati. Instalirajte {package} pomoću upravitelja paketa, pa pokrenite ponovo.",
+  "FFlags weren't applied: {why}": "FFlags nisu primijenjeni: {why}",
+  "Sober's config.json is damaged.": "Soberov config.json je oštećen.",
+  "RoALT couldn't read its key from your system's keychain or keyring, so it can't open your accounts. Allow RoALT to use it, or unlock it.\n\nTry again?": "RoALT nije mogao pročitati svoj ključ iz sistemskog spremišta ključeva, pa ne može otvoriti vaše račune. Dozvolite RoALT-u da ga koristi ili ga otključajte.\n\nPokušati ponovo?",
+  "RoALT needs its key to open your accounts. Nothing was changed.": "RoALT-u treba njegov ključ da otvori vaše račune. Ništa nije promijenjeno.",
+  "Move RoALT to your Applications folder, open it from there, then update again.": "Premjestite RoALT u folder Aplikacije, otvorite ga odatle, pa ponovo ažurirajte.",
+  "RoALT can't update this copy by itself. Get version {version} from GitHub Releases.": "RoALT ne može sam ažurirati ovu kopiju. Preuzmite verziju {version} s GitHub Releases."
 }

@@ -2706,5 +2706,8 @@
   "simple.tourRunning": "Lihat siapa yang bermain, tampilkan jendela, atau tutup.",
   "simple.tourSettings": "Grafis, FPS, suara, dan gabung ulang, untuk semua atau satu akun.",
   "simple.tourAdvanced": "Aktifkan untuk melihat semua alat dan pengaturan. Anda bisa mematikannya kapan saja.",
-  "simple.except_other": "Kecuali {count} akun"
+  "simple.except_other": "Kecuali {count} akun",
+  "settings.globalKeyHintWayland": "Di Wayland hanya berfungsi saat jendela Roblox atau jendela X11 lain ada di depan. Kosong: tidak ada.",
+  "settings.shutdownShortOwn": "RoALT mematikan komputer saat waktunya habis.",
+  "settings.shutdownHintOwn": "Biarkan RoALT tetap berjalan: menutupnya membatalkan pematian. Aplikasi mungkin ditutup tanpa bertanya, jadi simpan pekerjaan Anda dulu."
 }

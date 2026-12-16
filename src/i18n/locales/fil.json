@@ -2785,5 +2785,8 @@
   "simple.tourSettings": "Graphics, FPS, tunog at muling pagsali, para sa lahat o isang account.",
   "simple.tourAdvanced": "I-on ito para makita ang lahat ng tool at setting. Puwede mo itong i-off kahit kailan.",
   "simple.except_one": "Maliban sa {count} account",
-  "simple.except_other": "Maliban sa {count} account"
+  "simple.except_other": "Maliban sa {count} account",
+  "settings.globalKeyHintWayland": "Sa Wayland, gumagana lang ito habang nasa harap ang Roblox o ibang X11 window. Blangko: wala.",
+  "settings.shutdownShortOwn": "Isa-shut down ng RoALT ang computer pag naubos ang oras.",
+  "settings.shutdownHintOwn": "Panatilihing bukas ang RoALT: makakansela ang shutdown kapag isinara ito. Puwedeng magsara ang mga app nang walang tanong, kaya i-save muna ang trabaho mo."
 }

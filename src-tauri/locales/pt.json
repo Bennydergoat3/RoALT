@@ -585,5 +585,20 @@
   "Invalid relay URL.": "URL de relay inválida.",
   "Relay URL must use wss:// (or ws://localhost for local testing).": "A URL do relay precisa usar wss:// (ou ws://localhost para testes locais).",
   "A custom relay's URL must end in /ws/remote.": "A URL de um relay próprio precisa terminar em /ws/remote.",
-  "Play links on the Roblox website no longer open RoALT. Launches from RoALT use Aerozine.": "Os links de Jogar no site do Roblox não abrem mais o RoALT. Os inícios pelo RoALT usam o Aerozine."
+  "Play links on the Roblox website no longer open RoALT. Launches from RoALT use Aerozine.": "Os links de Jogar no site do Roblox não abrem mais o RoALT. Os inícios pelo RoALT usam o Aerozine.",
+  "macOS didn't let RoALT bring that client to the front.": "O macOS não deixou o RoALT trazer esse cliente para a frente.",
+  "macOS didn't let RoALT move that Roblox window.": "O macOS não deixou o RoALT mover essa janela do Roblox.",
+  "RoALT can't move Roblox windows yet. Allow RoALT in System Settings › Privacy & Security › Accessibility.": "O RoALT ainda não pode mover janelas do Roblox. Permita o RoALT em Ajustes do Sistema › Privacidade e Segurança › Acessibilidade.",
+  "Sober isn't installed. Install it from Flathub (org.vinegarhq.Sober), open it once, then try again.": "O Sober não está instalado. Instale pelo Flathub (org.vinegarhq.Sober), abra uma vez e tente de novo.",
+  "Open Sober once so it can download Roblox, then launch again.": "Abra o Sober uma vez para ele baixar o Roblox e inicie de novo.",
+  "This account's last Sober window is still open. Close it, then launch again.": "A última janela do Sober desta conta ainda está aberta. Feche-a e inicie de novo.",
+  "Could not copy Roblox for this account: {why}": "Não foi possível copiar o Roblox para esta conta: {why}",
+  "Another Sober window is open. Close it, or turn on multi-instance to run several accounts.": "Outra janela do Sober está aberta. Feche-a ou ligue as múltiplas instâncias para usar várias contas.",
+  "Sober only lets one window run at a time unless each has its own network, and this PC can't give it one. Install {package} with your package manager, then launch again.": "O Sober só permite uma janela por vez, a menos que cada uma tenha a própria rede, e este PC não consegue fornecer uma. Instale {package} com seu gerenciador de pacotes e inicie de novo.",
+  "FFlags weren't applied: {why}": "Os FFlags não foram aplicados: {why}",
+  "Sober's config.json is damaged.": "O config.json do Sober está danificado.",
+  "RoALT couldn't read its key from your system's keychain or keyring, so it can't open your accounts. Allow RoALT to use it, or unlock it.\n\nTry again?": "O RoALT não conseguiu ler a chave dele no chaveiro do sistema, então não pode abrir suas contas. Permita que o RoALT use o chaveiro ou desbloqueie-o.\n\nTentar de novo?",
+  "RoALT needs its key to open your accounts. Nothing was changed.": "O RoALT precisa da chave dele para abrir suas contas. Nada foi alterado.",
+  "Move RoALT to your Applications folder, open it from there, then update again.": "Mova o RoALT para a pasta Aplicativos, abra-o de lá e atualize de novo.",
+  "RoALT can't update this copy by itself. Get version {version} from GitHub Releases.": "O RoALT não consegue atualizar esta cópia sozinho. Baixe a versão {version} no GitHub Releases."
 }

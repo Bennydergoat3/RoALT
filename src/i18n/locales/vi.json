@@ -2706,5 +2706,8 @@
   "simple.tourRunning": "Xem ai đang chơi, hiện cửa sổ hoặc đóng lại.",
   "simple.tourSettings": "Đồ họa, FPS, âm thanh và vào lại, cho tất cả hoặc một tài khoản.",
   "simple.tourAdvanced": "Bật để thấy mọi công cụ và cài đặt. Bạn có thể tắt bất cứ lúc nào.",
-  "simple.except_other": "Trừ {count} tài khoản"
+  "simple.except_other": "Trừ {count} tài khoản",
+  "settings.globalKeyHintWayland": "Trên Wayland, tổ hợp này chỉ hoạt động khi cửa sổ Roblox hoặc một cửa sổ X11 khác ở phía trước. Để trống: không dùng.",
+  "settings.shutdownShortOwn": "RoALT tắt máy khi hết giờ.",
+  "settings.shutdownHintOwn": "Hãy để RoALT chạy: đóng nó sẽ hủy việc tắt máy. Ứng dụng có thể đóng mà không hỏi, nên hãy lưu công việc trước."
 }

@@ -2785,5 +2785,8 @@
   "simple.tourSettings": "Grafik, FPS, ljud och återanslutning, för alla eller ett konto.",
   "simple.tourAdvanced": "Slå på det för att se alla verktyg och inställningar. Du kan slå av det när du vill.",
   "simple.except_one": "Utom {count} konto",
-  "simple.except_other": "Utom {count} konton"
+  "simple.except_other": "Utom {count} konton",
+  "settings.globalKeyHintWayland": "På Wayland fungerar den bara när ett Roblox-fönster eller ett annat X11-fönster ligger överst. Tom: ingen.",
+  "settings.shutdownShortOwn": "RoALT stänger av datorn när tiden är ute.",
+  "settings.shutdownHintOwn": "Låt RoALT vara igång: om du stänger det avbryts avstängningen. Appar kan stängas utan att fråga, så spara ditt arbete först."
 }

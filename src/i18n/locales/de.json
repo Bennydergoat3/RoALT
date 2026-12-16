@@ -2785,5 +2785,8 @@
   "simple.tourSettings": "Grafik, FPS, Ton und Wiederbeitritt, für alle oder ein einzelnes Konto.",
   "simple.tourAdvanced": "Schalte das ein, um alle Werkzeuge und Einstellungen zu sehen. Du kannst es jederzeit wieder ausschalten.",
   "simple.except_one": "Außer {count} Konto",
-  "simple.except_other": "Außer {count} Konten"
+  "simple.except_other": "Außer {count} Konten",
+  "settings.globalKeyHintWayland": "Unter Wayland funktioniert sie nur, solange ein Roblox- oder anderes X11-Fenster vorn ist. Leer: keine.",
+  "settings.shutdownShortOwn": "RoALT fährt den Computer herunter, wenn die Zeit um ist.",
+  "settings.shutdownHintOwn": "Lass RoALT laufen: Wenn du es schließt, wird das Herunterfahren abgebrochen. Apps können ohne Rückfrage schließen, speichere also vorher deine Arbeit."
 }

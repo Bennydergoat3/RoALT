@@ -264,7 +264,7 @@ fn restart(app: &AppHandle) -> bool {
     }
     match crate::platform::self_exe() {
         Ok(exe) => {
-            if let Err(e) = std::process::Command::new(exe).args([AFTER_ARG, &std::process::id().to_string(), TRAY_ARG]).spawn() {
+            if let Err(e) = std::process::Command::new(exe).args(after_this()).arg(TRAY_ARG).spawn() {
                 log::error!("watchdog: could not start RoALT again: {e}");
             }
         }
@@ -306,6 +306,10 @@ fn remove_tray_icon() {
 
 #[cfg(not(windows))]
 fn remove_tray_icon() {}
+
+pub fn after_this() -> [String; 2] {
+    [AFTER_ARG.into(), std::process::id().to_string()]
+}
 
 pub fn wait_for_previous() {
     let mut args = std::env::args().skip_while(|a| a != AFTER_ARG).skip(1);

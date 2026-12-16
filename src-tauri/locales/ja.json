@@ -568,5 +568,20 @@
   "Invalid relay URL.": "リレーの URL が無効です。",
   "Relay URL must use wss:// (or ws://localhost for local testing).": "リレーの URL は wss:// を使ってください（ローカルでのテストには ws://localhost）。",
   "A custom relay's URL must end in /ws/remote.": "自分のリレーの URL は /ws/remote で終わる必要があります。",
-  "Play links on the Roblox website no longer open RoALT. Launches from RoALT use Aerozine.": "Roblox サイトのプレイリンクで RoALT は開かなくなりました。RoALT からの起動には Aerozine を使います。"
+  "Play links on the Roblox website no longer open RoALT. Launches from RoALT use Aerozine.": "Roblox サイトのプレイリンクで RoALT は開かなくなりました。RoALT からの起動には Aerozine を使います。",
+  "macOS didn't let RoALT bring that client to the front.": "macOS により、RoALT はそのクライアントを前面に表示できませんでした。",
+  "macOS didn't let RoALT move that Roblox window.": "macOS により、RoALT はその Roblox ウィンドウを移動できませんでした。",
+  "RoALT can't move Roblox windows yet. Allow RoALT in System Settings › Privacy & Security › Accessibility.": "RoALT はまだ Roblox のウィンドウを移動できません。「システム設定」›「プライバシーとセキュリティ」›「アクセシビリティ」で RoALT を許可してください。",
+  "Sober isn't installed. Install it from Flathub (org.vinegarhq.Sober), open it once, then try again.": "Sober がインストールされていません。Flathub (org.vinegarhq.Sober) からインストールし、一度開いてからもう一度お試しください。",
+  "Open Sober once so it can download Roblox, then launch again.": "Sober を一度開いて Roblox をダウンロードさせてから、もう一度起動してください。",
+  "This account's last Sober window is still open. Close it, then launch again.": "このアカウントの前回の Sober ウィンドウがまだ開いています。閉じてからもう一度起動してください。",
+  "Could not copy Roblox for this account: {why}": "このアカウント用に Roblox をコピーできませんでした: {why}",
+  "Another Sober window is open. Close it, or turn on multi-instance to run several accounts.": "別の Sober ウィンドウが開いています。閉じるか、複数のアカウントを使うにはマルチインスタンスをオンにしてください。",
+  "Sober only lets one window run at a time unless each has its own network, and this PC can't give it one. Install {package} with your package manager, then launch again.": "Sober は、ウィンドウごとに専用のネットワークがない限り、同時に 1 つしか起動できません。この PC では専用のネットワークを用意できません。パッケージマネージャーで {package} をインストールしてから、もう一度起動してください。",
+  "FFlags weren't applied: {why}": "FFlags は適用されませんでした: {why}",
+  "Sober's config.json is damaged.": "Sober の config.json が破損しています。",
+  "RoALT couldn't read its key from your system's keychain or keyring, so it can't open your accounts. Allow RoALT to use it, or unlock it.\n\nTry again?": "システムのキーチェーンまたはキーリングから RoALT のキーを読み取れなかったため、アカウントを開けません。RoALT に使用を許可するか、ロックを解除してください。\n\nもう一度試しますか?",
+  "RoALT needs its key to open your accounts. Nothing was changed.": "アカウントを開くには RoALT のキーが必要です。何も変更されていません。",
+  "Move RoALT to your Applications folder, open it from there, then update again.": "RoALT を「アプリケーション」フォルダに移動し、そこから開いてもう一度更新してください。",
+  "RoALT can't update this copy by itself. Get version {version} from GitHub Releases.": "RoALT はこのコピーを自動で更新できません。バージョン {version} を GitHub Releases から入手してください。"
 }

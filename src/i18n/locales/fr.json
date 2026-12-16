@@ -2785,5 +2785,8 @@
   "simple.tourSettings": "Graphismes, FPS, son et reconnexion, pour tous ou un seul compte.",
   "simple.tourAdvanced": "Active-le pour voir tous les outils et paramètres. Tu peux le désactiver quand tu veux.",
   "simple.except_one": "Sauf {count} compte",
-  "simple.except_other": "Sauf {count} comptes"
+  "simple.except_other": "Sauf {count} comptes",
+  "settings.globalKeyHintWayland": "Sous Wayland, elle ne fonctionne que si une fenêtre Roblox ou une autre fenêtre X11 est au premier plan. Vide : aucune.",
+  "settings.shutdownShortOwn": "RoALT éteint l'ordinateur à la fin du décompte.",
+  "settings.shutdownHintOwn": "Laisse RoALT ouvert : le fermer annule l'arrêt. Les applis peuvent se fermer sans demander, alors enregistre ton travail avant."
 }

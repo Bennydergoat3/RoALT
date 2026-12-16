@@ -3101,5 +3101,8 @@
   "simple.except_two": "باستثناء حسابين ({count})",
   "simple.except_few": "باستثناء {count} حسابات",
   "simple.except_many": "باستثناء {count} حسابًا",
-  "simple.except_other": "باستثناء {count} حساب"
+  "simple.except_other": "باستثناء {count} حساب",
+  "settings.globalKeyHintWayland": "على Wayland تعمل فقط عندما تكون نافذة Roblox أو نافذة X11 أخرى في المقدمة. فارغ: لا شيء.",
+  "settings.shutdownShortOwn": "يوقف RoALT تشغيل الكمبيوتر عند انتهاء الوقت.",
+  "settings.shutdownHintOwn": "أبقِ RoALT قيد التشغيل: إغلاقه يلغي إيقاف التشغيل. قد تُغلق التطبيقات دون سؤال، فاحفظ عملك أولًا."
 }

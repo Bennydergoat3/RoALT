@@ -2864,5 +2864,8 @@
   "simple.tourAdvanced": "Uključite ovo da vidite sve alate i postavke. Možete ga isključiti kad god želite.",
   "simple.except_one": "Osim {count} računa",
   "simple.except_few": "Osim {count} računa",
-  "simple.except_other": "Osim {count} računa"
+  "simple.except_other": "Osim {count} računa",
+  "settings.globalKeyHintWayland": "Na Waylandu radi samo dok je Roblox ili drugi X11 prozor u prvom planu. Prazno: nijedna.",
+  "settings.shutdownShortOwn": "RoALT gasi računar kad vrijeme istekne.",
+  "settings.shutdownHintOwn": "Ostavite RoALT pokrenut: njegovo zatvaranje otkazuje gašenje. Aplikacije se mogu zatvoriti bez pitanja, zato prvo sačuvajte rad."
 }

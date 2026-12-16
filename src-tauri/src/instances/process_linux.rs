@@ -73,10 +73,11 @@ pub fn exe_name(pid: u32) -> Option<String> {
             return Some(trimmed.to_owned());
         }
     }
-    std::fs::read_to_string(format!("/proc/{pid}/comm"))
-        .ok()
-        .map(|s| s.trim().to_owned())
-        .filter(|s| !s.is_empty())
+    comm(pid)
+}
+
+fn comm(pid: u32) -> Option<String> {
+    std::fs::read_to_string(format!("/proc/{pid}/comm")).ok().map(|s| s.trim().to_owned()).filter(|s| !s.is_empty())
 }
 
 pub fn start_time(pid: u32) -> Option<u64> {
@@ -110,17 +111,31 @@ pub fn client_under(launcher: u32) -> Option<ProcInfo> {
     clients(Some(launcher)).into_iter().max_by_key(|p| p.start_time)
 }
 
-// Sober's launcher stays open as the parent of the process that runs the game.
-fn clients(under: Option<u32>) -> Vec<ProcInfo> {
-    let parents: HashMap<u32, u32> = list_pids().into_iter().filter_map(|pid| Some((pid, parse_stat(pid)?.ppid))).collect();
-    let found: Vec<u32> = parents.keys().copied().filter(|&pid| is_client_proc(pid)).collect();
-    innermost(&parents, &found, under).into_iter().filter_map(|pid| Some(ProcInfo { pid, start_time: start_time(pid)? })).collect()
+type Parents = HashMap<u32, u32>;
+
+fn above(parents: &Parents, pid: u32) -> impl Iterator<Item = u32> {
+    std::iter::successors(parents.get(&pid).copied(), |p| parents.get(p).copied()).take(parents.len())
 }
 
-fn innermost(parents: &HashMap<u32, u32>, clients: &[u32], under: Option<u32>) -> Vec<u32> {
-    let above = |pid: u32| std::iter::successors(parents.get(&pid).copied(), |p| parents.get(p).copied()).take(parents.len());
-    let outer: HashSet<u32> = clients.iter().flat_map(|&pid| above(pid)).collect();
-    clients.iter().copied().filter(|pid| !outer.contains(pid) && under.is_none_or(|root| above(*pid).any(|p| p == root))).collect()
+// Sober stays open as the parent of its helpers and of the process that runs the game, which calls itself "Main".
+fn clients(under: Option<u32>) -> Vec<ProcInfo> {
+    let parents: Parents = list_pids().into_iter().filter_map(|pid| Some((pid, parse_stat(pid)?.ppid))).collect();
+    let (direct, launchers): (HashSet<u32>, HashSet<u32>) =
+        parents.keys().copied().filter(|&pid| is_client_proc(pid)).partition(|&pid| exe_name(pid).is_some_and(|n| n.eq_ignore_ascii_case("cordial-run")));
+    let engines = parents.keys().copied().filter(|&pid| {
+        direct.contains(&pid) || (above(&parents, pid).any(|p| launchers.contains(&p)) && comm(pid).is_some_and(|c| c == "Main"))
+    });
+    let engines = engines.collect();
+    games(&parents, &launchers, &engines, under).into_iter().filter_map(|pid| Some(ProcInfo { pid, start_time: start_time(pid)? })).collect()
+}
+
+fn games(parents: &Parents, launchers: &HashSet<u32>, engines: &HashSet<u32>, under: Option<u32>) -> Vec<u32> {
+    let outermost = |set: &HashSet<u32>| -> Vec<u32> { set.iter().copied().filter(|&pid| !above(parents, pid).any(|p| set.contains(&p))).collect() };
+    let mut games = outermost(engines);
+    let started: HashSet<u32> = games.iter().flat_map(|&pid| above(parents, pid)).collect();
+    games.extend(outermost(launchers).into_iter().filter(|pid| !started.contains(pid)));
+    games.retain(|&pid| under.is_none_or(|root| above(parents, pid).any(|p| p == root)));
+    games
 }
 
 pub fn roblox_and_studio_pids() -> Option<HashSet<u32>> {
@@ -197,6 +212,11 @@ pub fn unreadable_client(_pid: u32) -> bool {
     false
 }
 
+// Sober would report a crash if only the game below it ended.
+fn launcher_of(pid: u32) -> u32 {
+    std::iter::successors(parse_stat(pid).map(|s| s.ppid), |&p| parse_stat(p).map(|s| s.ppid)).filter(|&p| is_client_proc(p)).last().unwrap_or(pid)
+}
+
 pub fn close(pid: u32, expected: Option<u64>, force: bool, grace: Duration) -> Result<()> {
     let same = || -> bool {
         match (start_time(pid), expected) {
@@ -208,7 +228,8 @@ pub fn close(pid: u32, expected: Option<u64>, force: bool, grace: Duration) -> R
     if !same() {
         return Ok(());
     }
-    let kids: Vec<u32> = descendants(pid).into_iter().map(|p| p.pid).collect();
+    let launcher = launcher_of(pid);
+    let kids: Vec<u32> = descendants(launcher).into_iter().map(|p| p.pid).chain([launcher]).filter(|&p| p != pid).collect();
     if !force {
         // SAFETY: sends SIGTERM to target PID verified above (and its children).
         unsafe {
@@ -267,12 +288,31 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_client_is_the_innermost_process_below_its_launcher() {
-        let parents = HashMap::from([(10, 1), (11, 10), (12, 11), (13, 12), (20, 1), (21, 20)]);
-        let clients = [12, 13, 21];
-        assert_eq!(innermost(&parents, &clients, None), [13, 21]);
-        assert_eq!(innermost(&parents, &clients, Some(10)), [13]);
-        assert_eq!(innermost(&parents, &clients, Some(13)), [0u32; 0]);
+    fn a_client_is_the_game_process_or_else_its_launcher() {
+        let (bwrap, sober, helper, game, below_game) = (10, 11, 12, 13, 14);
+        let (other_bwrap, other_sober, other_helper) = (20, 21, 22);
+        let parents = HashMap::from([
+            (bwrap, 1),
+            (sober, bwrap),
+            (helper, sober),
+            (game, sober),
+            (below_game, game),
+            (other_bwrap, 1),
+            (other_sober, other_bwrap),
+            (other_helper, other_sober),
+        ]);
+        let launchers = HashSet::from([sober, helper, other_sober, other_helper]);
+        let find = |engines: &[u32], under| {
+            let mut found = games(&parents, &launchers, &engines.iter().copied().collect(), under);
+            found.sort();
+            found
+        };
+        assert_eq!(find(&[], None), [sober, other_sober], "still starting");
+        assert_eq!(find(&[game, below_game], None), [game, other_sober]);
+        assert_eq!(find(&[game], Some(bwrap)), [game]);
+        assert_eq!(find(&[game], Some(sober)), [game]);
+        assert_eq!(find(&[], Some(sober)), [0u32; 0]);
+        assert_eq!(find(&[game], Some(game)), [0u32; 0]);
     }
 
     #[test]

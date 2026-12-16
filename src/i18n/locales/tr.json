@@ -2785,5 +2785,8 @@
   "simple.tourSettings": "Grafik, FPS, ses ve yeniden katılma; herkes veya tek hesap için.",
   "simple.tourAdvanced": "Tüm araçları ve ayarları görmek için açın. İstediğiniz zaman kapatabilirsiniz.",
   "simple.except_one": "{count} hesap hariç",
-  "simple.except_other": "{count} hesap hariç"
+  "simple.except_other": "{count} hesap hariç",
+  "settings.globalKeyHintWayland": "Wayland'de yalnızca bir Roblox penceresi ya da başka bir X11 penceresi öndeyken çalışır. Boş: yok.",
+  "settings.shutdownShortOwn": "Süre dolduğunda RoALT bilgisayarı kapatır.",
+  "settings.shutdownHintOwn": "RoALT'u açık tutun: kapatırsanız bilgisayarın kapanması iptal olur. Uygulamalar sormadan kapanabilir, bu yüzden önce çalışmanızı kaydedin."
 }

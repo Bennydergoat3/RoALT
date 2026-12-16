@@ -568,5 +568,20 @@
   "Invalid relay URL.": "URL รีเลย์ไม่ถูกต้อง",
   "Relay URL must use wss:// (or ws://localhost for local testing).": "URL รีเลย์ต้องใช้ wss:// (หรือ ws://localhost สำหรับทดสอบในเครื่อง)",
   "A custom relay's URL must end in /ws/remote.": "URL ของรีเลย์ของคุณเองต้องลงท้ายด้วย /ws/remote",
-  "Play links on the Roblox website no longer open RoALT. Launches from RoALT use Aerozine.": "ลิงก์เล่นบนเว็บไซต์ Roblox จะไม่เปิด RoALT อีกต่อไป การเปิดเกมจาก RoALT ใช้ Aerozine"
+  "Play links on the Roblox website no longer open RoALT. Launches from RoALT use Aerozine.": "ลิงก์เล่นบนเว็บไซต์ Roblox จะไม่เปิด RoALT อีกต่อไป การเปิดเกมจาก RoALT ใช้ Aerozine",
+  "macOS didn't let RoALT bring that client to the front.": "macOS ไม่ยอมให้ RoALT นำไคลเอนต์นั้นมาไว้ด้านหน้า",
+  "macOS didn't let RoALT move that Roblox window.": "macOS ไม่ยอมให้ RoALT ย้ายหน้าต่าง Roblox นั้น",
+  "RoALT can't move Roblox windows yet. Allow RoALT in System Settings › Privacy & Security › Accessibility.": "RoALT ยังย้ายหน้าต่าง Roblox ไม่ได้ อนุญาต RoALT ในการตั้งค่าระบบ › ความเป็นส่วนตัวและความปลอดภัย › การช่วยการเข้าถึง",
+  "Sober isn't installed. Install it from Flathub (org.vinegarhq.Sober), open it once, then try again.": "ยังไม่ได้ติดตั้ง Sober ติดตั้งจาก Flathub (org.vinegarhq.Sober) เปิดหนึ่งครั้ง แล้วลองอีกครั้ง",
+  "Open Sober once so it can download Roblox, then launch again.": "เปิด Sober หนึ่งครั้งเพื่อให้ดาวน์โหลด Roblox แล้วเปิดเล่นอีกครั้ง",
+  "This account's last Sober window is still open. Close it, then launch again.": "หน้าต่าง Sober ล่าสุดของบัญชีนี้ยังเปิดอยู่ ปิดก่อน แล้วเปิดเล่นอีกครั้ง",
+  "Could not copy Roblox for this account: {why}": "คัดลอก Roblox สำหรับบัญชีนี้ไม่ได้: {why}",
+  "Another Sober window is open. Close it, or turn on multi-instance to run several accounts.": "มีหน้าต่าง Sober อื่นเปิดอยู่ ปิดหน้าต่างนั้น หรือเปิดหลายอินสแตนซ์เพื่อเล่นหลายบัญชี",
+  "Sober only lets one window run at a time unless each has its own network, and this PC can't give it one. Install {package} with your package manager, then launch again.": "Sober ให้เปิดได้ครั้งละหนึ่งหน้าต่าง เว้นแต่แต่ละหน้าต่างจะมีเครือข่ายของตัวเอง และพีซีเครื่องนี้ให้ไม่ได้ ติดตั้ง {package} ด้วยตัวจัดการแพ็กเกจ แล้วเปิดเล่นอีกครั้ง",
+  "FFlags weren't applied: {why}": "ไม่ได้ใช้ FFlags: {why}",
+  "Sober's config.json is damaged.": "ไฟล์ config.json ของ Sober เสียหาย",
+  "RoALT couldn't read its key from your system's keychain or keyring, so it can't open your accounts. Allow RoALT to use it, or unlock it.\n\nTry again?": "RoALT อ่านคีย์จากพวงกุญแจของระบบไม่ได้ จึงเปิดบัญชีของคุณไม่ได้ อนุญาตให้ RoALT ใช้พวงกุญแจ หรือปลดล็อก\n\nลองอีกครั้งไหม",
+  "RoALT needs its key to open your accounts. Nothing was changed.": "RoALT ต้องใช้คีย์เพื่อเปิดบัญชีของคุณ ไม่มีอะไรถูกเปลี่ยนแปลง",
+  "Move RoALT to your Applications folder, open it from there, then update again.": "ย้าย RoALT ไปที่โฟลเดอร์แอปพลิเคชัน เปิดจากที่นั่น แล้วอัปเดตอีกครั้ง",
+  "RoALT can't update this copy by itself. Get version {version} from GitHub Releases.": "RoALT อัปเดตสำเนานี้เองไม่ได้ ดาวน์โหลดเวอร์ชัน {version} จาก GitHub Releases"
 }

@@ -2706,5 +2706,8 @@
   "simple.tourRunning": "查看谁在玩，显示或关闭窗口。",
   "simple.tourSettings": "画质、FPS、声音和重新加入，可为全部或单个账号设置。",
   "simple.tourAdvanced": "开启后可看到所有工具和设置。随时可以关闭。",
-  "simple.except_other": "除 {count} 个账号外"
+  "simple.except_other": "除 {count} 个账号外",
+  "settings.globalKeyHintWayland": "在 Wayland 上，只有 Roblox 或其他 X11 窗口在最前时才有效。留空：不使用。",
+  "settings.shutdownShortOwn": "时间一到，RoALT 会关闭电脑。",
+  "settings.shutdownHintOwn": "请保持 RoALT 运行：关闭它会取消关机。应用可能会直接关闭，请先保存你的工作。"
 }

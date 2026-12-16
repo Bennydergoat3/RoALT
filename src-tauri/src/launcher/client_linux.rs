@@ -9,6 +9,7 @@
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::Duration;
 
 use serde_json::{Map, Value};
 
@@ -340,6 +341,7 @@ pub fn start_with(exe: &ClientExe, uri: &Secret, extra: &[String], ctx: &LinuxLa
     let mut cmd: Command;
     let mut logs = Vec::new();
     let mut warning = None;
+    let mut own_network = false;
 
     match runtime {
         LinuxRuntime::CordialDirect => {
@@ -391,7 +393,8 @@ pub fn start_with(exe: &ClientExe, uri: &Secret, extra: &[String], ctx: &LinuxLa
         }
         LinuxRuntime::FlatpakSober => {
             let prepared = sober::prepare(ctx, filter_linux_fflags(ctx.fflags, None), uri)?;
-            (cmd, warning, logs) = (prepared.command, prepared.warning, sober::logs_of(&prepared.home));
+            logs = sober::logs_of(&prepared.home);
+            (cmd, warning, own_network) = (prepared.command, prepared.warning, prepared.own_network);
         }
         LinuxRuntime::Custom => {
             cmd = host_command(&exe.path);
@@ -401,13 +404,19 @@ pub fn start_with(exe: &ClientExe, uri: &Secret, extra: &[String], ctx: &LinuxLa
 
     let (log, output) = ClientLog::create(ctx.browser_tracker_id, logs)?;
     cmd.args(extra).stdin(Stdio::null()).stderr(Stdio::from(output.try_clone()?)).stdout(Stdio::from(output));
-    let child = cmd.spawn().map_err(|e| AppError::Internal(tr!("Could not start Roblox: {why}", why = e)))?;
+    let mut child = cmd.spawn().map_err(|e| AppError::Internal(tr!("Could not start Roblox: {why}", why = e)))?;
     let pid = child.id();
     let started = crate::instances::process::start_time(pid).unwrap_or_else(|| {
         log::warn!("Roblox client pid {pid} start time unreadable; tracking it without one");
         crate::instances::process::UNREAD_START
     });
-    log.follow(child, started);
+    let network = own_network.then(|| sober::connect(pid)).transpose().inspect_err(|_| {
+        if let Err(e) = crate::instances::process::close(pid, Some(started), true, Duration::ZERO) {
+            log::warn!("a Sober window without a network couldn't be closed: {e}");
+        }
+        let _ = child.wait();
+    })?;
+    log.follow(child, started, network);
     Ok(Started { pid, started, warning })
 }
 

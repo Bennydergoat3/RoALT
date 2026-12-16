@@ -568,5 +568,20 @@
   "Invalid relay URL.": "中继 URL 无效。",
   "Relay URL must use wss:// (or ws://localhost for local testing).": "中继 URL 必须使用 wss://（本地测试可用 ws://localhost）。",
   "A custom relay's URL must end in /ws/remote.": "自建中继的 URL 必须以 /ws/remote 结尾。",
-  "Play links on the Roblox website no longer open RoALT. Launches from RoALT use Aerozine.": "Roblox 网站上的开始游戏链接不再打开 RoALT。从 RoALT 启动使用 Aerozine。"
+  "Play links on the Roblox website no longer open RoALT. Launches from RoALT use Aerozine.": "Roblox 网站上的开始游戏链接不再打开 RoALT。从 RoALT 启动使用 Aerozine。",
+  "macOS didn't let RoALT bring that client to the front.": "macOS 不允许 RoALT 将该客户端置于最前。",
+  "macOS didn't let RoALT move that Roblox window.": "macOS 不允许 RoALT 移动该 Roblox 窗口。",
+  "RoALT can't move Roblox windows yet. Allow RoALT in System Settings › Privacy & Security › Accessibility.": "RoALT 还不能移动 Roblox 窗口。请在“系统设置”›“隐私与安全性”›“辅助功能”中允许 RoALT。",
+  "Sober isn't installed. Install it from Flathub (org.vinegarhq.Sober), open it once, then try again.": "未安装 Sober。请从 Flathub (org.vinegarhq.Sober) 安装，打开一次，然后重试。",
+  "Open Sober once so it can download Roblox, then launch again.": "请先打开一次 Sober，让它下载 Roblox，然后重新启动。",
+  "This account's last Sober window is still open. Close it, then launch again.": "此账号上次的 Sober 窗口仍然开着。请关闭它，然后重新启动。",
+  "Could not copy Roblox for this account: {why}": "无法为此账号复制 Roblox：{why}",
+  "Another Sober window is open. Close it, or turn on multi-instance to run several accounts.": "另一个 Sober 窗口正开着。请关闭它，或开启多开来运行多个账号。",
+  "Sober only lets one window run at a time unless each has its own network, and this PC can't give it one. Install {package} with your package manager, then launch again.": "除非每个窗口都有自己的网络，否则 Sober 一次只允许运行一个窗口，而这台电脑无法提供。请用包管理器安装 {package}，然后重新启动。",
+  "FFlags weren't applied: {why}": "未应用 FFlags：{why}",
+  "Sober's config.json is damaged.": "Sober 的 config.json 已损坏。",
+  "RoALT couldn't read its key from your system's keychain or keyring, so it can't open your accounts. Allow RoALT to use it, or unlock it.\n\nTry again?": "RoALT 无法从系统的钥匙串或密钥环读取密钥，因此无法打开你的账号。请允许 RoALT 使用它，或将其解锁。\n\n要重试吗？",
+  "RoALT needs its key to open your accounts. Nothing was changed.": "RoALT 需要密钥才能打开你的账号。未做任何更改。",
+  "Move RoALT to your Applications folder, open it from there, then update again.": "请将 RoALT 移到“应用程序”文件夹，从那里打开，然后重新更新。",
+  "RoALT can't update this copy by itself. Get version {version} from GitHub Releases.": "RoALT 无法自行更新此副本。请从 GitHub Releases 获取 {version} 版本。"
 }

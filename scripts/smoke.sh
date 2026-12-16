@@ -32,9 +32,18 @@ if [ "$shown" = 1 ]; then
 fi
 
 alive=0
+quit=1
 if kill -0 "$pid" 2>/dev/null; then
   alive=1
-  kill "$pid" || true
+  if command -v osascript >/dev/null; then
+    osascript -e 'tell application "System Events" to tell application process "RoALT" to keystroke "q" using command down' &
+    for _ in $(seq 1 15); do
+      kill -0 "$pid" 2>/dev/null || break
+      sleep 1
+    done
+    grep -q "shutting down" "$log" || quit=0
+  fi
+  kill "$pid" 2>/dev/null || true
 fi
 cp "$log" "$out/roalt.log" 2>/dev/null || true
 
@@ -42,4 +51,7 @@ if [ "$shown" != 1 ] || [ "$alive" != 1 ]; then
   echo "::error::smoke failed: window shown=$shown, still running=$alive"
   tail -n 60 "$out/stdout.txt" "$out/roalt.log" 2>/dev/null || true
   exit 1
+fi
+if [ "$quit" != 1 ]; then
+  echo "::warning::quitting from the menu didn't shut RoALT down cleanly"
 fi
