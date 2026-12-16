@@ -875,7 +875,7 @@ mod tests {
             h.to_uppercase(),
             APP_EXE.to_ascii_lowercase(),
         );
-        assert_eq!(listed_hashes(&sums, APP_EXE), [h.clone()]);
+        assert_eq!(listed_hashes(&sums, APP_EXE), std::slice::from_ref(&h));
         let deb = "12".repeat(32);
         assert_eq!(listed_hashes(&format!("{sums}{deb}  {APP_EXE}\n"), APP_EXE), [h, deb], "each Linux package has its own copy");
         assert!(listed_hashes(&format!("{}  RoALT-Setup-1.5.1.exe\n", "cd".repeat(32)), APP_EXE).is_empty());

@@ -67,13 +67,13 @@ jobs:
           chmod +x dist-linux/*.AppImage
           dpkg-deb --info dist-linux/*.deb
           rpm -qp --requires dist-linux/*.rpm
-          mkdir -p unpacked/deb unpacked/rpm
-          (cd unpacked && ../dist-linux/*.AppImage --appimage-extract >/dev/null)
+          mkdir unpacked
+          (cd unpacked && ../dist-linux/*.AppImage --appimage-extract usr/bin/roalt)
           dpkg-deb -x dist-linux/*.deb unpacked/deb
-          (cd unpacked/rpm && rpm2cpio ../../dist-linux/*.rpm | cpio -idm --quiet)
-          for app in unpacked/squashfs-root/usr/bin/roalt unpacked/deb/usr/bin/roalt unpacked/rpm/usr/bin/roalt; do
-            echo "$(sha256sum "$app" | cut -d' ' -f1)  RoALT-linux"
-          done | sort -u > dist-linux/app-linux.sums
+          sha256sum unpacked/squashfs-root/usr/bin/roalt unpacked/deb/usr/bin/roalt | tee unpacked/sums
+          rpm -qp --dump dist-linux/*.rpm | awk '$1 == "/usr/bin/roalt" { print $4 }' | tee -a unpacked/sums
+          test "$(grep -cE '^[0-9a-f]{64}( |$)' unpacked/sums)" = 3
+          awk '{ print $1 "  RoALT-linux" }' unpacked/sums | sort -u > dist-linux/app-linux.sums
           sha256sum dist-linux/*
           cat dist-linux/app-linux.sums
       - name: Start the AppImage
