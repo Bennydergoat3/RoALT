@@ -42,26 +42,25 @@ const groups: Group[] = [
   { id: 5, name: "dev", color: "#B49CFF", sortOrder: 4, defaults: NO_DEFAULTS },
 ];
 
-const seed: [string, string, string, number, string | null, AccountStatus, number[], boolean][] = [
-  ["Main", "Nova", "nova_builds", 2840197733, "#C6F432", "valid", [1], true],
-  ["Alt 01", "Nova Alt", "nova_alt01", 4519920471, "#7AB0FF", "valid", [2], false],
-  ["Alt 02", "Nova Alt", "nova_alt02", 4519987310, "#7AB0FF", "valid", [2], false],
-  ["Trader", "Quiet Market", "quietmarket", 1977304452, "#FFA05C", "challenged", [4], true],
-  ["AFK 1", "unit one", "afk_unit_1", 5102947781, "#5FE0C8", "valid", [3], false],
-  ["AFK 2", "unit two", "afk_unit_2", 5102951106, "#5FE0C8", "invalid", [3], false],
-  ["Builder", "Nova Studio", "studio_nova", 3308812290, "#B49CFF", "valid", [5], false],
-  ["", "test acc", "nova_test_acc", 5560021849, null, "valid", [5], false],
-  ["Event", "Nova Events", "nova_event", 4870033617, "#FF8FC7", "unknown", [], false],
+const seed: [string, string, string, number, AccountStatus, number[], boolean][] = [
+  ["Main", "Nova", "nova_builds", 2840197733, "valid", [1], true],
+  ["Alt 01", "Nova Alt", "nova_alt01", 4519920471, "valid", [2], false],
+  ["Alt 02", "Nova Alt", "nova_alt02", 4519987310, "valid", [2], false],
+  ["Trader", "Quiet Market", "quietmarket", 1977304452, "challenged", [4], true],
+  ["AFK 1", "unit one", "afk_unit_1", 5102947781, "valid", [3], false],
+  ["AFK 2", "unit two", "afk_unit_2", 5102951106, "invalid", [3], false],
+  ["Builder", "Nova Studio", "studio_nova", 3308812290, "valid", [5], false],
+  ["", "test acc", "nova_test_acc", 5560021849, "valid", [5], false],
+  ["Event", "Nova Events", "nova_event", 4870033617, "unknown", [], false],
 ];
 
-let accounts: AccountSummary[] = seed.map(([alias, displayName, username, userId, color, status, groupIds, favourite], i) => ({
+let accounts: AccountSummary[] = seed.map(([alias, displayName, username, userId, status, groupIds, favourite], i) => ({
   id: i + 1,
   userId,
   username,
   displayName,
   alias,
   notes: i === 0 ? "Main account. Don't trade from here." : "",
-  color,
   favourite,
   sortOrder: i,
   groupIds,
@@ -572,7 +571,7 @@ const remember = (i: Instance) => {
 function addFake(username: string): AccountSummary {
   const id = Math.max(0, ...accounts.map((a) => a.id)) + 1;
   const a: AccountSummary = {
-    id, userId: 6000000000 + id, username, displayName: username.replace(/_/g, " "), alias: "", notes: "", color: null,
+    id, userId: 6000000000 + id, username, displayName: username.replace(/_/g, " "), alias: "", notes: "",
     favourite: false, sortOrder: accounts.length, groupIds: [], status: "valid", statusCheckedAt: Date.now(), createdAt: Date.now(),
     allowDisconnect: false, rejoinSameServer: false, launchArgs: null, discordMuted: false, fpsCap: null, fullQuality: false, main: false, customFlags: {}, clientLimits: null, profile: null, refreshedAt: null, standing: "good", standingUntil: null,
   };
@@ -1097,7 +1096,7 @@ async function handle(cmd: string, args: Args): Promise<unknown> {
       if (badFlag !== undefined) return fail("invalid", `"${badFlag}" isn't an FFlag name: use 1 to 128 letters, digits or _.`);
       if (p.main) for (const o of accounts) o.main = false;
       const { clearClientLimits, ...rest } = p;
-      Object.assign(a, rest, p.color === undefined ? {} : { color: p.color || null }, p.launchArgs === undefined ? {} : { launchArgs: p.launchArgs.trim() || null }, p.fpsCap === undefined ? {} : { fpsCap: p.fpsCap || null }, clearClientLimits ? { clientLimits: null } : {}, p.profile === undefined ? {} : { profile: Object.keys(p.profile).length ? p.profile : null });
+      Object.assign(a, rest, p.launchArgs === undefined ? {} : { launchArgs: p.launchArgs.trim() || null }, p.fpsCap === undefined ? {} : { fpsCap: p.fpsCap || null }, clearClientLimits ? { clientLimits: null } : {}, p.profile === undefined ? {} : { profile: Object.keys(p.profile).length ? p.profile : null });
       changed();
       return structuredClone(a);
     }

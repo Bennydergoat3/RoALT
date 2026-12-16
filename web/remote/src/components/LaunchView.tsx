@@ -248,7 +248,6 @@ export function LaunchView({
               >
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
-                    {a.color && <span className="h-2 w-2 rounded-full" style={{ background: a.color }} />}
                     <span className="truncate text-sm font-medium text-white">{name}</span>
                     {a.main && <span className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] text-zinc-300">MAIN</span>}
                   </div>

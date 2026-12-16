@@ -24,7 +24,6 @@ pub struct NewAccount<'a> {
 pub struct AccountMeta {
     pub alias: String,
     pub notes: String,
-    pub color: Option<String>,
     pub favourite: bool,
 }
 
@@ -98,7 +97,7 @@ pub struct NewEvent<'a> {
     pub detail: Option<&'a str>,
 }
 
-const ACCOUNT_SELECT: &str = "SELECT a.id, a.user_id, a.username, a.display_name, a.alias, a.notes, a.color, \
+const ACCOUNT_SELECT: &str = "SELECT a.id, a.user_id, a.username, a.display_name, a.alias, a.notes, \
      a.favourite, a.sort_order, \
      (SELECT group_concat(ag.group_id ORDER BY g.sort_order, g.id) \
         FROM account_groups ag JOIN groups g ON g.id = ag.group_id WHERE ag.account_id = a.id), \
@@ -424,18 +423,15 @@ impl Db {
     pub fn update_account(&self, id: i64, patch: &AccountPatch) -> Result<()> {
         let mut c = self.conn();
         let tx = c.transaction()?;
-        let sql = "SELECT alias, notes, color, favourite FROM accounts WHERE id = ?1";
+        let sql = "SELECT alias, notes, favourite FROM accounts WHERE id = ?1";
         let mut m = tx.query_row(sql, [id], |r| {
-            Ok(AccountMeta { alias: r.get(0)?, notes: r.get(1)?, color: r.get(2)?, favourite: r.get(3)? })
+            Ok(AccountMeta { alias: r.get(0)?, notes: r.get(1)?, favourite: r.get(2)? })
         })?;
         if let Some(v) = &patch.alias {
             m.alias = v.clone();
         }
         if let Some(v) = &patch.notes {
             m.notes = v.clone();
-        }
-        if let Some(v) = &patch.color {
-            m.color = Some(v.clone());
         }
         if let Some(v) = patch.favourite {
             m.favourite = v;
@@ -1385,7 +1381,7 @@ fn flush_old_wraps(c: &Connection) -> Result<()> {
 }
 
 fn account_row(r: &Row) -> rusqlite::Result<AccountSummary> {
-    let groups: Option<String> = r.get(9)?;
+    let groups: Option<String> = r.get(8)?;
     Ok(AccountSummary {
         id: r.get(0)?,
         user_id: r.get(1)?,
@@ -1393,42 +1389,41 @@ fn account_row(r: &Row) -> rusqlite::Result<AccountSummary> {
         display_name: r.get(3)?,
         alias: r.get(4)?,
         notes: r.get(5)?,
-        color: r.get(6)?,
-        favourite: r.get(7)?,
-        sort_order: r.get(8)?,
+        favourite: r.get(6)?,
+        sort_order: r.get(7)?,
         group_ids: groups.map(|s| s.split(',').filter_map(|x| x.parse().ok()).collect()).unwrap_or_default(),
         status: {
-            let s: String = r.get(10)?;
+            let s: String = r.get(9)?;
             let status = AccountStatus::parse(&s);
             if status.as_str() != s {
                 log::debug!("unknown account status {s:?}");
             }
             status
         },
-        status_checked_at: r.get(11)?,
-        created_at: r.get(12)?,
-        allow_disconnect: r.get(13)?,
-        launch_args: r.get(14)?,
-        discord_muted: r.get(15)?,
-        fps_cap: r.get(16)?,
-        full_quality: r.get(17)?,
-        main: r.get(18)?,
+        status_checked_at: r.get(10)?,
+        created_at: r.get(11)?,
+        allow_disconnect: r.get(12)?,
+        launch_args: r.get(13)?,
+        discord_muted: r.get(14)?,
+        fps_cap: r.get(15)?,
+        full_quality: r.get(16)?,
+        main: r.get(17)?,
         custom_flags: {
-            let json: Option<String> = r.get(19)?;
+            let json: Option<String> = r.get(18)?;
             json.and_then(|j| serde_json::from_str(&j).inspect_err(|e| log::warn!("account custom flags unreadable, none used: {e}")).ok()).unwrap_or_default()
         },
         client_limits: {
-            let json: Option<String> = r.get(20)?;
+            let json: Option<String> = r.get(19)?;
             json.and_then(|j| serde_json::from_str(&j).inspect_err(|e| log::warn!("account client limits unreadable, none used: {e}")).ok())
         },
         profile: {
-            let json: Option<String> = r.get(21)?;
+            let json: Option<String> = r.get(20)?;
             json.and_then(|j| serde_json::from_str(&j).inspect_err(|e| log::warn!("account profile unreadable, none used: {e}")).ok())
         },
-        refreshed_at: r.get(22)?,
-        standing: Standing::parse(&r.get::<_, String>(23)?),
-        standing_until: r.get(24)?,
-        rejoin_same_server: r.get(25)?,
+        refreshed_at: r.get(21)?,
+        standing: Standing::parse(&r.get::<_, String>(22)?),
+        standing_until: r.get(23)?,
+        rejoin_same_server: r.get(24)?,
     })
 }
 
@@ -1477,15 +1472,14 @@ pub fn check_meta(m: &AccountMeta) -> Result<()> {
     if m.notes.chars().count() > MAX_NOTES {
         return Err(invalid(tr!("Notes can be at most {max} characters.", max = MAX_NOTES)));
     }
-    color(m.color.as_deref()).map(|_| ())
+    Ok(())
 }
 
 fn write_meta(c: &Connection, id: i64, m: &AccountMeta) -> Result<()> {
     check_meta(m)?;
     let alias = m.alias.trim();
-    let color = color(m.color.as_deref())?;
-    let sql = "UPDATE accounts SET alias = ?2, notes = ?3, color = ?4, favourite = ?5, updated_at = ?6 WHERE id = ?1";
-    found(c.execute(sql, params![id, alias, m.notes, color, m.favourite, now_ms()])?)
+    let sql = "UPDATE accounts SET alias = ?2, notes = ?3, favourite = ?4, updated_at = ?5 WHERE id = ?1";
+    found(c.execute(sql, params![id, alias, m.notes, m.favourite, now_ms()])?)
 }
 
 fn replace_groups(c: &Connection, account_id: i64, group_ids: &[i64]) -> Result<()> {
@@ -1959,7 +1953,6 @@ mod tests {
         let p = AccountPatch {
             alias: Some(" farm ".into()),
             notes: Some("n".into()),
-            color: Some("#A1B2C3".into()),
             favourite: Some(true),
             group_ids: Some(vec![g2, g1]),
             allow_disconnect: Some(true),
@@ -1997,7 +1990,6 @@ mod tests {
         assert_eq!((a.username.as_str(), a.display_name.as_str()), ("renamed", "Shown"));
         assert_eq!((a.status, a.status_checked_at), (AccountStatus::Valid, Some(5)));
         assert_eq!((a.alias.as_str(), a.notes.as_str()), ("farm", "n"));
-        assert_eq!(a.color.as_deref(), Some("#a1b2c3"));
         assert!(a.favourite && a.allow_disconnect && a.discord_muted && a.rejoin_same_server);
         assert_eq!(a.launch_args.as_deref(), Some("--fast"));
         assert_eq!(a.group_ids, vec![g1, g2]);
@@ -2113,13 +2105,9 @@ mod tests {
     fn update_account_validates() {
         let db = Db::open_in_memory().unwrap();
         let id = add(&db, 1);
-        assert!(is_invalid(db.update_account(id, &patch(|p| p.color = Some("red".into())))));
-        assert!(is_invalid(db.update_account(id, &patch(|p| p.color = Some("#12345g".into())))));
         assert!(is_invalid(db.update_account(id, &patch(|p| p.alias = Some("x".repeat(65))))));
         assert!(is_invalid(db.update_account(id, &patch(|p| p.notes = Some("x".repeat(2001))))));
         assert!(is_invalid(db.update_account(id, &patch(|p| p.group_ids = Some(vec![77])))));
-        let err = db.update_account(id, &patch(|p| p.color = Some("red".into()))).unwrap_err();
-        assert_eq!(err.to_string(), "Colour must look like #a1b2c3.");
         assert!(matches!(db.update_account(404, &AccountPatch::default()), Err(AppError::NotFound)));
 
         let mixed = AccountPatch { alias: Some("kept?".into()), group_ids: Some(vec![77]), ..Default::default() };
@@ -2127,12 +2115,7 @@ mod tests {
         assert_eq!(db.account(id).unwrap().alias, "");
 
         db.update_account(id, &patch(|p| p.alias = Some("é".repeat(64)))).unwrap();
-        db.update_account(id, &patch(|p| p.color = Some("#00ff00".into()))).unwrap();
-        assert_eq!(db.account(id).unwrap().color.as_deref(), Some("#00ff00"));
-        db.update_account(id, &patch(|p| p.color = Some(String::new()))).unwrap();
-        let a = db.account(id).unwrap();
-        assert_eq!(a.color, None);
-        assert_eq!(a.alias.chars().count(), 64);
+        assert_eq!(db.account(id).unwrap().alias.chars().count(), 64);
     }
 
     #[test]
@@ -2586,12 +2569,12 @@ mod tests {
     fn set_meta_and_groups_for_import() {
         let db = Db::open_in_memory().unwrap();
         let id = add(&db, 1);
-        let meta = AccountMeta { alias: "a".into(), notes: "b".into(), color: Some("#000000".into()), favourite: true };
+        let meta = AccountMeta { alias: "a".into(), notes: "b".into(), favourite: true };
         db.set_meta(id, &meta).unwrap();
         let g = db.group_by_name_or_create("G", None).unwrap();
         db.set_account_groups(id, &[g, g]).unwrap();
         let a = db.account(id).unwrap();
-        assert_eq!((a.alias.as_str(), a.notes.as_str(), a.color.as_deref(), a.favourite), ("a", "b", Some("#000000"), true));
+        assert_eq!((a.alias.as_str(), a.notes.as_str(), a.favourite), ("a", "b", true));
         assert_eq!(a.group_ids, vec![g]);
         db.set_account_groups(id, &[]).unwrap();
         assert!(db.account(id).unwrap().group_ids.is_empty());

@@ -102,7 +102,6 @@ pub struct AccountSummary {
     pub display_name: String,
     pub alias: String,
     pub notes: String,
-    pub color: Option<String>,
     pub favourite: bool,
     pub sort_order: i64,
     pub group_ids: Vec<i64>,
@@ -146,8 +145,6 @@ pub struct AccountPatch {
     pub alias: Option<String>,
     #[ts(optional)]
     pub notes: Option<String>,
-    #[ts(optional)]
-    pub color: Option<String>,
     #[ts(optional)]
     pub favourite: Option<bool>,
     #[ts(optional)]

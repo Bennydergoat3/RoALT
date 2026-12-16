@@ -99,7 +99,7 @@ function initials(a: AccountSummary) {
   return accountName(a).replace(/[^\p{L}\p{N}]/gu, "").slice(0, 2).toUpperCase() || "?";
 }
 
-export const avatarColor = (a: AccountSummary) => a.color ?? SWATCHES[Math.abs(a.userId) % 6];
+export const avatarColor = (a: AccountSummary) => SWATCHES[Math.abs(a.userId) % 6];
 
 function inkOn(hex: string) {
   const n = parseInt(hex.slice(1), 16);

@@ -3722,7 +3722,6 @@ pub(crate) fn backup_payload(s: &App) -> Result<BackupPayload> {
             display_name: a.display_name,
             alias: a.alias,
             notes: a.notes,
-            color: a.color,
             favourite: a.favourite,
             sort_order: a.sort_order,
             groups: a.group_ids.iter().filter_map(|g| name_of(*g)).collect(),
@@ -3887,7 +3886,7 @@ fn check_backup(p: &backup::BackupPayload) -> Result<()> {
             crate::launcher::flags::check(f)?;
         }
     }
-    p.accounts.iter().try_for_each(|a| crate::storage::check_meta(&AccountMeta { alias: a.alias.clone(), notes: a.notes.clone(), color: a.color.clone(), favourite: a.favourite }))
+    p.accounts.iter().try_for_each(|a| crate::storage::check_meta(&AccountMeta { alias: a.alias.clone(), notes: a.notes.clone(), favourite: a.favourite }))
 }
 
 fn check_shared(groups: &[BackupGroup], favourites: &[backup::BackupFavourite], refused: impl Fn() -> AppError) -> Result<()> {
@@ -4000,7 +3999,7 @@ pub async fn backup_import(app: AppHandle, s: State<'_, App>, path: String, pass
             status: AccountStatus::Unknown,
             checked_at: None,
         })?;
-        s.db.set_meta(id, &AccountMeta { alias: a.alias.clone(), notes: a.notes.clone(), color: a.color.clone(), favourite: a.favourite })?;
+        s.db.set_meta(id, &AccountMeta { alias: a.alias.clone(), notes: a.notes.clone(), favourite: a.favourite })?;
         let gids = a.groups.iter().map(|n| s.db.group_by_name_or_create(n, None)).collect::<Result<Vec<_>>>()?;
         s.db.set_account_groups(id, &gids)?;
         if a.allow_disconnect.is_some() {

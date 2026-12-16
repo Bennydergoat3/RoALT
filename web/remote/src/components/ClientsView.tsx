@@ -282,10 +282,7 @@ export function ClientsView({
                 <div className="flex flex-1 flex-col gap-2.5 p-3.5">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        {acc?.color && <span className="h-2 w-2 rounded-full" style={{ background: acc.color }} />}
-                        <span className="truncate text-sm font-semibold text-white">{name}</span>
-                      </div>
+                      <div className="truncate text-sm font-semibold text-white">{name}</div>
                       <div className="truncate text-xs text-zinc-400">
                         @{acc?.username ?? "—"}
                         {inst.placeId ? ` · Place ${inst.placeId}` : ""}

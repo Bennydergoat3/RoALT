@@ -88,7 +88,6 @@ mod tests {
             display_name: String::new(),
             alias: String::new(),
             notes: String::new(),
-            color: None,
             favourite: false,
             sort_order: 0,
             group_ids: vec![],

@@ -1104,7 +1104,6 @@ mod tests {
             display_name: "*Nova* @everyone".into(),
             alias: "secret alias".into(),
             notes: String::new(),
-            color: None,
             favourite: false,
             sort_order: 0,
             group_ids: vec![],

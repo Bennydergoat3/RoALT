@@ -366,7 +366,7 @@ export function useUpdateAccount(opts: { quiet?: boolean } = {}) {
       setAccounts(qc, (list) =>
         list.map((a) =>
           a.id === id
-            ? { ...a, ...patch, color: patch.color === undefined ? a.color : patch.color || null }
+            ? { ...a, ...patch }
             : patch.main && a.main
               ? { ...a, main: false }
               : a,

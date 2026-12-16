@@ -9,7 +9,7 @@ const snapshot: RemoteSnapshot = {
   role: "readonly",
   vaultLocked: false,
   windowsLocked: false,
-  accounts: [{ id: 1, username: "a", displayName: "A", alias: "", color: null, main: true, status: "valid", groupIds: [2] }],
+  accounts: [{ id: 1, username: "a", displayName: "A", alias: "", main: true, status: "valid", groupIds: [2] }],
   groups: [{ id: 2, name: "Alts" }],
   favourites: [{ id: 3, name: "Fav", placeId: null }],
   instances: [

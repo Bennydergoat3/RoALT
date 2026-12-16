@@ -154,11 +154,11 @@ fn account(app: &AppHandle, account_id: i64, tx: &Events) {
     let s = app.state::<App>();
     let Ok(a) = s.db.account(account_id) else { return };
     let name = if a.alias.trim().is_empty() { a.display_name } else { a.alias };
-    let (user_id, color) = (a.user_id, a.color);
+    let user_id = a.user_id;
     let file = aerozine::game::headshot_file(&s.data_dir, user_id);
     let age = std::fs::metadata(&file).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
     let headshot = age.is_some().then(|| file.clone());
-    let _ = tx.send(LaunchEvent::Account(Account { user_id, name: name.clone(), color: color.clone(), headshot }));
+    let _ = tx.send(LaunchEvent::Account(Account { user_id, name: name.clone(), color: None, headshot }));
     if age.is_some_and(|a| a < HEADSHOT_FRESH) {
         return;
     }
@@ -166,7 +166,7 @@ fn account(app: &AppHandle, account_id: i64, tx: &Events) {
     tauri::async_runtime::spawn(async move {
         let url = app.state::<App>().api.headshots(&[user_id]).await.ok().and_then(|mut h| h.remove(&user_id));
         if let Some(headshot) = aerozine::game::save(url, file).await {
-            let _ = tx.send(LaunchEvent::Account(Account { user_id, name, color, headshot: Some(headshot) }));
+            let _ = tx.send(LaunchEvent::Account(Account { user_id, name, color: None, headshot: Some(headshot) }));
         }
     });
 }

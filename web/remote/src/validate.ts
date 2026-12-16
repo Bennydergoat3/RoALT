@@ -20,7 +20,6 @@ const account = obj({
   username: str,
   displayName: str,
   alias: str,
-  color: opt(str),
   main: bool,
   status: oneOf("unknown", "valid", "invalid", "challenged"),
   groupIds: arr(num),
