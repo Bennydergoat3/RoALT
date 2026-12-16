@@ -10,7 +10,7 @@ What changed in each RoALT release. Patch releases between these list their comm
 - **QA channel.** Members of the QA team in the RoALT Community group get test builds before
   release. Settings › About › Release channel shows **Stable** and **QA** only to them; picking QA
   asks for a Roblox sign-in, saves a copy of your data, installs the newest QA build and restarts
-  into it. QA builds show an amber strip and a watermark with your name, have a **Report bug**
+  into it. QA builds show an amber strip, have a **Report bug**
   link, and lock without a valid QA sign-in. **Back to stable** installs the latest stable
   release and puts back your data from before QA when stable can't open the QA build's data.
   Nobody else sees the option, and RoALT contacts the QA service only after a tester signs in.

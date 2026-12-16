@@ -9,7 +9,7 @@ import { playAllAgain } from "./features/dashboard/playAgain";
 import { PublicNetworkBanner } from "./features/settings/PublicNetworkBanner";
 import { QA_BUILD } from "./features/qa/build";
 import { QaLock } from "./features/qa/QaLock";
-import { QaStrip, QaWatermark } from "./features/qa/QaMarks";
+import { QaStrip } from "./features/qa/QaMarks";
 import { resetLaunches } from "./features/launch/launchQueue";
 import { setAppReady } from "./features/splash/phase";
 import { Splash } from "./features/splash/Splash";
@@ -195,7 +195,6 @@ function Root() {
         }
       />
       {QA_BUILD && <QaStrip />}
-      {QA_BUILD && <QaWatermark user={qa.data?.user ?? null} streamer={streamer} />}
       {s && !failed && !unlocked && <PublicNetworkBanner settings={s} />}
       {failed ? (
         <LoadFailed title={t("app.startFailed")} error={failed} onRetry={() => qc.invalidateQueries()} />

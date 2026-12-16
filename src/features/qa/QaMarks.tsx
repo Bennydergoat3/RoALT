@@ -1,5 +1,4 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
-import type { QaStatus } from "../../api";
 import { t } from "../../i18n";
 import { toastError } from "../../ui/Toast";
 import { QA_DISCORD } from "./build";
@@ -21,16 +20,4 @@ export function QaStrip() {
       )}
     </div>
   );
-}
-
-const xml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-
-export function watermarkText(user: QaStatus["user"], streamer: boolean) {
-  const tester = user && (streamer ? `#${user.id}` : user.name);
-  return ["QA", tester, VERSION].filter(Boolean).join(" · ");
-}
-
-export function QaWatermark({ user, streamer }: { user: QaStatus["user"]; streamer: boolean }) {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="360" height="200"><text x="0" y="110" transform="rotate(-22 180 100)" font-family="system-ui" font-size="22" font-weight="700" fill="white">${xml(watermarkText(user, streamer))}</text></svg>`;
-  return <div className="qa-mark" aria-hidden="true" style={{ backgroundImage: `url("data:image/svg+xml,${encodeURIComponent(svg)}")` }} />;
 }

@@ -9,5 +9,5 @@ export default defineConfig({
   clearScreen: false,
   server: { port: 1420, strictPort: true, watch: { ignored: ["**/src-tauri/**"] } },
   build: { target: "es2022" },
-  define: { "import.meta.env.APP_VERSION": JSON.stringify(JSON.parse(readFileSync("src-tauri/tauri.conf.json", "utf8")).version) },
+  define: { "import.meta.env.APP_VERSION": JSON.stringify(process.env.ROALT_QA_VERSION ?? JSON.parse(readFileSync("src-tauri/tauri.conf.json", "utf8")).version) },
 });
