@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, ubuntu-24.04]
+        os: [ubuntu-24.04, ubuntu-26.04]
     steps:
       - uses: actions/checkout@v7
       - name: Install Sober
@@ -29,6 +29,7 @@ jobs:
           flatpak install --user --noninteractive -y flathub org.vinegarhq.Sober
       - name: Probe
         run: |
+          export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
           xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- bash -c 'openbox & bash scripts/sober-probe.sh probe' | tee probe.txt
           rm -rf probe/second-home
       - uses: actions/upload-artifact@v7
