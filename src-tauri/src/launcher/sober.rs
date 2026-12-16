@@ -455,10 +455,11 @@ mod tests {
         let home = temp();
         let real_home = home_dir().unwrap();
         let mut line = command_line(true, flatpak_scope(APP_ID).unwrap(), false);
-        *line.last_mut().unwrap() = "curl".into();
+        *line.last_mut().unwrap() = "sh".into();
+        let ask = r#"curl -sS -m 20 -o /dev/null -w "%{http_code}" https://www.roblox.com/; sleep 2"#;
         for _ in 0..5 {
             let mut curl = host_command(&line[0]);
-            curl.args(&line[1..]).args(["-sS", "-m", "20", "-o", "/dev/null", "-w", "%{http_code}", "https://www.roblox.com/"]);
+            curl.args(&line[1..]).args(["-c", ask]).env_remove("SSL_CERT_FILE").env_remove("SSL_CERT_DIR");
             curl.env("FLATPAK_USER_DIR", flatpak_user_dir(&real_home)).env("HOME", &home).stdout(Stdio::piped());
             let curl = curl.spawn().unwrap();
             let network = connect_to(curl.id()).unwrap();

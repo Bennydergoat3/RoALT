@@ -20,8 +20,8 @@ dependencies = [
 
 [[package]]
 name = "aerozine"
-version = "0.1.0"
-source = "git+https://github.com/inspectsoftware/Aerozine?tag=v0.1.0#194ad563004045b547bba4144da0edcec129e3da"
+version = "0.1.1"
+source = "git+https://github.com/inspectsoftware/Aerozine?tag=v0.1.1#731b4c3fa20d514c220aa786c67c5a0aa659709d"
 dependencies = [
  "image",
  "log",
