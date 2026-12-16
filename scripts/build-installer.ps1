@@ -66,9 +66,10 @@ if ($Qa) {
     }
     if ($Base -notmatch '^\d{1,9}\.\d{1,9}\.\d{1,9}$') { Stop-Build "-Base $Base is not x.y.z" 'pass -Base like 1.8.0' }
     try {
-        $stable = (Invoke-RestMethod 'https://api.github.com/repos/inspectsoftware/RoALT/releases/latest' -TimeoutSec 20).tag_name -replace '^v', ''
+        $stable = (gh api repos/inspectsoftware/RoALT/releases/latest --jq .tag_name) -replace '^v', ''
+        if ($LASTEXITCODE -ne 0) { throw "gh failed (exit $LASTEXITCODE)" }
     } catch {
-        Stop-Build "the latest stable release couldn't be read from GitHub: $($_.Exception.Message)" 'check the connection, then run this again'
+        Stop-Build "the latest stable release couldn't be read from GitHub: $($_.Exception.Message)" 'check the connection and gh auth status, then run this again'
     }
     if ([version]$Base -le [version]$stable) { Stop-Build "QA base $Base is not ahead of stable ${stable}: testers would never be offered it" "pass -Base above $stable" }
     try {
