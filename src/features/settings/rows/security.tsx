@@ -9,15 +9,34 @@ import { Segmented, Switch } from "../../../ui/controls";
 import { ConfirmDialog, Dialog } from "../../../ui/Dialog";
 import { Swap } from "../../../ui/motion";
 import { StatusDot, StatusPill, type Tone } from "../../../ui/Status";
+import { toast } from "../../../ui/Toast";
 import { accountName, ago } from "../../accounts/shared";
 import { PasswordDialog } from "../../vault/PasswordDialog";
 import { VaultFlowDialog, type VaultFlow } from "../../vault/VaultFlowDialog";
 import { useRow } from "../kit/rowError";
 import { SettingRow } from "../kit/SettingRow";
 
+function DisablePasswordDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const qc = useQueryClient();
+  return (
+    <PasswordDialog
+      open={open}
+      onClose={onClose}
+      title={t("settings.removeMasterTitle")}
+      text={t("settings.removeMasterText")}
+      submitLabel={t("settings.removeMasterSubmit")}
+      current
+      onSubmit={async ({ current }) => {
+        await api.vaultSetMode("dpapi", current);
+        toast(t("settings.removeMasterDone"));
+        void qc.invalidateQueries({ queryKey: qk.vault });
+      }}
+    />
+  );
+}
+
 function EncryptionControl() {
   const row = useRow();
-  const qc = useQueryClient();
   const [flow, setFlow] = useState<VaultFlow | null>(null);
   const [removing, setRemoving] = useState(false);
   return (
@@ -43,25 +62,12 @@ function EncryptionControl() {
           { value: "master" as const, label: t("settings.masterPassword") },
         ]}
         onChange={(m) => {
-          row.setResult(null);
           if (m === "master") setFlow("setMaster");
           else setRemoving(true);
         }}
       />
       <VaultFlowDialog flow={flow} onClose={() => setFlow(null)} />
-      <PasswordDialog
-        open={removing}
-        onClose={() => setRemoving(false)}
-        title={t("settings.removeMasterTitle")}
-        text={t("settings.removeMasterText")}
-        submitLabel={t("settings.removeMasterSubmit")}
-        current
-        onSubmit={async ({ current }) => {
-          await api.vaultSetMode("dpapi", current);
-          await qc.invalidateQueries({ queryKey: qk.vault });
-          row.setResult(t("settings.removeMasterDone"));
-        }}
-      />
+      <DisablePasswordDialog open={removing} onClose={() => setRemoving(false)} />
     </>
   );
 }
@@ -77,9 +83,11 @@ export function EncryptionRow() {
 function ChangePassword() {
   const row = useRow();
   const [open, setOpen] = useState(false);
+  const [disabling, setDisabling] = useState(false);
   const text = t("settings.changeMasterText");
   return (
     <>
+      {row.ctx.caps.osKeyring && <Button size="md" onClick={() => setDisabling(true)}>{t("settings.disable")}</Button>}
       <Button size="md" aria-describedby={row.describedBy} onClick={() => setOpen(true)}>{t("settings.change")}</Button>
       <PasswordDialog
         open={open}
@@ -95,6 +103,7 @@ function ChangePassword() {
           row.setResult(t("settings.changeMasterDone"));
         }}
       />
+      <DisablePasswordDialog open={disabling} onClose={() => setDisabling(false)} />
     </>
   );
 }

@@ -2,11 +2,11 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion, useAnimate } from "motion/react";
 import { api, asError, type VaultStatus } from "../../api";
-import { qk } from "../../data";
+import { qk, usePlatformCaps } from "../../data";
 import { Button } from "../../ui/Button";
 import { Field, Input } from "../../ui/Field";
 import { DUR, EASE, Morph, prefersReducedMotion, SPRING, Swap, TWEEN } from "../../ui/motion";
-import { friendly } from "../../ui/Toast";
+import { friendly, toast } from "../../ui/Toast";
 import { getLang, t } from "../../i18n";
 import { PasswordField, useNewPassword } from "./PasswordDialog";
 import { publishRecoveryCode } from "./recoveryCode";
@@ -14,7 +14,7 @@ import "./vault.css";
 
 export type LockReason = "start" | "manual" | "idle";
 
-type Card = { onFail: () => void; onFixed: () => void; onOpen: () => void };
+type Card = { onFail: () => void; onFixed: () => void; onOpen: (passwordOff?: boolean) => void };
 const LIFT_MS = 120;
 
 export function UnlockScreen({ status, reason }: { status: VaultStatus; reason: LockReason }) {
@@ -31,12 +31,12 @@ export function UnlockScreen({ status, reason }: { status: VaultStatus; reason: 
     },
     onFixed: () => setWrong(false),
     // A timer, not the animation's end: a window out of sight draws no frames.
-    onOpen: () => {
+    onOpen: (passwordOff) => {
       setWrong(false);
       setOpen(true);
       animate(card.current, { opacity: 0, scale: 0.97 }, { ...TWEEN.exit, delay: LIFT_MS / 1000 });
       setTimeout(() => {
-        qc.setQueryData<VaultStatus>(qk.vault, { ...status, locked: false, needsMasterSetup: false });
+        qc.setQueryData<VaultStatus>(qk.vault, { ...status, locked: false, needsMasterSetup: false, ...(passwordOff && { mode: "dpapi", hasRecovery: false }) });
         qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== qk.background[0] });
       }, LIFT_MS + DUR.exit);
     },
@@ -136,6 +136,8 @@ function UnlockForm({ lead, hasRecovery, onForgot, onFail, onFixed, onOpen }: Ca
   const [peek, setPeek] = useState(false);
   const [problem, setProblem] = useState<{ field: boolean; text: string } | null>(null);
   const [tried, setTried] = useState(false);
+  const [dontAsk, setDontAsk] = useState(false);
+  const { osKeyring } = usePlatformCaps();
   const [busy, setBusy] = useState(false);
   useEffect(() => form.current?.querySelector<HTMLElement>("[data-autofocus]")?.focus(), []);
 
@@ -152,7 +154,7 @@ function UnlockForm({ lead, hasRecovery, onForgot, onFail, onFixed, onOpen }: Ca
     setBusy(true);
     try {
       await api.vaultUnlock(pw);
-      onOpen();
+      onOpen(dontAsk && (await disablePassword(pw)));
     } catch (err) {
       const e2 = asError(err);
       const wrong = e2.kind === "wrongPassword";
@@ -182,6 +184,15 @@ function UnlockForm({ lead, hasRecovery, onForgot, onFail, onFixed, onOpen }: Ca
         peek={peek}
         onPeek={() => setPeek(!peek)}
       />
+      {osKeyring && (
+        <label className="flex items-start gap-2.5">
+          <input type="checkbox" className="cb mt-0.5" checked={dontAsk} onChange={(e) => setDontAsk(e.target.checked)} />
+          <span className="min-w-0">
+            {t("vault.dontAsk")}
+            <span className="block meta">{t("vault.dontAskHint")}</span>
+          </span>
+        </label>
+      )}
       {problem && !problem.field && <p role="alert" className="alert">{problem.text}</p>}
       {tried && !hasRecovery && <p className="vault-forgot well selectable">{t("vault.forgot")}</p>}
       <div className="flex flex-col gap-2">
@@ -196,6 +207,17 @@ function UnlockForm({ lead, hasRecovery, onForgot, onFail, onFixed, onOpen }: Ca
       </div>
     </form>
   );
+}
+
+async function disablePassword(current: string) {
+  try {
+    await api.vaultSetMode("dpapi", current);
+    toast(t("settings.removeMasterDone"));
+    return true;
+  } catch (err) {
+    toast(t("vault.dontAskFailed", { why: friendly(asError(err)) }), "error", true);
+    return false;
+  }
 }
 
 type Slot = "code" | "next" | "confirm" | "form";

@@ -182,11 +182,11 @@ const SETTINGS_ENTRIES: readonly Entry[] = [
   { id: "seasonal", place: appearance, label: "settings.seasonal", hint: "settings.seasonalHint", field: "seasonal", control: SWITCH, aliases: ["christmas", "winter", "snow", "holiday", "festive", "december"] },
 
   {
-    id: "encryption", place: security, label: "settings.encryption", field: "vault.mode", control: CUSTOM, aliases: ["dpapi", "keychain", "keyring", "secret service", "aes", "password", "hello", "touch id", "vault"],
+    id: "encryption", place: security, label: "settings.encryption", field: "vault.mode", control: CUSTOM, aliases: ["dpapi", "keychain", "keyring", "secret service", "aes", "password", "hello", "touch id", "vault", "disable", "remove", "turn off"],
     hint: (c) => (master(c) ? "settings.encryptionHintMaster" : c.caps.os === "macos" ? "settings.encryptionHintKeychain" : c.caps.os === "linux" ? "settings.encryptionHintLinux" : "settings.encryptionHintDpapi"),
     more: (c) => (master(c) ? "settings.encryptionMoreMaster" : c.caps.os === "macos" ? "settings.encryptionMoreKeychain" : c.caps.os === "linux" ? "settings.encryptionMoreLinux" : "settings.encryptionMoreDpapi"),
   },
-  { id: "masterPassword", place: security, when: master, fallback: "encryption", label: "settings.masterPassword", hint: "settings.masterPasswordHint", control: ACTION, aliases: ["password", "change"] },
+  { id: "masterPassword", place: security, when: master, fallback: "encryption", label: "settings.masterPassword", hint: "settings.masterPasswordHint", control: ACTION, aliases: ["password", "change", "vault", "disable", "remove", "turn off"] },
   {
     id: "recoveryCode", place: security, when: master, fallback: "encryption", label: "vault.recovery.code", control: ACTION, aliases: ["forgot", "recover"],
     hint: (c) => (c.vault.hasRecovery ? "vault.recovery.rowHintOn" : "vault.recovery.rowHintOff"),

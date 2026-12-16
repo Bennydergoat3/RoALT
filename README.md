@@ -378,6 +378,8 @@ By default the vault is locked to your Windows account (DPAPI), so it opens sile
 account can't open it, though software running as your Windows user can. Windows Hello in this mode confirms
 reveal, copy, and export in the UI. For protection against software running on your account while RoALT is locked,
 set a master password in **Settings**: RoALT then asks for it on start and locks itself when you're idle or lock Windows.
+To stop it, press **Disable…** in **Settings › Security › Master password**, or tick **Don't ask again on this PC** on the
+unlock screen.
 
 </details>
 
