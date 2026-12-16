@@ -1,0 +1,68 @@
+name = "roalt-api"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = false
+routes = [{ pattern = "api.roalt.dev", custom_domain = true }]
+
+[triggers]
+crons = ["23 3 * * *"]
+
+[observability]
+enabled = false
+
+[assets]
+directory = "public"
+binding = "ASSETS"
+run_worker_first = ["/v1/*"]
+
+[vars]
+GITHUB_CLIENT_ID = "Ov23liAj7JQ8UHd8ofbv"
+PADDLE_ENV = "sandbox"
+PADDLE_API = "https://sandbox-api.paddle.com"
+PADDLE_CLIENT_TOKEN = "test_4712ae015fb877234fae97ebe99"
+ADMIN_GH_IDS = ""
+
+[vars.PLANS.free]
+bench_day = 1000
+pcs = 1
+
+[vars.PLANS.starter]
+bench_day = 10000
+pcs = 5
+eur = 9
+price = "pri_01m9x7wfpk905k44r8g74ygvcd"
+
+[vars.PLANS.pro]
+bench_day = 50000
+pcs = 50
+eur = 29
+price = "pri_01m9x7wwg89rr2z8h3fh0n4ysx"
+
+[vars.PLANS.scale]
+bench_day = 250000
+pcs = 500
+eur = 99
+price = "pri_01m9x7x203ybf02x2n1x01je0h"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "roalt-api"
+database_id = "2dbf6f4c-1169-43a4-b4a5-60fba3878463"
+
+[[durable_objects.bindings]]
+name = "METER"
+class_name = "Meter"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Meter"]
+
+[[services]]
+binding = "BENCH"
+service = "roalt-bench"
+entrypoint = "BenchData"
+
+[[ratelimits]]
+name = "KEY_LIMIT"
+namespace_id = "1002"
+simple = { limit = 100, period = 10 }

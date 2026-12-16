@@ -2,7 +2,7 @@ import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
-import { handle, cleanup, RUN_TTL_MS, MAX_WINDOWS_PER_SLOT } from "../bench.js";
+import { handle, cleanup, hallPage, cardFor, estimateFor, estimatesFor, RUN_TTL_MS, MAX_WINDOWS_PER_SLOT } from "../bench.js";
 import { validate } from "../validate.js";
 import { estimate, withoutOutliers } from "../estimate.js";
 import { settingsCode } from "../presets.js";
@@ -38,14 +38,25 @@ function d1() {
   };
 }
 
+function limiter(max) {
+  const seen = new Map();
+  return {
+    limit: async ({ key }) => {
+      seen.set(key, (seen.get(key) ?? 0) + 1);
+      return { success: seen.get(key) <= max };
+    },
+  };
+}
+
 let env;
 beforeEach(() => {
-  env = { DB: d1(), GAME_KEY: KEY, WORKLOAD_HASH: HASH, IP_SALT: "salt" };
+  env = { DB: d1(), GAME_KEY: KEY, WORKLOAD_HASH: HASH, IP_SALT: "salt", PUBLIC_LIMIT: limiter(60) };
 });
 
-function call(method, path, { body, auth, ip = "1.2.3.4", now = T0 } = {}) {
+function call(method, path, { body, auth, ip = "1.2.3.4", now = T0, origin } = {}) {
   const headers = { "cf-connecting-ip": ip };
   if (auth) headers.authorization = `Bearer ${auth}`;
+  if (origin) headers.origin = origin;
   const request = new Request(`https://bench.test${path}`, { method, headers, body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body) });
   return handle(request, env, now).then(async (r) => ({ status: r.status, headers: r.headers, body: await r.json().catch(() => null) }));
 }
@@ -248,10 +259,10 @@ test("B4 without ETW the run is judged on in-game windows only", () => {
 });
 
 test("L6 an empty hall returns no cards", async () => {
-  const r = await call("GET", "/v1/hall?preset=P&sort=best");
+  const r = await call("GET", "/v1/hall?preset=P&sort=best", { origin: "https://roalt.dev" });
   assert.equal(r.status, 200);
   assert.deepEqual(r.body.cards, []);
-  assert.equal(r.headers.get("access-control-allow-origin"), "*");
+  assert.equal(r.headers.get("access-control-allow-origin"), "https://roalt.dev");
 });
 
 test("B5 hall ranks best by N and cleanest by stability", async () => {
@@ -307,9 +318,9 @@ test("B7 a single result card", async () => {
   assert.equal(r.status, 200);
   assert.equal(r.body.n, 2);
   assert.equal(r.body.hardware.cpu, HW.cpu);
-  const missing = await call("GET", "/v1/results/abcdefghabcdefgh");
+  const missing = await call("GET", "/v1/results/abcdefghabcdefgh", { origin: "https://www.roalt.dev" });
   assert.equal(missing.status, 404);
-  assert.equal(missing.headers.get("access-control-allow-origin"), "*", "a web page can tell a missing result from an outage");
+  assert.equal(missing.headers.get("access-control-allow-origin"), "https://www.roalt.dev", "roalt.dev can tell a missing result from an outage");
 });
 
 test("B8 anonymous public results need the game key and valid scores", async () => {
@@ -337,4 +348,55 @@ test("cleanup drops rate rows after 24 h and stale open runs", async () => {
 
 test("unknown routes are 404", async () => {
   assert.equal((await call("GET", "/nope")).status, 404);
+});
+
+test("P1 only roalt.dev and localhost pages may read the public endpoints", async () => {
+  for (const origin of ["https://roalt.dev", "https://www.roalt.dev", "http://localhost:5173", "http://127.0.0.1"]) {
+    const r = await call("GET", "/v1/hall?preset=P", { origin });
+    assert.equal(r.headers.get("access-control-allow-origin"), origin);
+    assert.equal(r.headers.get("vary"), "origin");
+  }
+  for (const origin of ["https://evil.example", "https://roalt.dev.evil.example", "http://roalt.dev", "null"]) {
+    const r = await call("GET", "/v1/estimate?preset=P&cpu=x&gpu=y&threads=8&ram=8", { origin });
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get("access-control-allow-origin"), null);
+  }
+  const preflight = await handle(new Request("https://bench.test/v1/hall", { method: "OPTIONS", headers: { origin: "https://evil.example" } }), env, T0);
+  assert.equal(preflight.headers.get("access-control-allow-origin"), null);
+});
+
+test("P1 RoALT's own calls carry no Origin and still work", async () => {
+  const r = await call("GET", "/v1/estimate?preset=P&cpu=x&gpu=y&threads=8&ram=8");
+  assert.equal(r.status, 200);
+  assert.equal(r.body.basis, "none");
+});
+
+test("P1 public reads are limited per IP, other IPs and run uploads are not", async () => {
+  env.PUBLIC_LIMIT = limiter(2);
+  assert.equal((await call("GET", "/v1/hall?preset=P")).status, 200);
+  assert.equal((await call("GET", "/v1/estimate?preset=P&cpu=x&gpu=y&threads=8&ram=8")).status, 200);
+  const over = await call("GET", "/v1/results/abcdefghabcdefgh", { origin: "https://roalt.dev" });
+  assert.equal(over.status, 429);
+  assert.equal(over.body.code, "rate_limited");
+  assert.equal(over.headers.get("retry-after"), "60");
+  assert.equal(over.headers.get("access-control-allow-origin"), "https://roalt.dev");
+  assert.equal((await call("GET", "/v1/hall?preset=P", { ip: "5.6.7.8" })).status, 200);
+  await startRun();
+});
+
+test("P1 the data entrypoint pages by the caller's size and refuses like the routes", async () => {
+  for (let i = 0; i < 25; i++) await fullRun({ result: { n: 10 + i } });
+  const p = new URLSearchParams({ preset: "P", sort: "all" });
+  assert.equal((await hallPage(env, p, 100)).cards.length, 25);
+  assert.equal((await hallPage(env, p, 20)).cards.length, 20);
+  await assert.rejects(hallPage(env, new URLSearchParams({ preset: "nope" }), 20), { message: "bad_request" });
+  await assert.rejects(cardFor(env, "abcdefghabcdefgh"), { message: "no_result" });
+});
+
+test("P2 batch estimates answer exactly like one estimate each, and refuse a bad item", async () => {
+  for (let i = 0; i < 5; i++) await fullRun({ result: { n: 10 + i } });
+  const queries = ["preset=P&cpu=x&gpu=y&threads=8&ram=8", "preset=P&cpu=Intel%20i5&gpu=Intel%20UHD&threads=12&ram=16&vram=0&integrated=1"];
+  const batch = await estimatesFor(env, queries);
+  for (const [i, q] of queries.entries()) assert.deepEqual(batch[i], await estimateFor(env, new URLSearchParams(q)));
+  await assert.rejects(estimatesFor(env, [queries[0], "preset=nope&cpu=x&gpu=y&threads=8&ram=8"]), { message: "bad_request" });
 });

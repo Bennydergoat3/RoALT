@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Portal · RoALT Developer API</title>
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="/style.css">
+<script src="https://cdn.paddle.com/paddle/v2/paddle.js" defer></script>
+<script src="/portal/portal.js" defer></script>
+</head>
+<body>
+<div class="wrap">
+  <header class="bar">
+    <a class="mark" href="/">RoALT<span>Developer API</span></a>
+    <nav aria-label="Pages">
+      <a href="/docs/">Docs</a>
+      <span id="who" class="muted trunc" hidden></span>
+      <button id="logout" class="btn ghost" type="button" hidden>Sign out</button>
+    </nav>
+  </header>
+
+  <main id="main">
+    <div id="status" role="status" aria-live="polite"></div>
+
+    <section id="signed-out" hidden>
+      <h1>Developer portal</h1>
+      <p class="lede">Sign in with GitHub to create API keys, see your usage and change your plan.</p>
+      <p><a class="btn" href="/v1/auth/github">Sign in with GitHub</a></p>
+      <p class="muted">By signing in you accept the <a href="https://roalt.dev/api-terms.html">API terms</a>. We keep your GitHub id, login and verified email, nothing else. <a href="https://roalt.dev/privacy.html">Privacy</a> · <a href="https://roalt.dev/api-terms.html#refunds">Refunds</a></p>
+    </section>
+
+    <div id="signed-in" hidden>
+      <section aria-labelledby="plan-h">
+        <h2 id="plan-h">Plan and usage</h2>
+        <div class="card">
+          <p><strong id="plan-name"></strong> <span id="plan-until" class="muted"></span></p>
+          <p><span id="used"></span> of <span id="limit"></span> Bench calls today (resets 00:00 UTC)</p>
+          <div class="meter" aria-hidden="true"><span id="bar"></span></div>
+          <details>
+            <summary>Last 30 days</summary>
+            <div class="scroll"><table><thead><tr><th scope="col">Day (UTC)</th><th scope="col">Bench calls</th></tr></thead><tbody id="history"></tbody></table></div>
+          </details>
+        </div>
+        <div class="tiers" id="tiers"></div>
+        <p class="row"><button id="billing" class="btn ghost" type="button" hidden>Billing, invoices and cancel</button></p>
+      </section>
+
+      <section aria-labelledby="keys-h">
+        <h2 id="keys-h">API keys</h2>
+        <p class="muted">Up to 5 active keys. Send one as <code>Authorization: Bearer roalt_…</code>. A key is shown once, right after you create it.</p>
+        <div id="secret" class="card secret" hidden tabindex="-1">
+          <p><strong>Copy this key now.</strong> It will not be shown again.</p>
+          <code id="secret-value"></code>
+          <p class="row"><button id="copy" class="btn" type="button">Copy key</button> <button id="secret-done" class="btn ghost" type="button">Done</button></p>
+        </div>
+        <form id="new-key" class="row">
+          <label for="key-name">Key name</label>
+          <input id="key-name" type="text" maxlength="40" required autocomplete="off" placeholder="production">
+          <button class="btn" type="submit">Create key</button>
+        </form>
+        <div class="scroll">
+          <table>
+            <thead><tr><th scope="col">Name</th><th scope="col">Key</th><th scope="col">Created</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+            <tbody id="keys"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section aria-labelledby="account-h">
+        <h2 id="account-h">Account</h2>
+        <p class="muted">Deleting your account removes your keys, usage and sign-in data at once. Cancel any subscription first; Paddle keeps its own invoices.</p>
+        <p><button id="delete" class="btn danger" type="button">Delete account</button></p>
+      </section>
+    </div>
+  </main>
+</div>
+</body>
+</html>

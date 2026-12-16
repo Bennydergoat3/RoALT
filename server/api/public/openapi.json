@@ -1,0 +1,671 @@
+{
+  "openapi": "3.1.1",
+  "info": {
+    "title": "RoALT Developer API",
+    "version": "1.0.0",
+    "summary": "Capacity estimates and benchmark result cards from RoALT Bench.",
+    "description": "How many Roblox clients a PC can run, estimated from crowd-sourced RoALT Bench runs. Authenticate with an API key from https://api.roalt.dev/portal/ sent as `Authorization: Bearer roalt_…`. Keys in URLs are refused. Every answer carries `RateLimit-Policy` and `RateLimit` headers (IETF draft). Errors are RFC 9457 problem details with a stable `code`.",
+    "termsOfService": "https://roalt.dev/api-terms.html",
+    "contact": {
+      "name": "RoALT",
+      "url": "https://roalt.dev/contact.html"
+    }
+  },
+  "servers": [
+    {
+      "url": "https://api.roalt.dev"
+    }
+  ],
+  "security": [
+    {
+      "apiKey": []
+    }
+  ],
+  "tags": [
+    {
+      "name": "Bench",
+      "description": "Capacity estimates and result cards."
+    }
+  ],
+  "paths": {
+    "/v1/bench/estimate": {
+      "get": {
+        "tags": [
+          "Bench"
+        ],
+        "operationId": "getEstimate",
+        "summary": "Estimate how many clients one PC runs",
+        "description": "Counts as 1 call.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/preset"
+          },
+          {
+            "name": "cpu",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "example": "AMD Ryzen 7 5800X"
+          },
+          {
+            "name": "gpu",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "example": "NVIDIA GeForce RTX 3070"
+          },
+          {
+            "name": "threads",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "example": 16
+          },
+          {
+            "name": "ram",
+            "in": "query",
+            "required": true,
+            "description": "System memory in GB.",
+            "schema": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "example": 32
+          },
+          {
+            "name": "vram",
+            "in": "query",
+            "description": "Video memory in GB.",
+            "schema": {
+              "type": "number",
+              "minimum": 0,
+              "default": 0
+            },
+            "example": 8
+          },
+          {
+            "name": "integrated",
+            "in": "query",
+            "description": "1 when the GPU is integrated.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "0",
+                "1",
+                "true",
+                "false"
+              ],
+              "default": "0"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The estimate.",
+            "headers": {
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimitPolicy"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Estimate"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "429": {
+            "$ref": "#/components/responses/Limited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/v1/bench/estimates": {
+      "post": {
+        "tags": [
+          "Bench"
+        ],
+        "operationId": "postEstimates",
+        "summary": "Estimate up to 100 PCs at once",
+        "description": "Counts as one call per query. When fewer calls remain today than queries sent, the whole batch is refused and nothing is counted.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "queries"
+                ],
+                "properties": {
+                  "queries": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 100,
+                    "items": {
+                      "$ref": "#/components/schemas/Hardware"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "One estimate per query, in order.",
+            "headers": {
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimitPolicy"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "estimates": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Estimate"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "429": {
+            "$ref": "#/components/responses/Limited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/v1/bench/results": {
+      "get": {
+        "tags": [
+          "Bench"
+        ],
+        "operationId": "listResults",
+        "summary": "List result cards",
+        "description": "Counts as 1 call. Answers can be up to 60 seconds old.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/preset"
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "best",
+                "cleanest",
+                "all"
+              ],
+              "default": "best"
+            },
+            "description": "`best`: verified, plugged in, outliers removed, most clients first. `cleanest`: steadiest frame times first. `all`: every result, newest first."
+          },
+          {
+            "name": "cpu",
+            "in": "query",
+            "description": "Substring match, case-insensitive.",
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "gpu",
+            "in": "query",
+            "description": "Substring match, case-insensitive.",
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "ram",
+            "in": "query",
+            "description": "RAM bucket as shown on roalt.dev/benchmarks.",
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of cards. A page past the end has no cards.",
+            "headers": {
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimitPolicy"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "preset": {
+                      "type": "string"
+                    },
+                    "sort": {
+                      "type": "string"
+                    },
+                    "page": {
+                      "type": "integer"
+                    },
+                    "total": {
+                      "type": "integer"
+                    },
+                    "cards": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Card"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "429": {
+            "$ref": "#/components/responses/Limited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/v1/bench/results/{id}": {
+      "get": {
+        "tags": [
+          "Bench"
+        ],
+        "operationId": "getResult",
+        "summary": "One result card",
+        "description": "Counts as 1 call.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z2-7]{16}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The card.",
+            "headers": {
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimitPolicy"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Card"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "429": {
+            "$ref": "#/components/responses/Limited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "apiKey": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "roalt_ + 46 base62 characters",
+        "description": "Create keys at https://api.roalt.dev/portal/."
+      }
+    },
+    "parameters": {
+      "preset": {
+        "name": "preset",
+        "in": "query",
+        "description": "Graphics preset the benchmark ran with.",
+        "schema": {
+          "type": "string",
+          "default": "P",
+          "maxLength": 128
+        }
+      }
+    },
+    "responses": {
+      "Problem": {
+        "description": "RFC 9457 problem details.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "Limited": {
+        "description": "`quota_exceeded` (daily quota used up) or `rate_limited` (more than 100 calls in 10 seconds on one key).",
+        "headers": {
+          "Retry-After": {
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Seconds to wait."
+          },
+          "RateLimit-Policy": {
+            "$ref": "#/components/headers/RateLimitPolicy"
+          },
+          "RateLimit": {
+            "$ref": "#/components/headers/RateLimit"
+          }
+        },
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "Hardware": {
+        "type": "object",
+        "required": [
+          "cpu",
+          "gpu",
+          "threads",
+          "ram"
+        ],
+        "properties": {
+          "preset": {
+            "type": "string",
+            "default": "P"
+          },
+          "cpu": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "gpu": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "threads": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "ram": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "vram": {
+            "type": "number",
+            "minimum": 0
+          },
+          "integrated": {
+            "type": [
+              "integer",
+              "string",
+              "boolean"
+            ]
+          }
+        }
+      },
+      "Estimate": {
+        "type": "object",
+        "description": "`basis` is `exact` when this hardware has verified results, `similar` when the nearest hardware is used, and `none` when there is no data yet (then only `preset` and `basis` are set).",
+        "required": [
+          "preset",
+          "basis"
+        ],
+        "properties": {
+          "preset": {
+            "type": "string"
+          },
+          "basis": {
+            "type": "string",
+            "enum": [
+              "exact",
+              "similar",
+              "none"
+            ]
+          },
+          "samples": {
+            "type": "integer"
+          },
+          "n_p25": {
+            "type": "integer",
+            "description": "25th percentile of clients run."
+          },
+          "n_median": {
+            "type": "integer",
+            "description": "Median clients run."
+          },
+          "uncertainty": {
+            "type": "string",
+            "enum": [
+              "low",
+              "medium",
+              "high"
+            ]
+          }
+        }
+      },
+      "Card": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "preset": {
+            "type": "string"
+          },
+          "n": {
+            "type": "integer",
+            "description": "Clients run."
+          },
+          "more": {
+            "type": "boolean",
+            "description": "The run stopped at its planned maximum, so the PC may run more."
+          },
+          "limit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What ran out first."
+          },
+          "status": {
+            "type": "string"
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "etw": {
+            "type": "boolean"
+          },
+          "stability": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "battery": {
+            "type": "boolean"
+          },
+          "hardware": {
+            "type": "object",
+            "properties": {
+              "cpu": {
+                "type": "string"
+              },
+              "threads": {
+                "type": "integer"
+              },
+              "ramGb": {
+                "type": "number"
+              },
+              "gpu": {
+                "type": "string"
+              },
+              "vramGb": {
+                "type": "number"
+              },
+              "integrated": {
+                "type": "boolean"
+              }
+            }
+          },
+          "date": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "settingsCode": {
+            "type": "string"
+          }
+        }
+      },
+      "Problem": {
+        "type": "object",
+        "required": [
+          "type",
+          "title",
+          "status",
+          "code"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "format": "uri"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer"
+          },
+          "code": {
+            "type": "string",
+            "enum": [
+              "bad_request",
+              "invalid_key",
+              "revoked_key",
+              "key_in_url",
+              "quota_exceeded",
+              "rate_limited",
+              "not_found",
+              "too_large",
+              "upstream_busy",
+              "internal"
+            ]
+          }
+        }
+      }
+    },
+    "headers": {
+      "RateLimitPolicy": {
+        "description": "`\"daily\";q=<calls a day>;w=86400, \"burst\";q=100;w=10`",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "RateLimit": {
+        "description": "`\"daily\";r=<calls left today>;t=<seconds to 00:00 UTC>`",
+        "schema": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

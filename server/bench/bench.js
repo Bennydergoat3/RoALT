@@ -14,6 +14,8 @@ const TELEMETRY_MAX_BYTES = 32 * 1024;
 const RESULT_MAX_BYTES = 256 * 1024;
 const PUBLIC_MAX_BYTES = 8 * 1024;
 const HALL_PAGE = 20;
+export const MAX_PAGE = 100;
+const ORIGIN = /^(https:\/\/(www\.)?roalt\.dev|https?:\/\/(localhost|127\.0\.0\.1)(:\d{1,5})?)$/;
 const BASE32 = "abcdefghijklmnopqrstuvwxyz234567";
 const RUN_ID = /^[a-z2-7]{16}$/;
 const HIST_BUCKETS = 48;
@@ -96,6 +98,20 @@ async function run(db, query, ...params) {
   return db.prepare(query).bind(...params).run();
 }
 
+function cors(request) {
+  const origin = request.headers.get("origin") ?? "";
+  return ORIGIN.test(origin) ? { "access-control-allow-origin": origin, vary: "origin" } : { vary: "origin" };
+}
+
+function ipKey(request, env) {
+  return sha256(`${env.IP_SALT ?? ""}:${request.headers.get("cf-connecting-ip") ?? "unknown"}`);
+}
+
+async function publicLimit(request, env) {
+  const { success } = await env.PUBLIC_LIMIT.limit({ key: await ipKey(request, env) });
+  if (!success) refuse(429, "rate_limited", { "retry-after": "60" });
+}
+
 function requireGameKey(request, env) {
   if (!env.GAME_KEY || !equalStrings(bearer(request), env.GAME_KEY)) refuse(401, "bad_key");
 }
@@ -113,8 +129,7 @@ async function startRun(request, env, now) {
   if (!(input.preset in PRESETS) || !isInt(input.plannedMax, 1, MAX_SLOTS) || !isText(input.roaltVersion, 32) || !/^\d{1,20}$/.test(String(input.labPlaceId ?? ""))) {
     refuse(400, "bad_request");
   }
-  const ip = request.headers.get("cf-connecting-ip") ?? "unknown";
-  const key = await sha256(`${env.IP_SALT ?? ""}:${ip}`);
+  const key = await ipKey(request, env);
   const recent = await all(env.DB, "SELECT at FROM rate WHERE key = ? AND at > ? ORDER BY at", key, now - HOUR);
   if (recent.length >= RUNS_PER_HOUR) {
     refuse(429, "rate_limited", { "retry-after": String(Math.ceil((recent[0].at + HOUR - now) / 1000)) });
@@ -330,25 +345,24 @@ function outlierFree(rows) {
   return kept;
 }
 
-async function hall(env, url) {
-  const preset = url.searchParams.get("preset") ?? "P";
-  const sort = url.searchParams.get("sort") ?? "best";
+export async function hallPage(env, p, pageSize) {
+  const preset = p.get("preset") ?? "P";
+  const sort = p.get("sort") ?? "best";
   if (!(preset in PRESETS) || !["best", "cleanest", "all"].includes(sort)) refuse(400, "bad_request");
-  const page = Math.max(0, Number.parseInt(url.searchParams.get("page") ?? "0", 10) || 0);
-  const cpu = (url.searchParams.get("cpu") ?? "").toLowerCase();
-  const gpu = (url.searchParams.get("gpu") ?? "").toLowerCase();
-  const ram = url.searchParams.get("ram") ?? "";
+  const page = Math.max(0, Number.parseInt(p.get("page") ?? "0", 10) || 0);
+  const cpu = (p.get("cpu") ?? "").toLowerCase();
+  const gpu = (p.get("gpu") ?? "").toLowerCase();
+  const ram = p.get("ram") ?? "";
   const status = sort === "all" ? "" : "AND r.status = 'verified' AND r.battery = 0";
   let rows = await all(env.DB, `${CARD_SELECT} WHERE r.preset = ? ${status} ORDER BY r.created_at DESC LIMIT 5000`, preset);
   rows = rows.filter((r) => (!cpu || r.cpu.toLowerCase().includes(cpu)) && (!gpu || r.gpu.toLowerCase().includes(gpu)) && (!ram || ramBucket(r.ram_gb) === ram));
   if (sort === "best") rows = outlierFree(rows).sort((a, b) => b.n - a.n || a.created_at - b.created_at);
   if (sort === "cleanest") rows = rows.filter((r) => r.stability !== null).sort((a, b) => b.stability - a.stability || b.n - a.n);
-  const slice = rows.slice(page * HALL_PAGE, (page + 1) * HALL_PAGE);
-  return json(200, { preset, sort, page, total: rows.length, cards: slice.map(card) }, { "access-control-allow-origin": "*", "cache-control": "public, max-age=60" });
+  const slice = rows.slice(page * pageSize, (page + 1) * pageSize);
+  return { preset, sort, page, total: rows.length, cards: slice.map(card) };
 }
 
-async function estimateRoute(env, url) {
-  const p = url.searchParams;
+function estimateQuery(p) {
   const preset = p.get("preset") ?? "P";
   const query = {
     cpu: p.get("cpu") ?? "",
@@ -359,19 +373,34 @@ async function estimateRoute(env, url) {
     integrated: p.get("integrated") === "1" || p.get("integrated") === "true" ? 1 : 0,
   };
   if (!(preset in PRESETS) || !query.cpu || !query.gpu || !(query.threads > 0) || !(query.ram_gb > 0)) refuse(400, "bad_request");
-  const verified = await all(
+  return { preset, query };
+}
+
+function verifiedFor(env, preset) {
+  return all(
     env.DB,
     "SELECT r.n, r.hw_key, h.threads, h.ram_gb, h.vram_gb, h.integrated FROM results r JOIN hardware h ON h.id = r.hw_id WHERE r.preset = ? AND r.status = 'verified' AND r.battery = 0",
     preset,
   );
-  return json(200, { preset, ...estimate(query, verified) }, { "access-control-allow-origin": "*", "cache-control": "public, max-age=300" });
 }
 
-async function resultCard(env, id) {
+export async function estimateFor(env, p) {
+  const { preset, query } = estimateQuery(p);
+  return { preset, ...estimate(query, await verifiedFor(env, preset)) };
+}
+
+export async function estimatesFor(env, list) {
+  const asked = list.map((q) => estimateQuery(new URLSearchParams(q)));
+  const verified = new Map();
+  for (const { preset } of asked) if (!verified.has(preset)) verified.set(preset, await verifiedFor(env, preset));
+  return asked.map(({ preset, query }) => ({ preset, ...estimate(query, verified.get(preset)) }));
+}
+
+export async function cardFor(env, id) {
   if (!RUN_ID.test(id)) refuse(404, "no_result");
   const row = await first(env.DB, `${CARD_SELECT} WHERE r.run_id = ?`, id);
   if (!row) refuse(404, "no_result");
-  return json(200, card(row), { "access-control-allow-origin": "*" });
+  return card(row);
 }
 
 async function publicResult(request, env, now) {
@@ -411,13 +440,20 @@ export async function handle(request, env, now) {
   const url = new URL(request.url);
   const path = url.pathname;
   const method = request.method;
+  const open = cors(request);
   try {
-    if (method === "OPTIONS") return new Response(null, { status: 204, headers: { "access-control-allow-origin": "*", "access-control-allow-methods": "GET" } });
+    if (method === "OPTIONS") return new Response(null, { status: 204, headers: { ...open, "access-control-allow-methods": "GET" } });
     if (method === "POST" && path === "/v1/runs") return await startRun(request, env, now);
     if (method === "POST" && path === "/v1/lab/telemetry") return await telemetry(request, env, now);
     if (method === "POST" && path === "/v1/public/results") return await publicResult(request, env, now);
-    if (method === "GET" && path === "/v1/hall") return await hall(env, url);
-    if (method === "GET" && path === "/v1/estimate") return await estimateRoute(env, url);
+    if (method === "GET" && path === "/v1/hall") {
+      await publicLimit(request, env);
+      return json(200, await hallPage(env, url.searchParams, HALL_PAGE), { ...open, "cache-control": "public, max-age=60" });
+    }
+    if (method === "GET" && path === "/v1/estimate") {
+      await publicLimit(request, env);
+      return json(200, await estimateFor(env, url.searchParams), { ...open, "cache-control": "public, max-age=300" });
+    }
     const runMatch = /^\/v1\/runs\/([^/]+)(\/live|\/result)?$/.exec(path);
     if (runMatch) {
       const [, id, tail] = runMatch;
@@ -426,11 +462,13 @@ export async function handle(request, env, now) {
       if (method === "DELETE" && !tail) return await deleteRun(request, env, id, now);
     }
     const resultMatch = /^\/v1\/results\/([^/]+)$/.exec(path);
-    if (method === "GET" && resultMatch) return await resultCard(env, resultMatch[1]);
+    if (method === "GET" && resultMatch) {
+      await publicLimit(request, env);
+      return json(200, await cardFor(env, resultMatch[1]), open);
+    }
     return json(404, { error: "not found", code: "not_found" });
   } catch (error) {
-    const open = method === "GET" ? { "access-control-allow-origin": "*" } : {};
-    if (error instanceof Refusal) return json(error.status, { error: error.code, code: error.code }, { ...open, ...error.headers });
+    if (error instanceof Refusal) return json(error.status, { error: error.code, code: error.code }, { ...(method === "GET" ? open : {}), ...error.headers });
     console.error(error);
     return json(500, { error: "internal", code: "internal" });
   }
