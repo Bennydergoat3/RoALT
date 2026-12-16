@@ -6,6 +6,7 @@ src-tauri/target/
 server/remote-relay/target/
 src-tauri/gen/
 *.log
+*.tsbuildinfo
 .vite/
 .claude/
 installers/
