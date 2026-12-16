@@ -2,6 +2,17 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key>
+      <string>RoALT link</string>
+      <key>CFBundleURLSchemes</key>
+      <array>
+        <string>roalt</string>
+      </array>
+    </dict>
+  </array>
   <key>NSScreenCaptureUsageDescription</key>
   <string>RoALT uses Screen Recording to capture live previews of your Roblox windows for the dashboard and Remote Dashboard.</string>
   <key>NSAppleEventsUsageDescription</key>

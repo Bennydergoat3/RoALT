@@ -332,11 +332,19 @@ pub fn show(pid: u32, what: Show) -> Result<()> {
         Show::Focus => {
             unhide(pid, wid);
             if !activate_pid(pid) {
-                return Err(AppError::Invalid(tr!("Windows didn't let RoALT bring that client to the front.")));
+                return Err(AppError::Invalid(tr!("macOS didn't let RoALT bring that client to the front.")));
             }
         }
     }
     Ok(())
+}
+
+fn cannot_move() -> AppError {
+    AppError::Invalid(if crate::platform::accessibility_granted() {
+        tr!("macOS didn't let RoALT move that Roblox window.")
+    } else {
+        tr!("RoALT can't move Roblox windows yet. Allow RoALT in System Settings › Privacy & Security › Accessibility.")
+    })
 }
 
 static SAVED: Mutex<Vec<(String, u32, Rect)>> = Mutex::new(Vec::new());
@@ -354,7 +362,10 @@ pub fn micro(id: &str, pid: u32, on: bool, size: (u32, u32)) -> Result<(u32, u32
             saved().push((id.to_owned(), pid, r));
         }
         unhide(pid, wid);
-        let _ = ax_set_frame(pid, (0, 0, size.0 as i32, size.1 as i32 + MAC_TITLEBAR_H), true);
+        if !ax_set_frame(pid, (0, 0, size.0 as i32, size.1 as i32 + MAC_TITLEBAR_H), true) {
+            saved().retain(|(i, p, _)| !(i == id && *p == pid));
+            return Err(cannot_move());
+        }
     } else {
         let prev = {
             let mut s = saved();
@@ -386,8 +397,11 @@ pub fn place(id: &str, pid: u32, rect: Rect, small: Small) -> Result<()> {
         saved().retain(|(i, p, _)| !(i == id && *p == pid));
     }
     unhide(pid, wid);
-    let _ = ax_set_frame(pid, rect, false);
-    Ok(())
+    if ax_set_frame(pid, rect, false) {
+        Ok(())
+    } else {
+        Err(cannot_move())
+    }
 }
 
 pub fn tile(clients: &[(String, u32)], area: Rect, micro: Option<(u32, u32)>) -> Vec<(String, Option<Small>)> {

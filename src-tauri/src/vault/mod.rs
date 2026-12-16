@@ -13,7 +13,7 @@ use zeroize::Zeroizing;
 use crate::error::{AppError, Result};
 use crate::model::VaultMode;
 
-pub use dpapi::{os_keyring_available, protect_with, unprotect_with};
+pub use dpapi::{os_keyring_available, protect_with, take_key_refused, unprotect_with};
 pub use hello::{hello_available, windows_hello};
 
 #[derive(Clone)]
@@ -253,7 +253,7 @@ fn wrap_recovery(key: &[u8; 32]) -> Result<(Secret, RecoveryRecord)> {
     let kdf = master::new_recovery_kdf();
     let kek = master::derive_key(code.expose(), &kdf)?;
     let sealed = master::seal(&kek, RECOVERY_AAD, key)?;
-    Ok((code, RecoveryRecord { wrapped_key: dpapi::protect(&sealed)?, kdf }))
+    Ok((code, RecoveryRecord { wrapped_key: dpapi::protect_sealed(&sealed)?, kdf }))
 }
 
 fn wrap_dpapi(key: &[u8; 32]) -> Result<VaultRecord> {
@@ -264,7 +264,7 @@ fn wrap_master(key: &[u8; 32], password: &str) -> Result<VaultRecord> {
     let kdf = master::new_kdf();
     let kek = master::derive_key(password, &kdf)?;
     let sealed = master::seal(&kek, KEY_AAD, key)?;
-    Ok(VaultRecord { mode: VaultMode::Master, wrapped_key: dpapi::protect(&sealed)?, kdf: Some(kdf) })
+    Ok(VaultRecord { mode: VaultMode::Master, wrapped_key: dpapi::protect_sealed(&sealed)?, kdf: Some(kdf) })
 }
 
 fn unwrap_dpapi(rec: &VaultRecord) -> Result<Key> {

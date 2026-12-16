@@ -91,7 +91,13 @@ pub fn layout_area(app: &AppHandle, monitor: &str) -> Option<super::window::Rect
         .or_else(|| app.primary_monitor().ok().flatten())
         .or_else(|| app.get_webview_window("main")?.current_monitor().ok().flatten())?;
     let a = m.work_area();
-    Some((a.position.x, a.position.y, a.size.width as i32, a.size.height as i32))
+    let scale = if cfg!(target_os = "macos") { m.scale_factor() } else { 1.0 };
+    Some(scaled_down((a.position.x, a.position.y, a.size.width as i32, a.size.height as i32), scale))
+}
+
+fn scaled_down((x, y, w, h): super::window::Rect, scale: f64) -> super::window::Rect {
+    let d = |v: i32| (f64::from(v) / scale).round() as i32;
+    (d(x), d(y), d(w), d(h))
 }
 
 fn plan_layout(app: &AppHandle, s: &crate::App, v: &crate::model::Settings, arrived: Option<(&str, u32, i64)>) -> (Vec<Place>, usize) {
@@ -2113,6 +2119,12 @@ mod tests {
     }
 
     const WRONG_ACCOUNT: &str = "Signed in as another account";
+
+    #[test]
+    fn work_areas_shrink_by_their_own_screens_scale() {
+        assert_eq!(scaled_down((0, 50, 2880, 1750), 2.0), (0, 25, 1440, 875));
+        assert_eq!(scaled_down((-1920, 0, 1920, 1080), 1.0), (-1920, 0, 1920, 1080));
+    }
 
     #[test]
     fn the_layout_preview_changes_nothing() {

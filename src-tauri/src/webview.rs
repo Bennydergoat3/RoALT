@@ -319,6 +319,7 @@ pub(crate) async fn harden(window: &Webview, cookie: Option<Secret>, script: Opt
 
 #[cfg(target_os = "macos")]
 pub(crate) async fn harden(window: &Webview, cookie: Option<Secret>, script: Option<Zeroizing<String>>, _sign_in: bool) -> Result<u32> {
+    clear_cookies_async(window, true).await;
     use block2::RcBlock;
     use objc2::runtime::AnyObject;
     use objc2::{MainThreadMarker, MainThreadOnly};
@@ -704,8 +705,22 @@ fn allowed_sign_in(url: &Url) -> bool {
     allowed_on(url, true)
 }
 
+// WKWebView and WebKitGTK also ask about embedded frames, and wry doesn't say which ones are.
+#[cfg(not(windows))]
+fn sign_in_frame(url: &Url) -> bool {
+    const FRAME_HOSTS: [&str; 2] = ["arkoselabs.com", "funcaptcha.com"];
+    url.as_str() == "about:srcdoc"
+        || (url.scheme() == "https" && url.domain().is_some_and(|d| FRAME_HOSTS.iter().any(|h| d == *h || d.strip_suffix(h).is_some_and(|s| s.ends_with('.')))))
+}
+
+#[cfg(windows)]
+fn sign_in_frame(_url: &Url) -> bool {
+    false
+}
+
 fn allowed_on(url: &Url, sign_in: bool) -> bool {
     let ok = url.as_str() == "about:blank"
+        || sign_in_frame(url)
         || (url.scheme() == "https"
             && url.username().is_empty()
             && url.port().is_none()

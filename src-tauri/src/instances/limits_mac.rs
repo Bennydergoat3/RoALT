@@ -1,4 +1,4 @@
-//! macOS process QoS & priority limits via `setpriority` (`PRIO_PROCESS`, `PRIO_DARWIN_BG`)
+//! macOS process QoS & priority limits via `setpriority` (`PRIO_PROCESS`, `PRIO_DARWIN_PROCESS`)
 //! and Apple Silicon P-core / E-core topology detection via `sysctlbyname`.
 
 use std::sync::OnceLock;
@@ -47,17 +47,17 @@ pub(super) fn set_tier(pid: u32, t0: u64, tier: Tier) -> Result<()> {
                     let e = std::io::Error::last_os_error();
                     log::debug!("process {pid}: nice(10) failed: {e}");
                 }
-                if libc::setpriority(libc::PRIO_DARWIN_BG, pid as libc::id_t, 1) != 0 {
+                if libc::setpriority(libc::PRIO_DARWIN_PROCESS, pid as libc::id_t, libc::PRIO_DARWIN_BG) != 0 {
                     let e = std::io::Error::last_os_error();
                     log::debug!("process {pid}: PRIO_DARWIN_BG on failed: {e}");
                 }
             }
             Tier::Normal => {
-                let _ = libc::setpriority(libc::PRIO_DARWIN_BG, pid as libc::id_t, 0);
+                let _ = libc::setpriority(libc::PRIO_DARWIN_PROCESS, pid as libc::id_t, 0);
                 let _ = libc::setpriority(libc::PRIO_PROCESS, pid as libc::id_t, 0);
             }
             Tier::Boost => {
-                let _ = libc::setpriority(libc::PRIO_DARWIN_BG, pid as libc::id_t, 0);
+                let _ = libc::setpriority(libc::PRIO_DARWIN_PROCESS, pid as libc::id_t, 0);
                 // Negative nice values require root on macOS; fall back cleanly to 0 if denied.
                 if libc::setpriority(libc::PRIO_PROCESS, pid as libc::id_t, -4) != 0 {
                     let _ = libc::setpriority(libc::PRIO_PROCESS, pid as libc::id_t, 0);

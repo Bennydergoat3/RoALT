@@ -546,7 +546,7 @@ fn open_system_settings(url: &str) {
 /// On macOS, a native Edit menu is required so Cmd+C / Cmd+V / Cmd+X / Cmd+A / Cmd+Z work inside WKWebView inputs.
 #[cfg(target_os = "macos")]
 pub fn setup_app_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
-    use tauri::menu::{Menu, PredefinedMenuItem, Submenu};
+    use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
     let app_menu = Submenu::with_items(
         app,
         "RoALT",
@@ -560,7 +560,7 @@ pub fn setup_app_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
             &PredefinedMenuItem::hide_others(app, None)?,
             &PredefinedMenuItem::show_all(app, None)?,
             &PredefinedMenuItem::separator(app)?,
-            &PredefinedMenuItem::quit(app, None)?,
+            &MenuItem::with_id(app, MENU_QUIT, tr!("Quit RoALT"), true, Some("Cmd+Q"))?,
         ],
     )?;
     let edit_menu = Submenu::with_items(
@@ -590,7 +590,60 @@ pub fn setup_app_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
     )?;
     let menu = Menu::with_items(app, &[&app_menu, &edit_menu, &window_menu])?;
     app.set_menu(menu)?;
+    app.on_menu_event(|app, e| {
+        if e.id() == MENU_QUIT {
+            app.exit(0);
+        }
+    });
+    quit_events::take_over(app);
     Ok(())
+}
+
+#[cfg(target_os = "macos")]
+const MENU_QUIT: &str = "app-quit";
+
+/// AppKit answers the quit event from the Dock and from logging out with `terminate:`, which ends
+/// the process without Tauri's `ExitRequested`.
+#[cfg(target_os = "macos")]
+mod quit_events {
+    use objc2::rc::Retained;
+    use objc2::runtime::AnyObject;
+    use objc2::{AnyThread, DefinedClass, class, define_class, msg_send, sel};
+    use objc2_foundation::NSObject;
+    use tauri::AppHandle;
+
+    define_class!(
+        // SAFETY: NSObject has no subclassing requirements and the class has no Drop.
+        #[unsafe(super(NSObject))]
+        #[name = "RoaltQuitHandler"]
+        #[ivars = AppHandle]
+        struct QuitHandler;
+
+        impl QuitHandler {
+            #[unsafe(method(quit:withReply:))]
+            fn quit(&self, _event: &AnyObject, _reply: &AnyObject) {
+                self.ivars().exit(0);
+            }
+        }
+    );
+
+    pub fn take_over(app: &AppHandle) {
+        let handler = QuitHandler::alloc().set_ivars(app.clone());
+        // SAFETY: plain NSObject init; the selector takes the two event descriptors the manager passes.
+        // The manager keeps no reference, so the handler is leaked.
+        unsafe {
+            let handler: Retained<QuitHandler> = msg_send![super(handler), init];
+            let manager: Retained<AnyObject> = msg_send![class!(NSAppleEventManager), sharedAppleEventManager];
+            let _: () = msg_send![
+                &*manager,
+                setEventHandler: &*handler,
+                andSelector: sel!(quit:withReply:),
+                forEventClass: u32::from_be_bytes(*b"aevt"),
+                andEventID: u32::from_be_bytes(*b"quit"),
+            ];
+            std::mem::forget(handler);
+        }
+    }
 }
 
 #[cfg(windows)]
@@ -628,21 +681,28 @@ fn shutdown_exe(args: &[&str]) -> std::io::Result<(i32, String)> {
 #[cfg(unix)]
 static SHUTDOWN_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
+#[cfg(target_os = "macos")]
+async fn tell_system_events(what: &str) {
+    let script = format!(r#"tell application "System Events" to {what}"#);
+    let done = tauri::async_runtime::spawn_blocking(move || std::process::Command::new("/usr/bin/osascript").args(["-e", &script]).output()).await;
+    match done {
+        Ok(Ok(o)) if o.status.success() => {}
+        Ok(Ok(o)) => log::warn!("System Events refused {what:?}: {}", String::from_utf8_lossy(&o.stderr).trim()),
+        Ok(Err(e)) => log::warn!("System Events {what:?} failed: {e}"),
+        Err(e) => log::warn!("System Events {what:?} failed: {e}"),
+    }
+}
+
 /// On macOS, `shutdown(8)` requires root; use a cancellable timer that invokes System Events shut down as the user.
 #[cfg(target_os = "macos")]
 pub fn schedule_os_shutdown(secs: u32) -> std::result::Result<(), String> {
     use std::sync::atomic::Ordering;
     let generation = SHUTDOWN_GEN.fetch_add(1, Ordering::AcqRel) + 1;
     tauri::async_runtime::spawn(async move {
+        tell_system_events("get name").await;
         tokio::time::sleep(std::time::Duration::from_secs(u64::from(secs))).await;
-        if SHUTDOWN_GEN.load(Ordering::Acquire) != generation {
-            return;
-        }
-        let out = std::process::Command::new("/usr/bin/osascript")
-            .args(["-e", r#"tell application "System Events" to shut down"#])
-            .output();
-        if let Err(e) = out {
-            log::warn!("macOS shutdown failed: {e}");
+        if SHUTDOWN_GEN.load(Ordering::Acquire) == generation {
+            tell_system_events("shut down").await;
         }
     });
     Ok(())

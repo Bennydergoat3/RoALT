@@ -96,6 +96,14 @@ pub fn is_version(s: &str) -> bool {
     s.strip_prefix("version-").is_some_and(|h| h.len() == 16 && h.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
 }
 
+pub fn is_live_version(s: &str) -> bool {
+    if cfg!(target_os = "macos") {
+        s.len() <= 40 && s.split('.').count() == 4 && s.split('.').all(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+    } else {
+        is_version(s)
+    }
+}
+
 pub fn installed_version(exe: &Path) -> Option<String> {
     #[cfg(windows)]
     {
@@ -437,9 +445,9 @@ async fn run_install(app: &AppHandle, s: &App) -> Result<()> {
         let _ = app.emit(INSTALL_EVENT, p);
     };
     emit(InstallProgress::Downloading { percent: 0 });
-    let version = s.api.client_version().await?;
+    let (version, upload) = s.api.client_version_and_upload().await?;
     *lock(&s.update.latest) = Some(version.clone());
-    let url = installer_url(&version).ok_or_else(|| AppError::Roblox("unexpected version name".into()))?;
+    let url = installer_url(&upload).ok_or_else(|| AppError::Roblox("unexpected version name".into()))?;
 
     let dir = TempDir::new("roalt-install-")?;
     let mut shown = 0;
@@ -506,7 +514,6 @@ async fn run_install(app: &AppHandle, s: &App) -> Result<()> {
         emit(InstallProgress::Installing);
         log::info!("installing macOS Roblox ({version}, signature checked)");
         let st2 = stage.clone();
-        let ver2 = version.clone();
         blocking(move || -> Result<()> {
             let app_bundle = ["RobloxPlayer.app", "Roblox.app"].iter().map(|n| st2.join(n)).find(|p| p.is_dir()).unwrap();
             let dest = PathBuf::from("/Applications/Roblox.app");
@@ -532,7 +539,6 @@ async fn run_install(app: &AppHandle, s: &App) -> Result<()> {
                 return Err(AppError::Internal(tr!("Could not start Roblox's installer: {why}", why = "failed to copy Roblox.app")));
             }
             let _ = std::fs::remove_dir_all(&backup);
-            let _ = std::fs::write(target.join("Contents/Resources/.roalt-version"), ver2.as_bytes());
             Ok(())
         })
         .await??;
@@ -646,6 +652,10 @@ mod tests {
         #[cfg(target_os = "macos")]
         assert!(installer_url("version-9ac8595712b447a7").is_some_and(|u| u.ends_with("version-9ac8595712b447a7-RobloxPlayer.zip")));
         assert_eq!(installer_url("version-x?y"), None);
+        let numeric = cfg!(target_os = "macos");
+        assert_eq!(is_live_version("0.751.0.7511587"), numeric);
+        assert_eq!(is_live_version("version-9ac8595712b447a7"), !numeric);
+        assert!(["", "0.751.0", "0.751..7511587", "0.751.0.75/../1"].iter().all(|bad| !is_live_version(bad)));
     }
 
     #[cfg(windows)]

@@ -911,12 +911,12 @@ mod tests {
             let hwnd = CreateWindowExW(WINDOW_EX_STYLE(0), w!("roalt-test-move"), w!("t"), WS_OVERLAPPEDWINDOW, 0, 0, 800, 600, None, None, None, None).unwrap();
             move_into(hwnd, (50, 60, 400, 300));
             assert_eq!(rect(hwnd), (50, 60, 400, 300), "too big: cut to the area");
-            move_into(hwnd, (50, 60, 1000, 900));
-            assert_eq!(rect(hwnd), (350, 360, 400, 300), "fits: same size, centered");
+            move_into(hwnd, (50, 60, 700, 650));
+            assert_eq!(rect(hwnd), (200, 235, 400, 300), "fits: same size, centered");
             let (screen, _) = monitor_rects(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST)).unwrap();
             SetWindowPos(hwnd, None, screen.0, screen.1, screen.2, screen.3, SWP_NOZORDER | SWP_NOACTIVATE).unwrap();
-            move_into(hwnd, (50, 60, 1000, 900));
-            assert_eq!(rect(hwnd), (50, 60, 1000, 900), "fullscreen: fills where it goes");
+            move_into(hwnd, (50, 60, 700, 650));
+            assert_eq!(rect(hwnd), (50, 60, 700, 650), "fullscreen: fills where it goes");
             DestroyWindow(hwnd).unwrap();
         }
     }

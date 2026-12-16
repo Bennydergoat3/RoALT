@@ -397,25 +397,9 @@ mod mac_impl {
     }
 
     pub(crate) fn bundle_version(exe: &Path) -> Option<String> {
-        let app = app_bundle_of(exe)?;
-        // First check RoALT's recorded clientVersionUpload marker written by our updater.
-        if let Ok(marker) = std::fs::read_to_string(app.join("Contents/Resources/.roalt-version")) {
-            let v = marker.trim().to_ascii_lowercase();
-            if crate::launcher::update::is_version(&v) {
-                return Some(v);
-            }
-        }
-        let val = plist::Value::from_file(app.join("Contents/Info.plist")).ok()?;
-        let dict = val.as_dictionary()?;
-        for key in ["RbxVersion", "CFBundleVersion", "CFBundleShortVersionString"] {
-            if let Some(s) = dict.get(key).and_then(|v| v.as_string()) {
-                let low = s.trim().to_ascii_lowercase();
-                if crate::launcher::update::is_version(&low) {
-                    return Some(low);
-                }
-            }
-        }
-        None
+        let info = plist::Value::from_file(app_bundle_of(exe)?.join("Contents/Info.plist")).ok()?;
+        let version = info.as_dictionary()?.get("CFBundleShortVersionString")?.as_string()?.trim();
+        crate::launcher::update::is_live_version(version).then(|| version.to_owned())
     }
 
     pub(crate) fn versions_dirs() -> Vec<PathBuf> {
@@ -426,23 +410,44 @@ mod mac_impl {
         // Unlink Roblox's POSIX singleton semaphore before spawning when multi-instance is active.
         crate::instances::multi::prepare_macos_launch();
         let dir = exe.path.parent().ok_or_else(|| AppError::Internal(tr!("Roblox's folder is unknown.")))?;
-        let mut cmd = Command::new(&exe.path);
-        cmd.arg(uri.expose());
-        for a in extra {
-            cmd.arg(a);
-        }
-        let child = cmd
+        let mut child = Command::new(&exe.path)
+            .arg("-protocolString")
+            .arg(uri.expose())
+            .args(extra)
             .current_dir(dir)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
             .map_err(|e| AppError::Internal(tr!("Could not start Roblox: {why}", why = e)))?;
-        let started = crate::instances::process::start_time(child.id()).unwrap_or_else(|| {
-            log::warn!("Roblox client pid {} start time unreadable; tracking it without one", child.id());
+        let pid = child.id();
+        let started = crate::instances::process::start_time(pid).unwrap_or_else(|| {
+            log::warn!("Roblox client pid {pid} start time unreadable; tracking it without one");
             crate::instances::process::UNREAD_START
         });
-        Ok((child.id(), started))
+        std::thread::spawn(move || child.wait());
+        Ok((pid, started))
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn reads_the_version_roblox_ships_in_its_bundle() {
+            let dir = std::env::temp_dir().join(format!("roalt-bundle-{}", uuid::Uuid::new_v4()));
+            let exe = dir.join("Roblox.app/Contents/MacOS/RobloxPlayer");
+            std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+            std::fs::write(&exe, b"").unwrap();
+            assert_eq!(player_in_bundle(&dir.join("Roblox.app")), Some(exe.clone()));
+            assert_eq!(bundle_version(&exe), None, "no Info.plist");
+            let mut info = plist::Dictionary::new();
+            info.insert("CFBundleShortVersionString".into(), "0.751.0.7511587".into());
+            info.insert("CFBundleVersion".into(), "7511587".into());
+            plist::Value::Dictionary(info).to_file_xml(dir.join("Roblox.app/Contents/Info.plist")).unwrap();
+            assert_eq!(bundle_version(&exe).as_deref(), Some("0.751.0.7511587"));
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
     }
 }
 

@@ -467,9 +467,18 @@ fn init(app: &TauriApp, data_dir: &Path, moved_from: Option<&Path>) -> std::resu
         .map_err(|e| tr!("RoALT couldn't finish putting back your data from before QA: {why}
 
 Restart RoALT to try again.", why = e.message()))?;
-    let db = match storage::Db::open(&db_path) {
-        Err(AppError::Crypto) if set_aside_unreadable(data_dir) => storage::Db::open(&db_path),
-        r => r,
+    let db = loop {
+        match storage::Db::open(&db_path) {
+            Err(_) if vault::take_key_refused() => {
+                if !platform::confirm_warning(&tr!(
+                    "RoALT couldn't read its key from your system's keychain or keyring, so it can't open your accounts. Allow RoALT to use it, or unlock it.\n\nTry again?"
+                )) {
+                    return Err(tr!("RoALT needs its key to open your accounts. Nothing was changed."));
+                }
+            }
+            Err(AppError::Crypto) if set_aside_unreadable(data_dir) => break storage::Db::open(&db_path),
+            r => break r,
+        }
     }
     .map_err(|e| tr!("RoALT can't open its database {path}: {why}", path = db_path.display(), why = e.message()))?;
     if restored {

@@ -20,8 +20,27 @@ pub fn protect(data: &[u8]) -> Result<Vec<u8>> {
     protect_with(data, ENTROPY)
 }
 
+pub fn protect_sealed(sealed: &[u8]) -> Result<Vec<u8>> {
+    #[cfg(target_os = "linux")]
+    if !os_keyring_available() {
+        return Ok(linux::local_envelope(sealed));
+    }
+    protect(sealed)
+}
+
 pub fn unprotect(blob_in: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
     unprotect_with(blob_in, ENTROPY)
+}
+
+static KEY_REFUSED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn take_key_refused() -> bool {
+    KEY_REFUSED.swap(false, std::sync::atomic::Ordering::SeqCst)
+}
+
+#[cfg(not(any(windows, test)))]
+fn note_key_refused() {
+    KEY_REFUSED.store(true, std::sync::atomic::Ordering::SeqCst);
 }
 
 pub fn os_keyring_available() -> bool {
@@ -158,6 +177,7 @@ mod mac {
                 Err(e) => {
                     // Never overwrite an existing Keychain key on access-denied or locked-keychain errors.
                     log::error!("macOS Keychain read failed (code {}): {e}", e.code());
+                    super::note_key_refused();
                     Err(AppError::Crypto)
                 }
             }
@@ -212,9 +232,9 @@ pub use mac::{protect_with, unprotect_with};
 /// - For vault secrets (`RoALT/vault/v1`), Secret Service is strictly required: if no keyring
 ///   daemon (GNOME Keyring, KWallet, KeePassXC, oo7-daemon) is available, wrapping is refused so
 ///   the user is directed to set a Master Password rather than falling back to weak `/etc/machine-id`.
-/// - For the outer SQLCipher DB metadata key (`RoALT/db/v1`) ONLY, when no keyring daemon is
-///   available on a fresh install, a `ROL1` local-only envelope (`0600`) lets RoALT open the DB to
-///   present the Master Password setup/unlock screen; existing `ROK1` DB keys are never downgraded.
+/// - When no keyring daemon is available, a `ROL1` local-only envelope (`0600`) holds the outer
+///   SQLCipher DB metadata key (`RoALT/db/v1`), so RoALT can present the Master Password screen, and
+///   vault keys already sealed with the master password or its recovery code.
 #[cfg(target_os = "linux")]
 mod linux {
     use std::sync::{Mutex, OnceLock};
@@ -228,7 +248,7 @@ mod linux {
     use crate::error::{AppError, Result};
 
     const MAGIC_KEYRING: &[u8; 4] = b"ROK1";
-    const MAGIC_DB_LOCAL: &[u8; 4] = b"ROL1";
+    const MAGIC_LOCAL: &[u8; 4] = b"ROL1";
     const DB_ENTROPY: &[u8] = b"RoALT/db/v1";
     #[cfg_attr(test, allow(dead_code))]
     const SERVICE: &str = "com.inspectsoftware.roalt.vault";
@@ -350,6 +370,7 @@ mod linux {
                 Ok(None) => Err(AppError::Crypto),
                 Err(e) => {
                     log::error!("Linux Secret Service failed: {e}");
+                    super::note_key_refused();
                     let _ = KEYRING_OK.set(false);
                     Err(AppError::Invalid(
                         "No Linux Secret Service keyring is available. Start GNOME Keyring or KWallet, or use a master password.".into(),
@@ -366,14 +387,14 @@ mod linux {
         Ok(okm)
     }
 
+    pub fn local_envelope(data: &[u8]) -> Vec<u8> {
+        [MAGIC_LOCAL, data].concat()
+    }
+
     pub fn protect_with(data: &[u8], entropy: &[u8]) -> Result<Vec<u8>> {
         if !keyring_available() {
             if entropy == DB_ENTROPY {
-                // Outer SQLCipher metadata key only (vault cookies remain gated by Master Password).
-                let mut out = Vec::with_capacity(MAGIC_DB_LOCAL.len() + data.len());
-                out.extend_from_slice(MAGIC_DB_LOCAL);
-                out.extend_from_slice(data);
-                return Ok(out);
+                return Ok(local_envelope(data));
             }
             return Err(AppError::Invalid(
                 "No Linux Secret Service keyring is available. Start GNOME Keyring or KWallet, or use a master password.".into(),
@@ -395,8 +416,8 @@ mod linux {
     }
 
     pub fn unprotect_with(blob_in: &[u8], entropy: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
-        if entropy == DB_ENTROPY && blob_in.starts_with(MAGIC_DB_LOCAL) {
-            return Ok(Zeroizing::new(blob_in[MAGIC_DB_LOCAL.len()..].to_vec()));
+        if let Some(data) = blob_in.strip_prefix(MAGIC_LOCAL) {
+            return Ok(Zeroizing::new(data.to_vec()));
         }
         if blob_in.len() < MAGIC_KEYRING.len() + 12 + 16 || &blob_in[..MAGIC_KEYRING.len()] != MAGIC_KEYRING {
             return Err(AppError::Crypto);
@@ -428,5 +449,11 @@ mod tests {
         assert_ne!(wrapped.as_slice(), b"data key");
         assert_eq!(unprotect(&wrapped).unwrap().as_slice(), b"data key");
         assert!(matches!(unprotect(b"not a dpapi blob"), Err(AppError::Crypto)));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn sealed_keys_open_without_a_keyring() {
+        assert_eq!(unprotect(&linux::local_envelope(b"sealed")).unwrap().as_slice(), b"sealed");
     }
 }

@@ -754,11 +754,14 @@ impl Client {
         Ok(RobuxTotals { incoming: whole(t.incoming_robux_total), outgoing: whole(t.outgoing_robux_total), pending: whole(t.pending_robux_total) })
     }
 
-    /// `clientVersionUpload` is `version-` + 16 hex digits.
     pub async fn client_version(&self) -> Result<String> {
+        Ok(self.client_version_and_upload().await?.0)
+    }
+
+    pub async fn client_version_and_upload(&self) -> Result<(String, String)> {
         let route = endpoints::CLIENT_VERSION;
         let (_, body, _) = self.request(Method::GET, route, route, None, 0, None).await?;
-        client_version_of(&body)
+        Ok((client_version_of(&body)?, version_field(&body, "clientVersionUpload", crate::launcher::update::is_version)?))
     }
 
     /// Roblox puts some PCs on a test channel.
@@ -1052,11 +1055,16 @@ fn network(e: reqwest::Error) -> AppError {
 }
 
 fn client_version_of(body: &[u8]) -> Result<String> {
-    let v: String = field(json(body)?, "clientVersionUpload")?;
-    if crate::launcher::update::is_version(&v) {
+    let name = if cfg!(target_os = "macos") { "version" } else { "clientVersionUpload" };
+    version_field(body, name, crate::launcher::update::is_live_version)
+}
+
+fn version_field(body: &[u8], name: &str, valid: fn(&str) -> bool) -> Result<String> {
+    let v: String = field(json(body)?, name)?;
+    if valid(&v) {
         Ok(v)
     } else {
-        log::debug!("client version: unexpected clientVersionUpload {:?}", v.chars().take(64).collect::<String>());
+        log::debug!("client version: unexpected {name} {:?}", v.chars().take(64).collect::<String>());
         Err(unreadable())
     }
 }

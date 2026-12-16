@@ -1237,9 +1237,12 @@ fn images_only_from_roblox_cdn() {
 
 #[test]
 fn client_version_answer() {
+    let upload = |body: &str| version_field(body.as_bytes(), "clientVersionUpload", crate::launcher::update::is_version);
     for name in ["multiinstance-client-version-windowsplayer.json", "multiinstance-client-version-windowsplayer-channel-live.json"] {
-        assert_eq!(client_version_of(fixture(name).as_bytes()).unwrap(), "version-9ac8595712b447a7", "{name}");
+        assert_eq!(upload(&fixture(name)).unwrap(), "version-9ac8595712b447a7", "{name}");
     }
+    let mac = r#"{"version":"0.751.0.7511587","clientVersionUpload":"version-9ac8595712b447a7","bootstrapperVersion":"1, 6, 0, 7511587"}"#;
+    assert_eq!(client_version_of(mac.as_bytes()).unwrap(), if cfg!(target_os = "macos") { "0.751.0.7511587" } else { "version-9ac8595712b447a7" });
     for bad in [
         r#"{"clientVersionUpload":"version-9AC8595712B447A7"}"#,
         r#"{"clientVersionUpload":"version-9ac8595712b447a"}"#,
@@ -1248,7 +1251,7 @@ fn client_version_answer() {
         r#"{"version":"0.744.0.7441080"}"#,
         "not json",
     ] {
-        assert!(client_version_of(bad.as_bytes()).is_err(), "{bad}");
+        assert!(upload(bad).is_err(), "{bad}");
     }
 }
 

@@ -18,18 +18,16 @@ const SZOMB: u32 = 5;
 fn list_pids() -> Vec<u32> {
     // SAFETY: queries PID count and fills our buffer via Darwin libproc.
     unsafe {
-        let bytes = libc::proc_listallpids(std::ptr::null_mut(), 0);
-        if bytes <= 0 {
+        let count = libc::proc_listallpids(std::ptr::null_mut(), 0);
+        if count <= 0 {
             return Vec::new();
         }
-        let cap = (bytes as usize / size_of::<i32>()) + 64;
-        let mut buf = vec![0i32; cap];
+        let mut buf = vec![0i32; count as usize + 64];
         let got = libc::proc_listallpids(buf.as_mut_ptr().cast(), (buf.len() * size_of::<i32>()) as i32);
         if got <= 0 {
             return Vec::new();
         }
-        let n = (got as usize / size_of::<i32>()).min(buf.len());
-        buf.truncate(n);
+        buf.truncate(got as usize);
         buf.into_iter().filter(|&p| p > 0).map(|p| p as u32).collect()
     }
 }
@@ -222,5 +220,19 @@ mod tests {
         assert!(start_time(me).is_some_and(|t| t > 1_500_000_000));
         assert!(exe_path(me).is_some());
         assert!(!hung(me));
+    }
+
+    #[test]
+    fn lists_every_child_process() {
+        let mut children: Vec<_> = (0..8).map(|_| std::process::Command::new("/bin/sleep").arg("30").spawn().unwrap()).collect();
+        let listed: HashSet<u32> = list_pids().into_iter().collect();
+        let below: HashSet<u32> = descendants(std::process::id()).into_iter().map(|p| p.pid).collect();
+        let pids: Vec<u32> = children.iter().map(std::process::Child::id).collect();
+        for c in &mut children {
+            c.kill().unwrap();
+            c.wait().unwrap();
+        }
+        assert!(pids.iter().all(|p| listed.contains(p) && below.contains(p)), "{pids:?}");
+        assert!(listed.contains(&std::process::id()));
     }
 }
