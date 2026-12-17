@@ -1,6 +1,6 @@
-use std::sync::Mutex;
+use std::sync::{Condvar, Mutex};
 use std::thread::sleep;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Emitter, Manager};
 #[cfg(windows)]
@@ -26,24 +26,57 @@ use crate::model::{NetworkStatus, VaultMode};
 
 const TICK: Duration = Duration::from_secs(10);
 
-pub struct Network(Mutex<NetworkStatus>);
+pub struct Network {
+    state: Mutex<(NetworkStatus, bool)>,
+    ready: Condvar,
+}
 
 impl Network {
     pub fn new() -> Self {
-        Self(Mutex::new(scan()))
+        Self { state: Mutex::new((NetworkStatus { public: false }, !cfg!(windows))), ready: Condvar::new() }
     }
 
     pub fn get(&self) -> NetworkStatus {
-        self.0.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).0.clone()
     }
 
     pub fn is_public(&self) -> bool {
         self.get().public
     }
 
-    fn set(&self, n: NetworkStatus) {
-        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = n;
+    fn wait_initial(&self) -> NetworkStatus {
+        let mut g = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let deadline = Instant::now() + Duration::from_millis(250);
+        while !g.1 {
+            let Some(rem) = deadline.checked_duration_since(Instant::now()) else { break };
+            let (next, res) = self.ready.wait_timeout(g, rem).unwrap_or_else(|e| e.into_inner());
+            g = next;
+            if res.timed_out() {
+                break;
+            }
+        }
+        g.0.clone()
     }
+
+    fn set(&self, n: NetworkStatus) {
+        let mut g = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        g.0 = n;
+        g.1 = true;
+        self.ready.notify_all();
+    }
+
+    fn mark_ready(&self) {
+        let mut g = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if !g.1 {
+            g.1 = true;
+            self.ready.notify_all();
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn scan() -> NetworkStatus {
+    NetworkStatus { public: false }
 }
 
 #[cfg(windows)]
@@ -59,32 +92,9 @@ fn public_of(nets: &[Seen]) -> bool {
 }
 
 #[cfg(windows)]
-pub fn scan() -> NetworkStatus {
-    // COM as multithreaded on the main thread breaks the window's OleInitialize (RPC_E_CHANGED_MODE).
-    let read = std::thread::spawn(networks).join().unwrap_or_else(|_| {
-        log::warn!("network: COM thread panicked");
-        Err(windows::core::Error::empty())
-    });
-    match read {
-        Ok(nets) => NetworkStatus { public: public_of(&nets) },
-        Err(e) => {
-            log::warn!("couldn't read the network category: {e}");
-            NetworkStatus { public: false }
-        }
-    }
-}
-
-#[cfg(not(windows))]
-pub fn scan() -> NetworkStatus {
-    NetworkStatus { public: false }
-}
-
-#[cfg(windows)]
-fn networks() -> windows::core::Result<Vec<Seen>> {
-    // SAFETY: COM on this thread (S_FALSE is fine too); its objects are released on drop.
+fn read_with(nlm: &INetworkListManager) -> windows::core::Result<Vec<Seen>> {
+    // SAFETY: reads connected networks on an MTA-initialized thread reusing `nlm`.
     unsafe {
-        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-        let nlm: INetworkListManager = CoCreateInstance(&NetworkListManager, None, CLSCTX_ALL)?;
         let list = nlm.GetNetworks(NLM_ENUM_NETWORK_CONNECTED)?;
         let mut out = Vec::new();
         loop {
@@ -102,7 +112,7 @@ fn networks() -> windows::core::Result<Vec<Seen>> {
 }
 
 pub fn blocked(s: &App) -> Option<String> {
-    if !s.network.get().public || s
+    if !s.network.wait_initial().public || s
         .db
         .settings()
         .inspect_err(|e| log::warn!("network: settings unreadable, public networks not allowed: {e}"))
@@ -117,16 +127,47 @@ pub fn blocked(s: &App) -> Option<String> {
 
 pub fn spawn(app: AppHandle) {
     let started = std::thread::Builder::new().name("network".into()).spawn(move || {
-        let mut was = blocked(&app.state::<App>()).is_some();
+        #[cfg(windows)]
+        let mut nlm: Option<INetworkListManager> = {
+            // SAFETY: initializes COM once on this dedicated persistent worker thread.
+            unsafe {
+                let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+                CoCreateInstance(&NetworkListManager, None, CLSCTX_ALL).ok()
+            }
+        };
+        let mut was = false;
+        let mut first = true;
         loop {
-            sleep(TICK);
+            if !first {
+                sleep(TICK);
+            }
+            first = false;
             let s = app.state::<App>();
+            #[cfg(windows)]
+            let now = {
+                if nlm.is_none() {
+                    // SAFETY: retries creating INetworkListManager on this MTA thread if initial creation failed.
+                    nlm = unsafe { CoCreateInstance(&NetworkListManager, None, CLSCTX_ALL).ok() };
+                }
+                match nlm.as_ref().map(read_with) {
+                    Some(Ok(nets)) => NetworkStatus { public: public_of(&nets) },
+                    Some(Err(e)) => {
+                        log::debug!("couldn't read the network category: {e}");
+                        nlm = None;
+                        NetworkStatus { public: false }
+                    }
+                    None => NetworkStatus { public: false },
+                }
+            };
+            #[cfg(not(windows))]
             let now = scan();
             if now != s.network.get() {
                 log::info!("network: {}", if now.public { "public" } else { "not public" });
                 s.network.set(now.clone());
                 let _ = app.emit("app://network", now);
                 s.remote.notify_network_changed();
+            } else {
+                s.network.mark_ready();
             }
             let why = blocked(&s);
             if let (false, Some(why)) = (was, &why) {

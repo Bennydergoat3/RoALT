@@ -28,6 +28,7 @@ use crate::roblox_api::endpoints;
 pub const CLIENT_EVENT: &str = "roblox://client";
 pub const INSTALL_EVENT: &str = "roblox://install";
 const CHECK_EVERY: Duration = Duration::from_secs(30 * 60);
+const LIVE_CACHE_TTL: Duration = Duration::from_secs(5 * 60);
 #[cfg(windows)]
 const MAX_INSTALLER: u64 = 50_000_000;
 #[cfg(not(windows))]
@@ -40,6 +41,7 @@ fn bootstrapper() -> String {
 #[derive(Default)]
 pub struct Updater {
     latest: Mutex<Option<String>>,
+    latest_at: Mutex<Option<Instant>>,
     sent: Mutex<Option<RobloxClient>>,
     installing: AtomicBool,
     auto_tried: Mutex<Option<String>>,
@@ -58,6 +60,12 @@ impl Updater {
 
     fn set_latest(&self, v: String) {
         *lock(&self.latest) = Some(v);
+        *lock(&self.latest_at) = Some(Instant::now());
+    }
+
+    fn fresh_latest(&self) -> Option<String> {
+        let fresh = lock(&self.latest_at).is_some_and(|at| at.elapsed() < LIVE_CACHE_TTL);
+        fresh.then(|| lock(&self.latest).clone()).flatten()
     }
 
     fn not_here(&self, live: &str) -> bool {
@@ -300,6 +308,9 @@ fn not_rolled_out(live: &str, probes: &[(String, Option<String>, bool)]) -> bool
 }
 
 async fn production_version(s: &App) -> Option<String> {
+    if let Some(cached) = s.update.fresh_latest() {
+        return Some(cached);
+    }
     match s.api.client_version().await {
         Ok(v) => {
             s.update.set_latest(v.clone());
@@ -435,18 +446,62 @@ async fn run_install(app: &AppHandle, s: &App) -> Result<()> {
     if s.bulk.any_busy() {
         return Err(AppError::Invalid(tr!("Wait for the running launch, batch or auto-rejoin to finish, then install Roblox.")));
     }
-    if !crate::instances::process::roblox_processes().is_empty() {
-        return Err(AppError::Invalid(tr!("Close every Roblox client first: installing Roblox ends them.")));
-    }
     if client::find().is_ok_and(|e| client::managed_by_bootstrapper(&e)) {
         return Err(AppError::Invalid(bootstrapper()));
+    }
+    #[cfg(windows)]
+    {
+        let use_turbo = s.db.settings().is_ok_and(|v| v.launcher == crate::model::Launcher::Aerozine && v.aerozine_turbo);
+        if use_turbo {
+            let app_cb = app.clone();
+            let last_pct = std::sync::Arc::new(std::sync::atomic::AtomicU8::new(255));
+            let opts = aerozine::updater::UpdateOptions::default_for(&s.data_dir);
+            let installed = aerozine::updater::ensure_latest(&opts, move |p| {
+                match p.stage {
+                    aerozine::updater::UpdateStage::Checking => {
+                        let _ = app_cb.emit(INSTALL_EVENT, InstallProgress::Downloading { percent: 0 });
+                    }
+                    aerozine::updater::UpdateStage::Downloading => {
+                        let pct = ((p.downloaded_bytes.saturating_mul(100)) / p.total_bytes.max(1)).min(100) as u8;
+                        if last_pct.swap(pct, Ordering::Relaxed) != pct {
+                            let _ = app_cb.emit(INSTALL_EVENT, InstallProgress::Downloading { percent: pct });
+                        }
+                    }
+                    aerozine::updater::UpdateStage::Verifying => {
+                        let _ = app_cb.emit(INSTALL_EVENT, InstallProgress::Verifying);
+                    }
+                    aerozine::updater::UpdateStage::Done => {}
+                }
+            })
+            .await;
+            match installed {
+                Ok(res) => {
+                    aerozine::updater::update_roblox_env_registry(&res.version, &res.exe);
+                    s.update.set_latest(res.version.clone());
+                    log::info!(
+                        "Aerozine Turbo updater staged {} in {} ms ({} CAS hits, {} bytes downloaded)",
+                        res.version,
+                        res.elapsed_ms,
+                        res.cas_hits,
+                        res.downloaded_bytes
+                    );
+                    return Ok(());
+                }
+                Err(why) => {
+                    log::warn!("Aerozine Turbo updater failed ({why}); falling back to Roblox's official installer");
+                }
+            }
+        }
+    }
+    if !crate::instances::process::roblox_processes().is_empty() {
+        return Err(AppError::Invalid(tr!("Close every Roblox client first: installing Roblox ends them.")));
     }
     let emit = |p: InstallProgress| {
         let _ = app.emit(INSTALL_EVENT, p);
     };
     emit(InstallProgress::Downloading { percent: 0 });
     let (version, upload) = s.api.client_version_and_upload().await?;
-    *lock(&s.update.latest) = Some(version.clone());
+    s.update.set_latest(version.clone());
     let url = installer_url(&upload).ok_or_else(|| AppError::Roblox("unexpected version name".into()))?;
 
     let dir = TempDir::new("roalt-install-")?;

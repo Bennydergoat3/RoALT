@@ -176,35 +176,23 @@ textarea.mono {
   pointer-events: none;
 }
 ::view-transition-group(*) {
-  animation-duration: var(--dur-view-in);
+  animation-duration: 90ms;
 }
 ::view-transition-old(.view-out) {
-  animation: vt-out var(--dur-view-out) var(--ease-in) both;
+  animation: vt-out 75ms var(--ease-in) both;
 }
 ::view-transition-new(.view-in) {
-  animation:
-    vt-reveal var(--dur-view-in) var(--ease-inout) both,
-    vt-in var(--dur-view-in) var(--spring) both;
+  animation: vt-in 90ms var(--ease-out) both;
 }
 @keyframes vt-out {
   to {
     opacity: 0;
-    filter: blur(8px);
-    scale: 0.97;
   }
 }
 @keyframes vt-in {
   from {
-    filter: blur(6px);
-    scale: 1.015;
-  }
-}
-@keyframes vt-reveal {
-  from {
-    clip-path: circle(0px at var(--vt-x, 50%) var(--vt-y, 0px));
-  }
-  to {
-    clip-path: circle(150vmax at var(--vt-x, 50%) var(--vt-y, 0px));
+    opacity: 0;
+    translate: 0 4px;
   }
 }
 :root[data-vt="theme"] {

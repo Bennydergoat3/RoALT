@@ -5,16 +5,13 @@ import { qk, queryClient, usePlatformCaps, useQaStatus, useSetSettings, useSetti
 import { AppMenu } from "./app/AppMenu";
 import { TitleTools } from "./app/TitleTools";
 import { useTheme } from "./app/theme";
-import { playAllAgain } from "./features/dashboard/playAgain";
 import { PublicNetworkBanner } from "./features/settings/PublicNetworkBanner";
 import { QA_BUILD } from "./features/qa/build";
-import { QaLock } from "./features/qa/QaLock";
-import { QaStrip } from "./features/qa/QaMarks";
 import { resetLaunches } from "./features/launch/launchQueue";
 import { setAppReady } from "./features/splash/phase";
 import { Splash } from "./features/splash/Splash";
 import { RecoveryCodeHost } from "./features/vault/recoveryCode";
-import { UnlockScreen, type LockReason } from "./features/vault/UnlockScreen";
+import type { LockReason } from "./features/vault/UnlockScreen";
 import { t, useLang } from "./i18n";
 import { Announcer } from "./ui/a11y";
 import { MotionRoot } from "./ui/motion";
@@ -25,6 +22,9 @@ import { TooltipHost } from "./ui/Tooltip";
 
 const shellChunk = import("./app/Shell");
 const Shell = lazy(() => shellChunk.then((m) => ({ default: m.Shell })));
+const UnlockScreen = lazy(() => import("./features/vault/UnlockScreen").then((m) => ({ default: m.UnlockScreen })));
+const QaLock = lazy(() => import("./features/qa/QaLock").then((m) => ({ default: m.QaLock })));
+const QaStrip = lazy(() => import("./features/qa/QaMarks").then((m) => ({ default: m.QaStrip })));
 const DonateDialog = lazy(() => import("./features/donate/DonateDialog").then((m) => ({ default: m.DonateDialog })));
 const HallOfFameDialog = lazy(() => import("./features/hallOfFame/HallOfFameDialog").then((m) => ({ default: m.HallOfFameDialog })));
 
@@ -108,7 +108,7 @@ function Root() {
       events.onQaFailed((message) => toast(message, "error", true, "error")),
       events.onSettingsChanged(() => void qc.invalidateQueries({ queryKey: qk.settings })),
       events.onCloseAt(() => void qc.invalidateQueries({ queryKey: qk.closeAt })),
-      events.onPlayAgain(() => playAllAgain(qc)),
+      events.onPlayAgain(() => void import("./features/dashboard/playAgain").then((m) => m.playAllAgain(qc))),
       events.onCloseAsk(() => setCloseAsk(true)),
       events.onAway(() => void qc.invalidateQueries({ queryKey: qk.away })),
       events.onNotice((n) => toast(n.message, n.error ? "error" : "ok", n.error, n.error ? "error" : "notification")),
@@ -133,7 +133,10 @@ function Root() {
     const lost = () =>
       requestAnimationFrame(() => {
         if (!keys || document.activeElement !== document.body) return;
-        const to = document.querySelector<HTMLElement>("dialog[open]") ?? document.querySelector<HTMLElement>("main");
+        const to =
+          document.querySelector<HTMLElement>("dialog[open]") ??
+          [...document.querySelectorAll<HTMLElement>("main")].find((el) => el.getClientRects().length > 0) ??
+          document.querySelector<HTMLElement>("main");
         to?.setAttribute("tabindex", "-1");
         to?.focus({ preventScroll: true });
       });
@@ -147,15 +150,19 @@ function Root() {
     };
   }, []);
 
+  const keyHandlersRef = useRef({ unlocked, mode: v?.mode, refresh, lock });
+  keyHandlersRef.current = { unlocked, mode: v?.mode, refresh, lock };
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const ctrl = e.ctrlKey || e.metaKey;
       const k = e.key.toLowerCase();
       if ((ctrl && k === "r") || e.key === "F5") e.preventDefault();
-      if (e.key === "F5" && unlocked) refresh();
-      if (ctrl && k === "l" && unlocked && v?.mode === "master") {
+      const cur = keyHandlersRef.current;
+      if (e.key === "F5" && cur.unlocked) cur.refresh();
+      if (ctrl && k === "l" && cur.unlocked && cur.mode === "master") {
         e.preventDefault();
-        lock();
+        cur.lock();
       }
     };
     const onMenu = (e: MouseEvent) => {
@@ -167,7 +174,7 @@ function Root() {
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("contextmenu", onMenu);
     };
-  });
+  }, []);
 
   const failed = vault.error ?? settings.error ?? (QA_BUILD ? qa.error : null);
   const firstLoadDone = !!failed || (!!v && !!s);
@@ -194,16 +201,24 @@ function Root() {
           />
         }
       />
-      {QA_BUILD && <QaStrip />}
+      {QA_BUILD && (
+        <Suspense fallback={null}>
+          <QaStrip />
+        </Suspense>
+      )}
       {s && !failed && !unlocked && <PublicNetworkBanner settings={s} />}
       {failed ? (
         <LoadFailed title={t("app.startFailed")} error={failed} onRetry={() => qc.invalidateQueries()} />
       ) : !v || !s || (QA_BUILD && !qa.data) ? (
         <div className="flex-1" />
       ) : qa.data?.locked ? (
-        <QaLock status={qa.data} />
+        <Suspense fallback={<div className="flex-1" />}>
+          <QaLock status={qa.data} />
+        </Suspense>
       ) : v.locked ? (
-        <UnlockScreen status={v} reason={lockReason} />
+        <Suspense fallback={<div className="flex-1" />}>
+          <UnlockScreen status={v} reason={lockReason} />
+        </Suspense>
       ) : (
         <Suspense fallback={<div className="flex-1" />}>
           <Shell vault={v} settings={s} islandSlot={islandSlot} onLock={v.mode === "master" ? lock : undefined} />

@@ -8,7 +8,7 @@ import "./theme.css";
 import App from "./App";
 import { accentTokens, ACCENT_KEY, applyAccent, applyLook, GROUNDS, LOOK_KEY, ROUND_KEY, THEME_KEY } from "./app/theme";
 import { debugLog } from "./api";
-import { LayoutPreview, type PreviewData } from "./features/launch/LayoutPreview";
+import type { PreviewData } from "./features/launch/LayoutPreview";
 import { assertMotionTokens, installReactive, installReducedMotion } from "./ui/motion";
 
 let forwarding = false;
@@ -70,11 +70,13 @@ try {
 }
 
 const preview = (window as { __ROALT_LAYOUT_PREVIEW__?: PreviewData }).__ROALT_LAYOUT_PREVIEW__;
+let PreviewComp: typeof import("./features/launch/LayoutPreview").LayoutPreview | null = null;
 if (preview) {
   for (const el of [document.documentElement, document.body]) {
     el.style.setProperty("background", "transparent", "important");
     el.style.setProperty("transition", "none", "important");
   }
+  PreviewComp = (await import("./features/launch/LayoutPreview")).LayoutPreview;
 }
 
 installReducedMotion();
@@ -92,8 +94,8 @@ const gallery = import.meta.env.DEV && new URLSearchParams(location.search).has(
 await loadLastLang();
 
 createRoot(document.getElementById("root")!).render(
-  preview ? (
-    <LayoutPreview data={preview} />
+  preview && PreviewComp ? (
+    <PreviewComp data={preview} />
   ) : gallery ? (
     <gallery.GalleryRoot />
   ) : (

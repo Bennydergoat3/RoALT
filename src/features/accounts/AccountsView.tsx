@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "motion/react";
 import "./accounts.css";
@@ -117,42 +117,71 @@ export function AccountsView({ accounts, groups, density, vaultMode, clipboardSe
 
   const byId = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
   const groupById = useMemo(() => new Map(groups.map((g) => [g.id, g])), [groups]);
-  const ordered = order ? order.flatMap((id) => byId.get(id) ?? []) : accounts;
-  const inGroup = group === null || !groupById.has(group) ? ordered : ordered.filter((a) => a.groupIds.includes(group));
+  const ordered = useMemo(() => (order ? order.flatMap((id) => byId.get(id) ?? []) : accounts), [order, byId, accounts]);
+  const inGroup = useMemo(() => (group === null || !groupById.has(group) ? ordered : ordered.filter((a) => a.groupIds.includes(group))), [group, groupById, ordered]);
   const needle = q.trim().toLowerCase();
-  const matching = inGroup.filter((a) => !needle || `${a.alias}\n${a.displayName}\n@${a.username}\n${a.userId}\n${a.notes}`.toLowerCase().includes(needle));
+  const matching = useMemo(
+    () => (needle ? inGroup.filter((a) => `${a.alias}\n${a.displayName}\n@${a.username}\n${a.userId}\n${a.notes}`.toLowerCase().includes(needle)) : inGroup),
+    [inGroup, needle],
+  );
   const presenceIds = useMemo(
     () => {
       const ids = inGroup.filter((a) => a.status === "valid").map((a) => a.id).sort((x, y) => x - y);
       return filter === "all" ? ids.slice(0, 100) : ids;
     },
-    [inGroup.map((a) => `${a.id}:${a.status}`).join(), filter],
+    [inGroup, filter],
   );
   const presence = usePresence(presenceIds).data;
-  const has = (c: Col) => cols.includes(c);
+  const has = useCallback((c: Col) => cols.includes(c), [cols]);
   const playtime = useQuery({ queryKey: ["playtime"], queryFn: api.playtimeList, enabled: has("playtime"), staleTime: 60_000 }).data;
   const robux = useQuery({ queryKey: ["accountsRobux"], queryFn: api.accountsRobux, enabled: has("robux"), staleTime: 60_000 }).data;
   const values = useQueries({ queries: has("rap") ? accounts.map((a) => accountValueQuery(a.id)) : [] });
-  const extra: Extra = {
-    playtime: new Map(),
-    robux: new Map(robux ?? []),
-    rap: new Map(values.flatMap((v, i) => (v.data ? [[accounts[i]!.id, v.data.rap] as const] : []))),
-  };
-  for (const r of playtime ?? []) extra.playtime.set(r.accountId, (extra.playtime.get(r.accountId) ?? 0) + r.ms);
-  const sortNow = sort.by === "order" || sort.by === "name" || has(sort.by) ? sort : { by: "order" as const, desc: false };
-  const shown = sorted(matching.filter((a) => inFilter(a, filter, presence?.get(a.id))), sortNow, extra, accountName);
-  const checkedIds = accounts.filter((a) => checked.has(a.id)).map((a) => a.id);
+  const rapKey = values.map((v) => v.dataUpdatedAt).join(",");
+  const extra: Extra = useMemo(() => {
+    const pt = new Map<number, number>();
+    for (const r of playtime ?? []) pt.set(r.accountId, (pt.get(r.accountId) ?? 0) + r.ms);
+    return {
+      playtime: pt,
+      robux: new Map(robux ?? []),
+      rap: new Map(values.flatMap((v, i) => (v.data ? [[accounts[i]!.id, v.data.rap] as const] : []))),
+    };
+  }, [playtime, robux, rapKey, accounts]);
+  const sortNow = useMemo(() => (sort.by === "order" || sort.by === "name" || has(sort.by) ? sort : { by: "order" as const, desc: false }), [sort, has]);
+  const shown = useMemo(() => sorted(matching.filter((a) => inFilter(a, filter, presence?.get(a.id))), sortNow, extra, accountName), [matching, filter, presence, sortNow, extra]);
+  const filterCounts = useMemo(() => {
+    const out: Record<Filter, number> = {
+      all: matching.length,
+      inGame: 0,
+      online: 0,
+      offline: 0,
+      invalid: 0,
+      challenged: 0,
+      unknown: 0,
+      standing: 0,
+      fav: 0,
+      own: 0,
+    };
+    for (const a of matching) {
+      if (a.favourite) out.fav++;
+      if (hasOwn(a)) out.own++;
+      if (a.standing === "banned" || a.standing === "warned") out.standing++;
+      const k = shownKey(a, presence?.get(a.id));
+      if (k !== "valid") out[k]++;
+    }
+    return out;
+  }, [matching, presence]);
+  const checkedIds = useMemo(() => accounts.filter((a) => checked.has(a.id)).map((a) => a.id), [accounts, checked]);
   const canPlay = (id: number) => byId.get(id)?.status === "valid" && !live.has(id);
   const current = (selected !== null && byId.get(selected)) || shown[0] || null;
   const openId = narrow && !sheet ? undefined : current?.id;
-  const needsSignIn = accounts.filter((a) => a.status === "invalid").length;
-  const again = accounts.filter(canSignInAgain).map((a) => a.id);
-  const lastChecked = Math.max(0, ...accounts.map((a) => a.statusCheckedAt ?? 0)) || null;
+  const needsSignIn = useMemo(() => accounts.filter((a) => a.status === "invalid").length, [accounts]);
+  const again = useMemo(() => accounts.filter(canSignInAgain).map((a) => a.id), [accounts]);
+  const lastChecked = useMemo(() => Math.max(0, ...accounts.map((a) => a.statusCheckedAt ?? 0)) || null, [accounts]);
   const activeGroup = group === null ? null : groupById.get(group) ?? null;
   const emptyText = activeGroup && accounts.length && !inGroup.length ?t("accounts.groupEmpty", { name: activeGroup.name }) : t("accounts.noMatch");
-  const friendable = checkedIds.filter((id) => byId.get(id)?.status === "valid").length;
-  const mainAccount = accounts.find((a) => a.main);
-  const mainToBefriend = checkedIds.map((id) => byId.get(id)).find((a) => a?.main && a.status === "valid");
+  const friendable = useMemo(() => checkedIds.filter((id) => byId.get(id)?.status === "valid").length, [checkedIds, byId]);
+  const mainAccount = useMemo(() => accounts.find((a) => a.main), [accounts]);
+  const mainToBefriend = useMemo(() => checkedIds.map((id) => byId.get(id)).find((a) => a?.main && a.status === "valid"), [checkedIds, byId]);
   if (mainSkipped && (checked.size === 0 || (mainAccount && checked.has(mainAccount.id)))) setMainSkipped(false);
 
   const validate = useMutation({
@@ -298,30 +327,34 @@ export function AccountsView({ accounts, groups, density, vaultMode, clipboardSe
     if (sheet) sheetRef.current?.focus({ preventScroll: true });
   }, [sheet]);
 
+  const keyRef = useRef({ selectAll, runValidate, checkedIds, openId, askRemove: removing.ask, sheet, closeSheet, clear });
+  keyRef.current = { selectAll, runValidate, checkedIds, openId, askRemove: removing.ask, sheet, closeSheet, clear };
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || overlayOpen()) return;
       const typing = isTyping(e.target);
       const ctrl = e.ctrlKey || e.metaKey;
       const k = e.key.toLowerCase();
+      const cur = keyRef.current;
       if (ctrl && k === "a" && !typing) {
         e.preventDefault();
-        selectAll();
+        cur.selectAll();
       } else if (ctrl && k === "r") {
         e.preventDefault();
-        runValidate(checkedIds.length ? checkedIds : undefined);
+        cur.runValidate(cur.checkedIds.length ? cur.checkedIds : undefined);
       } else if (e.key === "Delete" && !typing) {
         const row = e.target instanceof Element ? e.target.closest<HTMLElement>("tr[data-id]") : null;
-        const ids = checkedIds.length ? checkedIds : row ? [Number(row.dataset.id)] : openId !== undefined ? [openId] : [];
-        if (ids.length) removing.ask(ids);
+        const ids = cur.checkedIds.length ? cur.checkedIds : row ? [Number(row.dataset.id)] : cur.openId !== undefined ? [cur.openId] : [];
+        if (ids.length) cur.askRemove(ids);
       } else if (e.key === "Escape" && !typing) {
-        if (sheet) closeSheet();
-        else clear();
+        if (cur.sheet) cur.closeSheet();
+        else cur.clear();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  });
+  }, []);
 
   async function addToGroup(g: Group) {
     const targets = checkedIds.flatMap((id) => byId.get(id) ?? []).filter((a) => !a.groupIds.includes(g.id));
@@ -332,7 +365,8 @@ export function AccountsView({ accounts, groups, density, vaultMode, clipboardSe
     }
   }
 
-  const counts = (f: Filter) => matching.filter((a) => inFilter(a, f, presence?.get(a.id))).length;
+  const counts = (f: Filter) => filterCounts[f];
+  const cellsOf = useCallback((a: AccountSummary) => cols.map((c) => colText(c, a, extra, now)).join("\t"), [cols, extra, now]);
   const clearFilters = () => {
     setQ("");
     setFilter("all");
@@ -547,7 +581,7 @@ export function AccountsView({ accounts, groups, density, vaultMode, clipboardSe
                   emptyText={emptyText}
                   onClearFilters={clearFilters}
                   cols={cols}
-                  cellsOf={(a) => cols.map((c) => colText(c, a, extra, now)).join("\t")}
+                  cellsOf={cellsOf}
                   sort={sortNow}
                   onSort={(by) => setSort(nextSort(sortNow, by))}
                 />

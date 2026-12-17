@@ -1,7 +1,7 @@
 // Roblox's flag allowlist refuses every frame-rate flag, so the cap goes through this settings file.
 // Every client reads it once as it starts, and writes all its settings back when it closes.
 
-use std::io::{ErrorKind, Read};
+use std::io::{ErrorKind, Read, Seek, SeekFrom};
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -22,7 +22,7 @@ const EMPTY: &str = "<roblox version=\"4\">\n\t<Item class=\"UserGameSettings\" 
 
 // Logged only after the client read its settings (measured on 0.745); a launch into a game may never log the first.
 const READ_MARKS: [&[u8]; 2] = [b"SceneManager: resizing main targets", b"[FLog::Network] Replicator created"];
-const AFTER_READ: Duration = Duration::from_secs(1);
+const AFTER_READ: Duration = Duration::from_millis(150);
 const LOG_TIMEOUT: Duration = Duration::from_secs(60);
 const MARK_TIMEOUT: Duration = Duration::from_secs(15);
 const UPDATE_TIMEOUT: Duration = Duration::from_secs(180);
@@ -35,7 +35,7 @@ const RETRY: Duration = Duration::from_millis(50);
 const KEPT: &str = "roblox_settings";
 const OURS: usize = 16;
 
-pub static LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+pub static LOCK: tokio::sync::RwLock<()> = tokio::sync::RwLock::const_new(());
 
 type Values = [Option<i64>; 3];
 
@@ -207,6 +207,7 @@ pub struct Undo {
     kept: Kept,
     fps: u32,
     low: bool,
+    pub mutated: bool,
 }
 
 impl Undo {
@@ -236,6 +237,9 @@ impl Undo {
     }
 
     pub fn put_back(mut self) {
+        if !self.mutated {
+            return;
+        }
         for _ in 0..TRIES {
             let (text, seen) = match read_file(&self.file) {
                 Ok(Some(whole)) => whole,
@@ -299,7 +303,7 @@ fn apply_as(db: &Db, key: &str, file: PathBuf, fps: u32, low: bool) -> Option<Un
                 std::thread::sleep(RETRY);
                 continue;
             }
-            Err(e) if e.kind() == ErrorKind::NotFound && fps == 0 && !low => return Some(Undo { file, want: [None; 3], kept: Kept::default(), fps, low }),
+            Err(e) if e.kind() == ErrorKind::NotFound && fps == 0 && !low => return Some(Undo { file, want: [None; 3], kept: Kept::default(), fps, low, mutated: false }),
             Err(e) if e.kind() == ErrorKind::NotFound => (EMPTY.to_owned(), None),
             Err(e) => {
                 log::warn!("FPS cap and graphics skipped: can't read {}: {e}", file.display());
@@ -320,12 +324,13 @@ fn apply_as(db: &Db, key: &str, file: PathBuf, fps: u32, low: bool) -> Option<Un
             }
         }
         save_as(db, key, &kept);
-        let undo = Undo { file: file.clone(), want, kept, fps, low };
+        let mut undo = Undo { file: file.clone(), want, kept, fps, low, mutated: false };
         if want == now {
             return Some(undo);
         }
         match replace(&file, &write(&text, want), seen) {
             Ok(()) => {
+                undo.mutated = true;
                 log::info!("Roblox settings for this launch: FPS cap {:?}, graphics {:?}", want[0], want[2]);
                 return Some(undo);
             }
@@ -344,9 +349,23 @@ fn shows_read(log: &[u8]) -> bool {
     READ_MARKS.iter().any(|m| log.windows(m.len()).any(|w| w == *m))
 }
 
-fn has_read(path: &Path) -> bool {
-    let mut head = Vec::new();
-    std::fs::File::open(path).and_then(|f| f.take(4 << 20).read_to_end(&mut head)).is_ok() && shows_read(&head)
+fn has_read_incremental(path: &Path, offset: &mut u64) -> bool {
+    let Ok(mut f) = std::fs::File::open(path) else { return false };
+    let Ok(len) = f.metadata().map(|m| m.len()) else { return false };
+    if len <= *offset {
+        return false;
+    }
+    let start = offset.saturating_sub(64);
+    if f.seek(SeekFrom::Start(start)).is_err() {
+        return false;
+    }
+    let to_read = (len - start).min(2 << 20);
+    let mut chunk = Vec::with_capacity(to_read as usize);
+    if f.take(to_read).read_to_end(&mut chunk).is_err() {
+        return false;
+    }
+    *offset = start + chunk.len() as u64;
+    shows_read(&chunk)
 }
 
 pub async fn wait_until_read(browser_tracker_id: i64, since: SystemTime, client: Option<(u32, u64)>) {
@@ -358,28 +377,35 @@ pub async fn wait_until_read(browser_tracker_id: i64, since: SystemTime, client:
     };
     let start = Instant::now();
     let mut client = client;
-    let mut log: Option<(PathBuf, Instant)> = None;
+    let mut log: Option<(PathBuf, Instant, u64)> = None;
     let mut gone: Option<(Instant, bool)> = None;
     loop {
         let d = dir.clone();
-        let (found, read) = tokio::task::spawn_blocking(move || {
-            let l = logwatch::find_log(&d, browser_tracker_id, since);
-            let read = l.as_deref().is_some_and(has_read);
-            (l, read)
+        let known_path = if gone.is_some() { None } else { log.as_ref().map(|(p, _, _)| p.clone()) };
+        let mut cur_off = if known_path.is_some() { log.as_ref().map_or(0, |(_, _, o)| *o) } else { 0 };
+        let (found, read, next_off) = tokio::task::spawn_blocking(move || {
+            let l = known_path.or_else(|| logwatch::find_log(&d, browser_tracker_id, since));
+            let read = l.as_deref().is_some_and(|p| has_read_incremental(p, &mut cur_off));
+            (l, read, cur_off)
         })
         .await
         .unwrap_or_else(|e| {
             log::warn!("Roblox settings: looking for the client's log failed: {e}");
-            (None, false)
+            (None, false, 0)
         });
         if read {
             return tokio::time::sleep(AFTER_READ).await;
         }
-        if let Some(l) = found.filter(|l| log.as_ref().is_none_or(|(known, _)| known != l)) {
-            if log.is_some() {
-                (client, gone) = (None, None);
+        if let Some(l) = found {
+            match &mut log {
+                Some((known, _, off)) if *known == l => *off = next_off,
+                other => {
+                    if other.is_some() {
+                        (client, gone) = (None, None);
+                    }
+                    *other = Some((l, Instant::now(), next_off));
+                }
             }
-            log = Some((l, Instant::now()));
         }
         if let Some((pid, t)) = client.filter(|&(pid, t)| process::start_time(pid) != Some(t)) {
             client = None;
@@ -394,14 +420,15 @@ pub async fn wait_until_read(browser_tracker_id: i64, since: SystemTime, client:
         let deadline = match (gone, &log) {
             (Some((at, true)), _) => at + UPDATE_TIMEOUT,
             (Some((at, false)), _) => at + RELAUNCH_GRACE,
-            (None, Some((_, at))) => *at + MARK_TIMEOUT,
+            (None, Some((_, at, _))) => *at + MARK_TIMEOUT,
             (None, None) => start + LOG_TIMEOUT,
         };
         if Instant::now() >= deadline {
             let what = if gone.is_some() { "come back" } else if log.is_some() { "show it had read them" } else { "start logging" };
             return log::warn!("Roblox settings: the client didn't {what} in time; putting the user's back. If it died, the \"autopsy\" lines of its instance say why, up to 2 minutes after its launch");
         }
-        tokio::time::sleep(Duration::from_millis(250)).await;
+        let step = if start.elapsed() < Duration::from_secs(10) { Duration::from_millis(30) } else { Duration::from_millis(150) };
+        tokio::time::sleep(step).await;
     }
 }
 
@@ -478,7 +505,7 @@ pub fn spawn(app: AppHandle) {
         let mut seen = None;
         loop {
             std::thread::sleep(WATCH);
-            let Ok(_idle) = LOCK.try_lock() else { continue };
+            let Ok(_idle) = LOCK.try_write() else { continue };
             let Some(file) = file() else { continue };
             let Ok(modified) = std::fs::metadata(&file).and_then(|m| m.modified()) else { continue };
             if seen == Some(modified) {

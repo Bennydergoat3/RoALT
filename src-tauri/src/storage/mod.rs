@@ -1,7 +1,9 @@
 mod cipher;
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 use std::time::Duration;
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
@@ -29,6 +31,11 @@ pub struct AccountMeta {
 
 pub struct Db {
     conn: Mutex<Connection>,
+    readers: Vec<Mutex<Connection>>,
+    next_reader: AtomicUsize,
+    settings_cache: RwLock<Option<Arc<Settings>>>,
+    rules_cache: RwLock<Option<Arc<HashMap<i64, crate::model::GameRule>>>>,
+    last_tracked: Mutex<Option<Vec<(String, String)>>>,
     settings_change: Mutex<()>,
     file: Option<PathBuf>,
     found_version: i64,
@@ -125,13 +132,21 @@ impl Db {
         };
         let conn = Connection::open(path)?;
         cipher::unlock(&conn, &key)?;
+        conn.execute_batch(
+            "PRAGMA journal_mode = WAL; \
+             PRAGMA synchronous = NORMAL; \
+             PRAGMA temp_store = MEMORY; \
+             PRAGMA cache_size = -16000; \
+             PRAGMA secure_delete = OFF; \
+             PRAGMA mmap_size = 0;",
+        )?;
+        let db = Db::init_with_key(conn, Some(path.to_owned()), Some(&key));
         drop(key);
-        conn.execute_batch("PRAGMA journal_mode = WAL;")?;
-        Db::init(conn, Some(path.to_owned()))
+        db
     }
 
     pub fn schema_version(&self) -> Result<i64> {
-        Ok(self.conn().query_row("PRAGMA user_version", [], |r| r.get(0))?)
+        Ok(self.reader().query_row("PRAGMA user_version", [], |r| r.get(0))?)
     }
 
     pub fn found_version(&self) -> i64 {
@@ -143,7 +158,7 @@ impl Db {
         let dir = snapshot_dir(file);
         std::fs::create_dir_all(&dir)?;
         let to = dir.join(name);
-        export_to(&self.conn(), file, &to)?;
+        export_to(&self.writer(), file, &to)?;
         Ok(to)
     }
 
@@ -151,9 +166,13 @@ impl Db {
         Db::init(Connection::open_in_memory()?, None)
     }
 
-    fn init(mut conn: Connection, file: Option<PathBuf>) -> Result<Db> {
+    fn init(conn: Connection, file: Option<PathBuf>) -> Result<Db> {
+        Db::init_with_key(conn, file, None)
+    }
+
+    fn init_with_key(mut conn: Connection, file: Option<PathBuf>, key: Option<&[u8]>) -> Result<Db> {
         conn.busy_timeout(Duration::from_secs(5))?;
-        conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA secure_delete = ON;")?;
+        conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA secure_delete = OFF; PRAGMA temp_store = MEMORY; PRAGMA cache_size = -16000; PRAGMA mmap_size = 0;")?;
         let found_version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
         if let Some(file) = &file
             && (1..STEPS.len() as i64).contains(&found_version)
@@ -170,12 +189,63 @@ impl Db {
                 e => AppError::Storage(e.to_string()),
             }
         })?;
-        let db = Db { conn: Mutex::new(conn), settings_change: Mutex::new(()), file, found_version };
-        db.public_guard_off_once()?;
-        db.background_cover_once()?;
-        db.tuner_from_main_first_once()?;
-        db.advanced_for_existing_once()?;
+        let mut readers = Vec::new();
+        if let (Some(path), Some(k)) = (&file, key) {
+            for _ in 0..3 {
+                if let Ok(rc) = Connection::open(path)
+                    && cipher::unlock(&rc, k).is_ok()
+                {
+                    let _ = rc.busy_timeout(Duration::from_secs(5));
+                    let _ = rc.execute_batch("PRAGMA query_only = ON; PRAGMA temp_store = MEMORY; PRAGMA cache_size = -8000; PRAGMA mmap_size = 0;");
+                    readers.push(Mutex::new(rc));
+                }
+            }
+        }
+        let db = Db {
+            conn: Mutex::new(conn),
+            readers,
+            next_reader: AtomicUsize::new(0),
+            settings_cache: RwLock::new(None),
+            rules_cache: RwLock::new(None),
+            last_tracked: Mutex::new(None),
+            settings_change: Mutex::new(()),
+            file,
+            found_version,
+        };
+        db.run_startup_once_migrations()?;
         Ok(db)
+    }
+
+    fn run_startup_once_migrations(&self) -> Result<()> {
+        let mut present: HashMap<String, String> = HashMap::new();
+        {
+            let c = self.reader();
+            let mut st = c.prepare("SELECT key, value FROM settings WHERE key IN (?1, ?2, ?3, ?4, 'settings')")?;
+            let rows = st.query_map(
+                params![PUBLIC_GUARD_OFF_ONCE, BACKGROUND_COVER_ONCE, TUNER_FROM_MAIN_FIRST_ONCE, ADVANCED_FOR_EXISTING_ONCE],
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+            )?;
+            for row in rows {
+                let (k, v) = row?;
+                present.insert(k, v);
+            }
+        }
+        if present.contains_key(PUBLIC_GUARD_OFF_ONCE)
+            && present.contains_key(BACKGROUND_COVER_ONCE)
+            && present.contains_key(TUNER_FROM_MAIN_FIRST_ONCE)
+            && present.contains_key(ADVANCED_FOR_EXISTING_ONCE)
+        {
+            if let Some(j) = present.get("settings") {
+                let parsed = serde_json::from_str::<Settings>(j).ok().or_else(|| readable_settings(j)).unwrap_or_default();
+                *self.settings_cache.write().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(parsed));
+            }
+            return Ok(());
+        }
+        self.public_guard_off_once()?;
+        self.background_cover_once()?;
+        self.tuner_from_main_first_once()?;
+        self.advanced_for_existing_once()?;
+        Ok(())
     }
 
     fn public_guard_off_once(&self) -> Result<()> {
@@ -245,12 +315,32 @@ impl Db {
         out
     }
 
-    fn conn(&self) -> MutexGuard<'_, Connection> {
+    fn writer(&self) -> MutexGuard<'_, Connection> {
         self.conn.lock().unwrap_or_else(|e| {
             log::warn!("database lock was poisoned by an earlier panic; recovering");
             self.conn.clear_poison();
             e.into_inner()
         })
+    }
+
+    fn reader(&self) -> MutexGuard<'_, Connection> {
+        if self.readers.is_empty() {
+            return self.writer();
+        }
+        let i = self.next_reader.fetch_add(1, Ordering::Relaxed) % self.readers.len();
+        self.readers[i].lock().unwrap_or_else(|e| {
+            self.readers[i].clear_poison();
+            e.into_inner()
+        })
+    }
+
+    fn conn(&self) -> MutexGuard<'_, Connection> {
+        #[cfg(test)]
+        {
+            *self.settings_cache.write().unwrap_or_else(|e| e.into_inner()) = None;
+            *self.rules_cache.write().unwrap_or_else(|e| e.into_inner()) = None;
+        }
+        self.writer()
     }
 
     pub fn vault_record(&self) -> Result<Option<VaultRecord>> {
@@ -290,26 +380,31 @@ impl Db {
             VaultMode::Master => ("master", rec.kdf.as_ref()),
         };
         let mut c = self.conn();
-        let tx = c.transaction()?;
-        tx.execute(
-            "INSERT OR REPLACE INTO vault (id, mode, wrapped_key, kdf_salt, kdf_m_kib, kdf_t, kdf_p) \
-             VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6)",
-            params![mode, rec.wrapped_key, kdf.map(|k| &k.salt), kdf.map(|k| k.m_kib), kdf.map(|k| k.t), kdf.map(|k| k.p)],
-        )?;
-        if rec.mode == VaultMode::Dpapi {
-            tx.execute("DELETE FROM vault_recovery", [])?;
-        }
-        if let Some(r) = recovery {
-            write_recovery(&tx, r)?;
-        }
-        tx.commit()?;
-        flush_old_wraps(&c)
+        let _ = c.execute_batch("PRAGMA secure_delete = ON;");
+        let res = (|| -> Result<()> {
+            let tx = c.transaction()?;
+            tx.execute(
+                "INSERT OR REPLACE INTO vault (id, mode, wrapped_key, kdf_salt, kdf_m_kib, kdf_t, kdf_p) \
+                 VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6)",
+                params![mode, rec.wrapped_key, kdf.map(|k| &k.salt), kdf.map(|k| k.m_kib), kdf.map(|k| k.t), kdf.map(|k| k.p)],
+            )?;
+            if rec.mode == VaultMode::Dpapi {
+                tx.execute("DELETE FROM vault_recovery", [])?;
+            }
+            if let Some(r) = recovery {
+                write_recovery(&tx, r)?;
+            }
+            tx.commit()?;
+            flush_old_wraps(&c)
+        })();
+        let _ = c.execute_batch("PRAGMA secure_delete = OFF;");
+        res
     }
 
     pub fn recovery_record(&self) -> Result<Option<RecoveryRecord>> {
         let sql = "SELECT wrapped_key, kdf_salt, kdf_m_kib, kdf_t, kdf_p FROM vault_recovery WHERE id = 1";
         let rec = self
-            .conn()
+            .reader()
             .query_row(sql, [], |r| {
                 Ok(RecoveryRecord { wrapped_key: r.get(0)?, kdf: Kdf { salt: r.get(1)?, m_kib: r.get(2)?, t: r.get(3)?, p: r.get(4)? } })
             })
@@ -319,32 +414,34 @@ impl Db {
 
     pub fn save_recovery_record(&self, recovery: &RecoveryRecord) -> Result<()> {
         let c = self.conn();
-        write_recovery(&c, recovery)?;
-        flush_old_wraps(&c)
+        let _ = c.execute_batch("PRAGMA secure_delete = ON;");
+        let res = write_recovery(&c, recovery).and_then(|()| flush_old_wraps(&c));
+        let _ = c.execute_batch("PRAGMA secure_delete = OFF;");
+        res
     }
 
     pub fn accounts(&self) -> Result<Vec<AccountSummary>> {
-        let c = self.conn();
+        let c = self.reader();
         let mut st = c.prepare(&format!("{ACCOUNT_SELECT} ORDER BY a.is_main DESC, a.sort_order, a.id"))?;
         Ok(st.query_map([], account_row)?.collect::<rusqlite::Result<_>>()?)
     }
 
     pub fn account_count(&self) -> Result<u32> {
-        Ok(self.conn().query_row("SELECT count(*) FROM accounts", [], |r| r.get(0))?)
+        Ok(self.reader().query_row("SELECT count(*) FROM accounts", [], |r| r.get(0))?)
     }
 
     pub fn account_ids(&self) -> Result<Vec<i64>> {
-        let c = self.conn();
+        let c = self.reader();
         let mut st = c.prepare("SELECT id FROM accounts ORDER BY is_main DESC, sort_order, id")?;
         Ok(st.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
     }
 
     pub fn main_account(&self) -> Result<Option<i64>> {
-        Ok(self.conn().query_row("SELECT id FROM accounts WHERE is_main = 1", [], |r| r.get(0)).optional()?)
+        Ok(self.reader().query_row("SELECT id FROM accounts WHERE is_main = 1", [], |r| r.get(0)).optional()?)
     }
 
     pub fn account(&self, id: i64) -> Result<AccountSummary> {
-        Ok(self.conn().query_row(&format!("{ACCOUNT_SELECT} WHERE a.id = ?1"), [id], account_row)?)
+        Ok(self.reader().query_row(&format!("{ACCOUNT_SELECT} WHERE a.id = ?1"), [id], account_row)?)
     }
 
     pub fn full_quality_accounts(&self) -> Result<Vec<i64>> {
@@ -402,20 +499,28 @@ impl Db {
     }
 
     pub fn account_profiles(&self) -> Result<std::collections::HashMap<i64, crate::performance::Profile>> {
-        let c = self.conn();
+        let c = self.reader();
         let mut st = c.prepare("SELECT id, profile FROM accounts WHERE profile IS NOT NULL")?;
         let rows: Vec<(i64, String)> = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
         Ok(rows.into_iter().filter_map(|(id, j)| Some((id, serde_json::from_str(&j).ok()?))).collect())
     }
 
     pub fn game_rules(&self) -> Result<std::collections::HashMap<i64, crate::model::GameRule>> {
-        let c = self.conn();
+        if let Some(cached) = self.rules_cache.read().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            return Ok((**cached).clone());
+        }
+        let c = self.writer();
+        if let Some(cached) = self.rules_cache.read().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            return Ok((**cached).clone());
+        }
         let mut st = c.prepare("SELECT universe_id, name, profile FROM game_rules")?;
         let rows: Vec<(i64, String, String)> = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<_>>()?;
-        Ok(rows
+        let map: HashMap<i64, crate::model::GameRule> = rows
             .into_iter()
             .filter_map(|(universe_id, name, j)| Some((universe_id, crate::model::GameRule { universe_id, name, profile: serde_json::from_str(&j).ok()? })))
-            .collect())
+            .collect();
+        *self.rules_cache.write().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(map.clone()));
+        Ok(map)
     }
 
     pub fn game_rule_for(&self, i: &crate::model::Instance) -> Option<crate::performance::Profile> {
@@ -425,12 +530,16 @@ impl Db {
     pub fn set_game_rule(&self, universe_id: i64, name: &str, profile: &crate::performance::Profile) -> Result<()> {
         let json = serde_json::to_string(profile).map_err(|e| AppError::Internal(e.to_string()))?;
         let sql = "INSERT OR REPLACE INTO game_rules (universe_id, name, profile, created_at) VALUES (?1, ?2, ?3, ?4)";
-        self.conn().execute(sql, params![universe_id, name, json, now_ms()])?;
+        let c = self.writer();
+        c.execute(sql, params![universe_id, name, json, now_ms()])?;
+        *self.rules_cache.write().unwrap_or_else(|e| e.into_inner()) = None;
         Ok(())
     }
 
     pub fn remove_game_rule(&self, universe_id: i64) -> Result<()> {
-        self.conn().execute("DELETE FROM game_rules WHERE universe_id = ?1", [universe_id])?;
+        let c = self.writer();
+        c.execute("DELETE FROM game_rules WHERE universe_id = ?1", [universe_id])?;
+        *self.rules_cache.write().unwrap_or_else(|e| e.into_inner()) = None;
         Ok(())
     }
 
@@ -500,11 +609,11 @@ impl Db {
 
     pub fn account_cookie(&self, id: i64) -> Result<(i64, Vec<u8>)> {
         let sql = "SELECT user_id, cookie FROM accounts WHERE id = ?1";
-        Ok(self.conn().query_row(sql, [id], |r| Ok((r.get(0)?, r.get(1)?)))?)
+        Ok(self.reader().query_row(sql, [id], |r| Ok((r.get(0)?, r.get(1)?)))?)
     }
 
     pub fn all_account_cookies(&self) -> Result<Vec<(i64, i64, Vec<u8>)>> {
-        let c = self.conn();
+        let c = self.reader();
         let mut st = c.prepare("SELECT id, user_id, cookie FROM accounts")?;
         let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -523,26 +632,34 @@ impl Db {
         };
         let now = now_ms();
         let mut c = self.conn();
-        let tx = c.transaction()?;
-        tx.execute(
-            "INSERT OR REPLACE INTO vault (id, mode, wrapped_key, kdf_salt, kdf_m_kib, kdf_t, kdf_p) \
-             VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6)",
-            params![mode, rec.wrapped_key, kdf.map(|k| &k.salt), kdf.map(|k| k.m_kib), kdf.map(|k| k.t), kdf.map(|k| k.p)],
-        )?;
-        tx.execute("DELETE FROM vault_recovery", [])?;
-        for (id, blob) in cookies {
-            tx.execute("UPDATE accounts SET cookie = ?2, updated_at = ?3 WHERE id = ?1", params![id, blob, now])?;
-        }
-        for (id, blob) in favourites {
-            tx.execute("UPDATE favourites SET target = ?2 WHERE id = ?1", params![id, blob])?;
-        }
-        for (key, value) in values {
-            if let Some(value) = value {
-                tx.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?1, ?2)", params![key, value])?;
+        let _ = c.execute_batch("PRAGMA secure_delete = ON;");
+        let res = (|| -> Result<()> {
+            let tx = c.transaction()?;
+            tx.execute(
+                "INSERT OR REPLACE INTO vault (id, mode, wrapped_key, kdf_salt, kdf_m_kib, kdf_t, kdf_p) \
+                 VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6)",
+                params![mode, rec.wrapped_key, kdf.map(|k| &k.salt), kdf.map(|k| k.m_kib), kdf.map(|k| k.t), kdf.map(|k| k.p)],
+            )?;
+            tx.execute("DELETE FROM vault_recovery", [])?;
+            for (id, blob) in cookies {
+                tx.execute("UPDATE accounts SET cookie = ?2, updated_at = ?3 WHERE id = ?1", params![id, blob, now])?;
             }
-        }
-        tx.commit()?;
-        flush_old_wraps(&c)
+            for (id, blob) in favourites {
+                tx.execute("UPDATE favourites SET target = ?2 WHERE id = ?1", params![id, blob])?;
+            }
+            for (key, value) in values {
+                if let Some(value) = value {
+                    tx.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?1, ?2)", params![key, value])?;
+                }
+            }
+            tx.commit()?;
+            if values.iter().any(|(k, v)| *k == "settings" && v.is_some()) {
+                *self.settings_cache.write().unwrap_or_else(|e| e.into_inner()) = None;
+            }
+            flush_old_wraps(&c)
+        })();
+        let _ = c.execute_batch("PRAGMA secure_delete = OFF;");
+        res
     }
 
     pub fn set_cookie(&self, id: i64, blob: &[u8]) -> Result<()> {
@@ -716,10 +833,17 @@ impl Db {
     }
 
     pub fn settings(&self) -> Result<Settings> {
+        if let Some(cached) = self.settings_cache.read().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            return Ok((**cached).clone());
+        }
+        let c = self.writer();
+        if let Some(cached) = self.settings_cache.read().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            return Ok((**cached).clone());
+        }
         let sql = "SELECT value FROM settings WHERE key = 'settings'";
-        let json: Option<String> = self.conn().query_row(sql, [], |r| r.get(0)).optional()?;
+        let json: Option<String> = c.query_row(sql, [], |r| r.get(0)).optional()?;
         // A serde error can quote the JSON, which may hold secrets.
-        Ok(json
+        let parsed: Settings = json
             .and_then(|j| {
                 serde_json::from_str(&j)
                     .inspect_err(|e| {
@@ -728,7 +852,9 @@ impl Db {
                     .ok()
                     .or_else(|| readable_settings(&j))
             })
-            .unwrap_or_default())
+            .unwrap_or_default();
+        *self.settings_cache.write().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(parsed.clone()));
+        Ok(parsed)
     }
 
     pub fn settings_change(&self) -> MutexGuard<'_, ()> {
@@ -737,36 +863,42 @@ impl Db {
 
     pub fn save_settings(&self, s: &Settings) -> Result<()> {
         let json = serde_json::to_string(s).map_err(|e| AppError::Internal(e.to_string()))?;
-        self.conn().execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('settings', ?1)", [json])?;
+        let c = self.writer();
+        c.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('settings', ?1)", [json])?;
+        *self.settings_cache.write().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(s.clone()));
         Ok(())
     }
 
     pub fn setting_value(&self, key: &str) -> Result<Option<String>> {
-        Ok(self.conn().query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| r.get(0)).optional()?)
+        Ok(self.reader().query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| r.get(0)).optional()?)
     }
 
     pub fn set_setting_value(&self, key: &str, value: Option<&str>) -> Result<()> {
+        let c = self.writer();
         match value {
-            Some(v) => self.conn().execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?1, ?2)", params![key, v])?,
-            None => self.conn().execute("DELETE FROM settings WHERE key = ?1", [key])?,
+            Some(v) => c.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?1, ?2)", params![key, v])?,
+            None => c.execute("DELETE FROM settings WHERE key = ?1", [key])?,
         };
+        if key == "settings" {
+            *self.settings_cache.write().unwrap_or_else(|e| e.into_inner()) = None;
+        }
         Ok(())
     }
 
     pub fn blob(&self, key: &str) -> Result<Option<Vec<u8>>> {
-        Ok(self.conn().query_row("SELECT data FROM blobs WHERE key = ?1", [key], |r| r.get(0)).optional()?)
+        Ok(self.reader().query_row("SELECT data FROM blobs WHERE key = ?1", [key], |r| r.get(0)).optional()?)
     }
 
     pub fn set_blob(&self, key: &str, data: Option<&[u8]>) -> Result<()> {
         match data {
-            Some(d) => self.conn().execute("INSERT OR REPLACE INTO blobs (key, data) VALUES (?1, ?2)", params![key, d])?,
-            None => self.conn().execute("DELETE FROM blobs WHERE key = ?1", [key])?,
+            Some(d) => self.writer().execute("INSERT OR REPLACE INTO blobs (key, data) VALUES (?1, ?2)", params![key, d])?,
+            None => self.writer().execute("DELETE FROM blobs WHERE key = ?1", [key])?,
         };
         Ok(())
     }
 
     pub fn favourites(&self) -> Result<Vec<FavouriteRow>> {
-        let c = self.conn();
+        let c = self.reader();
         let mut st = c.prepare("SELECT id, name, target, account_ids, in_tray, sort_order, options FROM favourites ORDER BY sort_order, id")?;
         let rows = st.query_map([], |r| {
             let (id, ids): (i64, String) = (r.get(0)?, r.get(3)?);
@@ -1059,7 +1191,7 @@ impl Db {
     }
 
     pub fn crashes(&self) -> Result<Vec<Crash>> {
-        let c = self.conn();
+        let c = self.reader();
         let mut st = c.prepare(
             "SELECT id, instance_id, account_id, kind, at, uptime_ms, reason, place_id, log_path IS NOT NULL, verdict \
              FROM crashes ORDER BY id DESC",
@@ -1091,13 +1223,13 @@ impl Db {
     }
 
     pub fn crash_log(&self, id: i64) -> Result<String> {
-        let path: Option<String> = self.conn().query_row("SELECT log_path FROM crashes WHERE id = ?1", [id], |r| r.get(0))?;
+        let path: Option<String> = self.reader().query_row("SELECT log_path FROM crashes WHERE id = ?1", [id], |r| r.get(0))?;
         path.ok_or(AppError::NotFound)
     }
 
     pub fn cache_get(&self, key: &str, max_age_ms: i64, now: i64) -> Result<Option<(String, i64)>> {
         Ok(self
-            .conn()
+            .reader()
             .query_row(
                 "SELECT value, fetched_at FROM cache WHERE key = ?1 AND fetched_at >= ?2",
                 params![key, now - max_age_ms],
@@ -1108,7 +1240,7 @@ impl Db {
 
     pub fn accounts_cached(&self, prefix: &str, only: Option<&[i64]>) -> Result<Vec<AccountCacheRow>> {
         let only = only.map(serde_json::to_string).transpose().map_err(|e| AppError::Internal(e.to_string()))?;
-        let c = self.conn();
+        let c = self.reader();
         let mut st = c.prepare(
             "SELECT a.id, a.user_id, c.value, c.fetched_at FROM accounts a LEFT JOIN cache c ON c.key = ?1 || a.user_id \
              WHERE ?2 IS NULL OR a.id IN (SELECT value FROM json_each(?2)) \
@@ -1125,7 +1257,7 @@ impl Db {
     }
 
     pub fn cache_put(&self, key: &str, value: &str, fetched_at: i64) -> Result<()> {
-        self.conn().execute(
+        self.writer().execute(
             "INSERT OR REPLACE INTO cache (key, value, fetched_at) VALUES (?1, ?2, ?3)",
             params![key, value, fetched_at],
         )?;
@@ -1148,18 +1280,28 @@ impl Db {
     }
 
     pub fn save_tracked(&self, rows: &[(String, String)]) -> Result<()> {
-        let mut conn = self.conn();
+        let mut conn = self.writer();
+        {
+            let last = self.last_tracked.lock().unwrap_or_else(|e| e.into_inner());
+            if last.as_deref() == Some(rows) {
+                return Ok(());
+            }
+        }
         let tx = conn.transaction()?;
         tx.execute("DELETE FROM tracked", [])?;
-        for (id, data) in rows {
-            tx.execute("INSERT INTO tracked (instance_id, data) VALUES (?1, ?2)", params![id, data])?;
+        {
+            let mut st = tx.prepare_cached("INSERT INTO tracked (instance_id, data) VALUES (?1, ?2)")?;
+            for (id, data) in rows {
+                st.execute(params![id, data])?;
+            }
         }
         tx.commit()?;
+        *self.last_tracked.lock().unwrap_or_else(|e| e.into_inner()) = Some(rows.to_vec());
         Ok(())
     }
 
     pub fn tracked(&self) -> Result<Vec<String>> {
-        let c = self.conn();
+        let c = self.reader();
         let mut st = c.prepare("SELECT data FROM tracked")?;
         let rows = st.query_map([], |r| r.get(0))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -2624,5 +2766,43 @@ mod tests {
         assert!(db.account(id).unwrap().group_ids.is_empty());
         assert!(matches!(db.set_meta(404, &meta), Err(AppError::NotFound)));
         assert!(matches!(db.set_account_groups(404, &[g]), Err(AppError::NotFound)));
+    }
+
+    #[test]
+    fn wal_read_pool_and_settings_cache_handle_concurrent_readers_and_writers() {
+        let dir = std::env::temp_dir().join(format!("roalt-e17-{}", uuid::Uuid::new_v4()));
+        let path = dir.join("roalt.db");
+        let db = Arc::new(Db::open(&path).unwrap());
+        assert_eq!(db.readers.len(), 3);
+        for i in 1..=50 {
+            add(&db, i);
+        }
+        let mut threads = Vec::new();
+        for _ in 0..8 {
+            let db = db.clone();
+            threads.push(std::thread::spawn(move || {
+                for _ in 0..40 {
+                    assert!(db.accounts().unwrap().len() >= 50);
+                    let _ = db.settings().unwrap();
+                    let _ = db.tracked().unwrap();
+                }
+            }));
+        }
+        let writer_db = db.clone();
+        let writer = std::thread::spawn(move || {
+            for i in 0..20 {
+                let mut s = writer_db.settings().unwrap();
+                s.launch_delay_ms = 2000 + i * 100;
+                writer_db.save_settings(&s).unwrap();
+                writer_db.save_tracked(&[("inst-1".into(), format!("{{\"n\":{i}}}"))]).unwrap();
+            }
+        });
+        writer.join().unwrap();
+        for t in threads {
+            t.join().unwrap();
+        }
+        assert_eq!(db.settings().unwrap().launch_delay_ms, 3900);
+        drop(db);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

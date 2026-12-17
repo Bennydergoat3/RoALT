@@ -1,4 +1,4 @@
-import { useRef, type ReactNode, type RefObject } from "react";
+import { useEffect, useRef, type ReactNode, type RefObject } from "react";
 import type { Instance } from "../../api";
 import { t } from "../../i18n";
 import { useTunerPick } from "../../data";
@@ -39,7 +39,15 @@ export function statePill(i: Instance, closing: boolean, pic: Picture): Pill | n
     : null;
 }
 
+let homePicCount = 0;
+
 export function ClientPicture({ pic, onShow, children }: { pic: Picture; onShow: () => void; children?: ReactNode }) {
+  useEffect(() => {
+    if (++homePicCount === 1) document.documentElement.dataset.hasHomePic = "";
+    return () => {
+      if (--homePicCount === 0) delete document.documentElement.dataset.hasHomePic;
+    };
+  }, []);
   return (
     <div
       className="home-pic"

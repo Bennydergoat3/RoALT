@@ -55,41 +55,45 @@ export default function CommandPalette({ accounts, onClose, onView, onPickFavour
   useEffect(() => () => void (back instanceof HTMLElement && back.focus({ preventScroll: true })), [back]);
   const modal = useModal(true, onClose, (d) => d.querySelector("input")?.focus());
 
+  const accountById = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
   const words = q.trim();
   const settings = useMemo(
     () => (words ? search(words, ctx).flatMap((g) => g.hits.map(({ row }): Item => ({ id: `setting:${row.id}`, kind: "setting", label: t(row.label), words, run: () => jumpTo(row.id) }))) : []),
     [words, ctx],
   );
-  const places = recentPlaces(playtime, RECENT);
-  const views = (Object.keys(VIEW_NAME) as View[]).filter((v) => v !== "mods" || ctx.caps.mods);
-  const shown = rank([
-    ...views.map((v): Item => ({ id: `view:${v}`, kind: "view", label: t(VIEW_NAME[v]), run: () => onView(v) })),
-    ...(running.length
-      ? [
-          { id: "act:tile", kind: "action", label: t("dashboard.tile"), run: () => void tools.tile(false) },
-          { id: "act:minimize", kind: "action", label: t("dashboard.minimizeAll"), run: () => void tools.minimizeAll() },
-          { id: "act:restore", kind: "action", label: t("dashboard.restoreAll"), run: () => void tools.restoreAll() },
-        ]
-      : []),
-    { id: "act:add", kind: "action", label: t("accounts.add.title"), run: onAdd },
-    { id: "act:check", kind: "action", label: t("accounts.validateAll"), run: () => checkAll(qc) },
-    ...(onLock ? [{ id: "act:lock", kind: "action", label: t("ui.lockVault"), run: onLock }] : []),
-    ...running.map((i): Item => ({
-      id: `client:${i.id}`,
-      kind: "client",
-      label: t("palette.show", { name: clientName(i, accounts.find((a) => a.id === i.accountId)) }),
-      run: () => void api.instanceShow(i.id, "focus").catch(toastError),
-    })),
-    ...favourites.map((f): Item => ({ id: `fav:${f.id}`, kind: "favourite", label: f.name, run: () => onPickFavourite(f) })),
-    ...places.map((p): Item => ({
-      id: `recent:${p}`,
-      kind: "recent",
-      label: qc.getQueryData<GameInfo>(qk.game(p))?.name ?? t("dashboard.place", { id: p }),
-      words: String(p),
-      run: () => playTarget({ kind: "place", placeId: p, launchData: null }),
-    })),
-    ...settings,
-  ], q);
+  const places = useMemo(() => recentPlaces(playtime, RECENT), [playtime]);
+  const items = useMemo(() => {
+    const views = (Object.keys(VIEW_NAME) as View[]).filter((v) => v !== "mods" || ctx.caps.mods);
+    return [
+      ...views.map((v): Item => ({ id: `view:${v}`, kind: "view", label: t(VIEW_NAME[v]), run: () => onView(v) })),
+      ...(running.length
+        ? [
+            { id: "act:tile", kind: "action", label: t("dashboard.tile"), run: () => void tools.tile(false) },
+            { id: "act:minimize", kind: "action", label: t("dashboard.minimizeAll"), run: () => void tools.minimizeAll() },
+            { id: "act:restore", kind: "action", label: t("dashboard.restoreAll"), run: () => void tools.restoreAll() },
+          ]
+        : []),
+      { id: "act:add", kind: "action", label: t("accounts.add.title"), run: onAdd },
+      { id: "act:check", kind: "action", label: t("accounts.validateAll"), run: () => checkAll(qc) },
+      ...(onLock ? [{ id: "act:lock", kind: "action", label: t("ui.lockVault"), run: onLock }] : []),
+      ...running.map((i): Item => ({
+        id: `client:${i.id}`,
+        kind: "client",
+        label: t("palette.show", { name: clientName(i, accountById.get(i.accountId)) }),
+        run: () => void api.instanceShow(i.id, "focus").catch(toastError),
+      })),
+      ...favourites.map((f): Item => ({ id: `fav:${f.id}`, kind: "favourite", label: f.name, run: () => onPickFavourite(f) })),
+      ...places.map((p): Item => ({
+        id: `recent:${p}`,
+        kind: "recent",
+        label: qc.getQueryData<GameInfo>(qk.game(p))?.name ?? t("dashboard.place", { id: p }),
+        words: String(p),
+        run: () => playTarget({ kind: "place", placeId: p, launchData: null }),
+      })),
+      ...settings,
+    ];
+  }, [ctx.caps.mods, running, tools, onView, onAdd, qc, onLock, accountById, favourites, onPickFavourite, places, settings]);
+  const shown = useMemo(() => rank(items, q), [items, q]);
 
   const run = (i: number) => {
     onClose();

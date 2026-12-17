@@ -362,6 +362,7 @@ pub struct Settings {
     pub auto_update: bool,
     pub restart_fleet_for_updates: bool,
     pub launcher: Launcher,
+    pub aerozine_turbo: bool,
     pub self_update: bool,
     pub discord_presence: bool,
     pub discord_rpc: DiscordRpc,
@@ -948,6 +949,7 @@ impl Default for Settings {
             auto_update: false,
             restart_fleet_for_updates: false,
             launcher: Launcher::Aerozine,
+            aerozine_turbo: true,
             self_update: true,
             discord_presence: true,
             discord_rpc: DiscordRpc::default(),
@@ -1096,6 +1098,8 @@ pub struct SettingsPatch {
     pub restart_fleet_for_updates: Option<bool>,
     #[ts(optional)]
     pub launcher: Option<Launcher>,
+    #[ts(optional)]
+    pub aerozine_turbo: Option<bool>,
     #[ts(optional)]
     pub self_update: Option<bool>,
     #[ts(optional)]

@@ -21,18 +21,17 @@ mod linux;
 #[cfg(target_os = "linux")]
 pub use linux::*;
 
+#[cfg(not(windows))]
+pub fn invalidate_cache() {}
+
 #[cfg(windows)]
 mod win {
 use std::collections::HashMap;
-use std::ops::ControlFlow;
 use std::sync::Mutex;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use windows::Win32::Foundation::{E_ACCESSDENIED, FILETIME, HANDLE, HWND, LPARAM, RECT, WAIT_OBJECT_0, WAIT_TIMEOUT, WPARAM};
-use windows::Win32::System::Diagnostics::ToolHelp::{
-    CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
-};
+use windows::Win32::Foundation::{E_ACCESSDENIED, FILETIME, HANDLE, HWND, LPARAM, RECT, STATUS_INFO_LENGTH_MISMATCH, WAIT_OBJECT_0, WAIT_TIMEOUT, WPARAM};
 use windows::Win32::System::Threading::{
     GetProcessTimes, OpenProcess, PROCESS_ACCESS_RIGHTS, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
     PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, QueryFullProcessImageNameW, TerminateProcess, WaitForSingleObject,
@@ -54,10 +53,130 @@ const STUDIO_EXE: &str = "RobloxStudioBeta.exe";
 const INSTALLER_EXE: &str = "RobloxPlayerInstaller.exe";
 const TRAY_ARG: &str = "--launch-to-tray";
 const PROCESS_COMMAND_LINE_INFORMATION: u32 = 60;
+const SYSTEM_PROCESS_INFORMATION_CLASS: u32 = 5;
+const PROC_CACHE_TTL: Duration = Duration::from_millis(250);
 
 #[link(name = "ntdll")]
 unsafe extern "system" {
     pub(crate) fn NtQueryInformationProcess(process: HANDLE, class: u32, info: *mut std::ffi::c_void, len: u32, ret_len: *mut u32) -> i32;
+    fn NtQuerySystemInformation(class: u32, info: *mut std::ffi::c_void, len: u32, ret_len: *mut u32) -> i32;
+}
+
+#[repr(C)]
+struct SystemProcessInfoHeader {
+    next_entry_offset: u32,
+    number_of_threads: u32,
+    working_set_private_size: i64,
+    hard_fault_count: u32,
+    number_of_threads_high_watermark: u32,
+    cycle_time: u64,
+    create_time: i64,
+    user_time: i64,
+    kernel_time: i64,
+    image_name: UnicodeString,
+    base_priority: i32,
+    unique_process_id: usize,
+    inherited_from_unique_process_id: usize,
+}
+
+#[derive(Clone)]
+struct CachedProc {
+    pid: u32,
+    parent_pid: u32,
+    start_time: u64,
+    name: String,
+}
+
+struct ProcSnapshot {
+    at: Instant,
+    buf: Vec<u64>,
+    procs: Vec<CachedProc>,
+}
+
+static PROC_SNAPSHOT: Mutex<Option<ProcSnapshot>> = Mutex::new(None);
+
+pub fn invalidate_cache() {
+    let mut guard = PROC_SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(snap) = guard.as_mut() {
+        snap.at = Instant::now().checked_sub(PROC_CACHE_TTL).unwrap_or(snap.at);
+    }
+}
+
+fn with_snapshot<R>(f: impl FnOnce(&[CachedProc]) -> R) -> Option<R> {
+    let mut guard = PROC_SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner());
+    let stale = guard.as_ref().is_none_or(|s| s.at.elapsed() >= PROC_CACHE_TTL);
+    if stale {
+        let mut buf = guard.take().map_or_else(|| vec![0u64; 64 * 1024], |s| s.buf);
+        let procs = query_all_processes(&mut buf)?;
+        *guard = Some(ProcSnapshot { at: Instant::now(), buf, procs });
+    }
+    Some(f(&guard.as_ref()?.procs))
+}
+
+fn query_all_processes(buf: &mut Vec<u64>) -> Option<Vec<CachedProc>> {
+    let mut ret_len = 0u32;
+    for _ in 0..6 {
+        let byte_len = (buf.len() * 8).min(u32::MAX as usize) as u32;
+        // SAFETY: `buf` is 8-byte aligned and holds `byte_len` bytes for NtQuerySystemInformation(5).
+        let status = unsafe { NtQuerySystemInformation(SYSTEM_PROCESS_INFORMATION_CLASS, buf.as_mut_ptr().cast(), byte_len, &mut ret_len) };
+        if status == STATUS_INFO_LENGTH_MISMATCH.0 {
+            let need = (ret_len as usize + 64 * 1024).div_ceil(8).max(buf.len().saturating_mul(2));
+            buf.resize(need, 0);
+            continue;
+        }
+        if status < 0 {
+            return None;
+        }
+        let mut out = Vec::with_capacity(256);
+        let base = buf.as_ptr().cast::<u8>();
+        let base_addr = base as usize;
+        let limit = if ret_len > 0 { (ret_len as usize).min(buf.len() * 8) } else { buf.len() * 8 };
+        let end_addr = base_addr.saturating_add(limit);
+        let mut off = 0usize;
+        while off + size_of::<SystemProcessInfoHeader>() <= limit {
+            if !off.is_multiple_of(align_of::<SystemProcessInfoHeader>()) {
+                break;
+            }
+            // SAFETY: `off` is verified aligned and within `[0, limit)` inside `buf`.
+            let hdr = unsafe { &*base.add(off).cast::<SystemProcessInfoHeader>() };
+            if hdr.number_of_threads > 0 {
+                let name = if !hdr.image_name.buffer.is_null() && hdr.image_name.length >= 2 {
+                    let ptr_addr = hdr.image_name.buffer as usize;
+                    let byte_span = usize::from(hdr.image_name.length) & !1;
+                    if ptr_addr.is_multiple_of(align_of::<u16>())
+                        && ptr_addr >= base_addr
+                        && ptr_addr.checked_add(byte_span).is_some_and(|e| e <= end_addr)
+                    {
+                        // SAFETY: pointer is 2-byte aligned and verified inside `[base, base + limit)`.
+                        let slice = unsafe { std::slice::from_raw_parts(hdr.image_name.buffer, byte_span / 2) };
+                        String::from_utf16_lossy(slice)
+                    } else {
+                        String::new()
+                    }
+                } else {
+                    String::new()
+                };
+                let ticks = u64::try_from(hdr.create_time).unwrap_or(0);
+                let start_time = ticks.saturating_sub(UNIX_EPOCH_TICKS) / 10_000_000;
+                out.push(CachedProc {
+                    pid: hdr.unique_process_id as u32,
+                    parent_pid: hdr.inherited_from_unique_process_id as u32,
+                    start_time,
+                    name,
+                });
+            }
+            if hdr.next_entry_offset == 0 {
+                break;
+            }
+            let next = off.saturating_add(hdr.next_entry_offset as usize);
+            if next <= off || next >= limit {
+                break;
+            }
+            off = next;
+        }
+        return Some(out);
+    }
+    None
 }
 // 1601-01-01 (FILETIME's epoch) to 1970-01-01, in 100 ns ticks.
 const UNIX_EPOCH_TICKS: u64 = 116_444_736_000_000_000;
@@ -67,26 +186,24 @@ pub fn roblox_processes() -> Vec<ProcInfo> {
 }
 
 pub fn roblox_and_studio_pids() -> Option<std::collections::HashSet<u32>> {
-    let mut out = std::collections::HashSet::new();
-    each_process(|e| {
-        if is_named(&e.szExeFile, CLIENT_EXE) || is_named(&e.szExeFile, STUDIO_EXE) {
-            out.insert(e.th32ProcessID);
-        }
-        ControlFlow::Continue(())
+    with_snapshot(|procs| {
+        procs
+            .iter()
+            .filter(|p| p.name.eq_ignore_ascii_case(CLIENT_EXE) || p.name.eq_ignore_ascii_case(STUDIO_EXE))
+            .map(|p| p.pid)
+            .collect::<std::collections::HashSet<_>>()
     })
-    .ok()?;
-    Some(out)
 }
 
 pub fn unreadable_roblox_pids() -> Vec<u32> {
-    let mut out = Vec::new();
-    let _ = each_process(|e| {
-        if is_named(&e.szExeFile, CLIENT_EXE) && start_time(e.th32ProcessID).is_none() && unreadable_client(e.th32ProcessID) {
-            out.push(e.th32ProcessID);
-        }
-        ControlFlow::Continue(())
-    });
-    out
+    let candidates: Vec<u32> = with_snapshot(|procs| {
+        procs.iter().filter(|p| p.name.eq_ignore_ascii_case(CLIENT_EXE)).map(|p| p.pid).collect()
+    })
+    .unwrap_or_default();
+    candidates
+        .into_iter()
+        .filter(|&pid| start_time(pid).is_none() && unreadable_client(pid))
+        .collect()
 }
 
 // These can inherit or hold `ROBLOX_singletonEvent` after `RobloxPlayerBeta.exe` has exited.
@@ -126,48 +243,34 @@ fn command_line_has(pid: u32, needle: &str) -> bool {
 }
 
 fn named(exe: &str) -> Vec<ProcInfo> {
-    let mut out = Vec::new();
-    let listed = each_process(|e| {
-        if is_named(&e.szExeFile, exe) {
-            match start_time(e.th32ProcessID) {
-                Some(start_time) => out.push(ProcInfo { pid: e.th32ProcessID, start_time }),
-                None => log::debug!("{exe} process {} can't be opened; left out", e.th32ProcessID),
-            }
-        }
-        ControlFlow::Continue(())
-    });
-    if let Err(e) = listed {
-        static ONCE: std::sync::Once = std::sync::Once::new();
-        ONCE.call_once(|| log::warn!("could not list processes: {e}"));
-    }
-    out
-}
-
-fn each_process(mut visit: impl FnMut(&PROCESSENTRY32W) -> ControlFlow<()>) -> windows::core::Result<()> {
-    // SAFETY: the snapshot handle is closed on drop; `e` is a zeroed PROCESSENTRY32W with dwSize set.
-    unsafe {
-        let snap = Owned::new(CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)?);
-        let mut e = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
-        let mut more = Process32FirstW(*snap, &mut e).is_ok();
-        while more && visit(&e).is_continue() {
-            more = Process32NextW(*snap, &mut e).is_ok();
-        }
-    }
-    Ok(())
+    with_snapshot(|procs| {
+        procs
+            .iter()
+            .filter(|p| p.name.eq_ignore_ascii_case(exe) && p.start_time > 0)
+            .map(|p| ProcInfo { pid: p.pid, start_time: p.start_time })
+            .collect()
+    })
+    .unwrap_or_default()
 }
 
 pub fn descendants(root: u32) -> Vec<ProcInfo> {
     let Some(t0) = start_time(root) else { return Vec::new() };
-    let mut pairs = Vec::new();
-    let _ = each_process(|e| {
-        if is_named(&e.szExeFile, "msedgewebview2.exe") {
-            pairs.push((e.th32ProcessID, e.th32ParentProcessID));
+    let Some((pairs, times)) = with_snapshot(|procs| {
+        let mut pairs = Vec::new();
+        let mut times = HashMap::new();
+        for p in procs {
+            if p.name.eq_ignore_ascii_case("msedgewebview2.exe") {
+                pairs.push((p.pid, p.parent_pid));
+                times.insert(p.pid, p.start_time);
+            }
         }
-        ControlFlow::Continue(())
-    });
+        (pairs, times)
+    }) else {
+        return Vec::new();
+    };
     tree(&pairs, root)
         .into_iter()
-        .filter_map(|pid| Some(ProcInfo { pid, start_time: start_time(pid).filter(|&t| t >= t0)? }))
+        .filter_map(|pid| Some(ProcInfo { pid, start_time: times.get(&pid).copied().filter(|&t| t >= t0)? }))
         .collect()
 }
 
@@ -208,16 +311,7 @@ pub fn unreadable_client(pid: u32) -> bool {
 }
 
 pub fn exe_name(pid: u32) -> Option<String> {
-    let mut found = None;
-    let _ = each_process(|e| {
-        if e.th32ProcessID != pid {
-            return ControlFlow::Continue(());
-        }
-        let len = e.szExeFile.iter().position(|&c| c == 0).unwrap_or(e.szExeFile.len());
-        found = Some(String::from_utf16_lossy(&e.szExeFile[..len]));
-        ControlFlow::Break(())
-    });
-    found
+    with_snapshot(|procs| procs.iter().find(|p| p.pid == pid).map(|p| p.name.clone())).flatten()
 }
 
 // WM_CLOSE goes again after ~400 ms: Roblox may show a leave prompt.
@@ -443,6 +537,7 @@ pub(crate) fn started(h: HANDLE) -> Option<u64> {
     Some(ticks.saturating_sub(UNIX_EPOCH_TICKS) / 10_000_000)
 }
 
+#[cfg(test)]
 fn is_named(exe: &[u16], name: &str) -> bool {
     let len = exe.iter().position(|&c| c == 0).unwrap_or(exe.len());
     String::from_utf16_lossy(&exe[..len]).eq_ignore_ascii_case(name)

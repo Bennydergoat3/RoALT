@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { api, type AccountSummary, type Settings } from "../../api";
 import { qk, useMultiStatus, usePlatformCaps, useSetSettings, useVault } from "../../data";
 import { LANGUAGES, t } from "../../i18n";
@@ -12,6 +12,7 @@ import { toastError } from "../../ui/Toast";
 import { ACCENTS } from "../settings/rows/appearance";
 import { VaultFlowDialog } from "../vault/VaultFlowDialog";
 import { REPLAY_BUILD } from "./replay";
+export { useOnboardingOpen } from "./replay";
 import "./onboarding.css";
 
 const STEPS = ["welcome", "look", "safe", "use", "account", "done"] as const;
@@ -222,15 +223,4 @@ function Account({ count, onAdd }: { count: number; onAdd: (tab: "login" | "many
 
 function Done() {
   return <Head icon="check" title={t("onboarding.done.title")} text={t("onboarding.done.text")} />;
-}
-
-export function useOnboardingOpen(ready: boolean, start: () => boolean) {
-  const [open, setOpen] = useState(false);
-  const [checked, setChecked] = useState(false);
-  useEffect(() => {
-    if (!ready || checked) return;
-    setChecked(true);
-    if (start()) setOpen(true);
-  }, [ready, checked, start]);
-  return [open, setOpen] as const;
 }

@@ -136,6 +136,12 @@ const SETTINGS_ENTRIES: readonly Entry[] = [
     control: { kind: "segmented", options: [{ value: "aerozine", label: "settings.launcherAerozine" }, { value: "roblox", label: "settings.launcherRoblox" }] },
     aliases: ["aerozine", "launch card", "splash", "loading", "roblox-player", "bootstrapper", "engine"],
   },
+  {
+    id: "aerozineTurbo", place: launching, parent: "launcher", when: (c) => c.caps.launchCard && c.s.launcher === "aerozine",
+    label: "settings.aerozineTurbo", hint: "settings.aerozineTurboHint", more: "settings.aerozineTurboMore",
+    field: "aerozineTurbo", control: SWITCH,
+    aliases: ["aerozine", "turbo", "safe mode", "fallback", "fast", "speed", "updater", "direct"],
+  },
   { id: "client", place: launching, label: "settings.client", more: "settings.clientInstallHint", control: ACTION, aliases: ["roblox", "install", "update", "version", "bloxstrap"] },
   { id: "autoUpdate", place: launching, label: "settings.autoUpdate", more: "settings.autoUpdateHint", field: "autoUpdate", control: SWITCH, aliases: ["roblox", "version"] },
   { id: "restartFleet", place: launching, label: "settings.restartFleet", more: "settings.restartFleetHint", field: "restartFleetForUpdates", control: SWITCH, aliases: ["roblox", "update", "version", "overnight", "restart"] },

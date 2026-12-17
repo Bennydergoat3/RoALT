@@ -1,5 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(windows)]
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 #[macro_use]
 mod i18n;
 mod activity;
@@ -549,9 +553,9 @@ Restart RoALT to try again.", why = e.message()))?;
     if let Some(at) = close_at {
         commands::arm_close_at(app.handle(), at);
     }
-    launcher::flags::restore();
     instances::tuner::spawn_lease();
     instances::Tracker::spawn(app.handle().clone());
+    network::spawn(app.handle().clone());
     let watchdog_restart = std::env::args().any(|a| a == watchdog::TRAY_ARG);
     let locked_restart = watchdog_restart && app.state::<App>().vault.is_locked();
     let background = std::env::args().any(|a| a == mcp::START_ARG);
@@ -611,6 +615,10 @@ Restart RoALT to try again.", why = e.message()))?;
     } else {
         main_window(app.handle(), data_dir, settings.skip_splash, settings.seasonal, false)?;
     }
+    #[cfg(windows)]
+    if settings.launcher == model::Launcher::Aerozine {
+        aerozine::warm();
+    }
     spawn_auto_lock(app.handle().clone());
     watchdog::spawn(app.handle().clone());
     if qa::start(&app.state::<App>().db) {
@@ -618,7 +626,6 @@ Restart RoALT to try again.", why = e.message()))?;
     } else {
         instances::afk::spawn(app.handle().clone());
         session::spawn(app.handle().clone());
-        network::spawn(app.handle().clone());
         launcher::client_settings::spawn(app.handle().clone());
         discord::spawn(app.handle().clone());
         remote::spawn(app.handle().clone());
@@ -628,10 +635,12 @@ Restart RoALT to try again.", why = e.message()))?;
         launcher::update::spawn(app.handle().clone());
         remind_bandwidth(app.handle().clone());
         autobackup::spawn(app.handle().clone());
+        commands::warm_primary_csrf(app.handle());
     }
     let sweep_app = app.handle().clone();
     let sweep_dir = data_dir.to_owned();
     let _ = std::thread::Builder::new().name("startup-sweep".into()).spawn(move || {
+        launcher::flags::restore();
         instances::leftovers::sweep();
         webview::sweep_temp_profiles(&sweep_dir);
         webview::sweep_dirty_profiles(&sweep_dir);
@@ -842,6 +851,18 @@ fn main() {
     let _ = std::fs::create_dir_all(&log_dir);
     let _ = LOG_DIR.set(log_dir.clone());
 
+    let mut log_builder = tauri_plugin_log::Builder::new()
+        .clear_targets()
+        .target(Target::new(TargetKind::Folder { path: log_dir, file_name: Some("roalt".into()) }))
+        .level(log::LevelFilter::Info)
+        .level_for("roalt", log::LevelFilter::Debug)
+        .max_file_size(5 << 20)
+        .rotation_strategy(RotationStrategy::KeepSome(5));
+    #[cfg(debug_assertions)]
+    {
+        log_builder = log_builder.target(Target::new(TargetKind::Webview));
+    }
+
     tauri::Builder::default()
         // The single-instance plugin must be registered first.
         .plugin(tauri_plugin_single_instance::init(|app, args, _| {
@@ -850,17 +871,7 @@ fn main() {
                 tray::show_main(app);
             }
         }))
-        .plugin(
-            tauri_plugin_log::Builder::new()
-                .clear_targets()
-                .target(Target::new(TargetKind::Folder { path: log_dir, file_name: Some("roalt".into()) }))
-                .target(Target::new(TargetKind::Webview))
-                .level(log::LevelFilter::Info)
-                .level_for("roalt", log::LevelFilter::Debug)
-                .max_file_size(5 << 20)
-                .rotation_strategy(RotationStrategy::KeepSome(5))
-                .build(),
-        )
+        .plugin(log_builder.build())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, key, e| {

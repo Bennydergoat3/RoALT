@@ -50,10 +50,32 @@ pub async fn vault_unlock(app: AppHandle, s: State<'_, App>, password: String) -
     Ok(())
 }
 
+pub(crate) fn warm_primary_csrf(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let s = app.state::<App>();
+        if s.vault.is_locked() {
+            return;
+        }
+        let target_id = s
+            .db
+            .main_account()
+            .ok()
+            .flatten()
+            .or_else(|| s.db.accounts().ok().and_then(|all| all.into_iter().find(|a| a.status == AccountStatus::Valid).map(|a| a.id)));
+        if let Some(id) = target_id
+            && let Ok(cookie) = stored_cookie(&s, id)
+        {
+            s.api.warm_csrf(id, &cookie).await;
+        }
+    });
+}
+
 fn after_unlock(app: &AppHandle, s: &App, failures: u32) {
     s.store_rotated_later();
     crate::tray::refresh(app);
     s.remote.notify_lock_state_changed();
+    warm_primary_csrf(app);
     if failures > 0 {
         throttle::record(&s.db, SecurityEventKind::UnlockedAfterFailures, None, Some(&failures.to_string()));
         notice(app, true, crate::discord::vault_failures(failures));
@@ -487,7 +509,7 @@ fn not_too_many(ids: &[i64]) -> Result<()> {
     if ids.len() > 20_000 { Err(AppError::Internal("too many ids".into())) } else { Ok(()) }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn account_update(app: AppHandle, s: State<'_, App>, id: i64, mut patch: AccountPatch) -> Result<AccountSummary> {
     unlocked(&s)?;
     if let Some(p) = patch.profile.take() {
@@ -508,7 +530,7 @@ pub fn account_update(app: AppHandle, s: State<'_, App>, id: i64, mut patch: Acc
     s.db.account(id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn accounts_reorder(app: AppHandle, s: State<'_, App>, ids: Vec<i64>) -> Result<()> {
     unlocked(&s)?;
     not_too_many(&ids)?;
@@ -2739,7 +2761,7 @@ pub fn instance_set_anti_afk(app: AppHandle, s: State<'_, App>, id: String, enab
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn accounts_set_anti_afk(app: AppHandle, s: State<'_, App>, ids: Vec<i64>, enabled: bool) -> Result<()> {
     for &id in &ids {
         let prefs = s.db.effective(id)?.client_limits.unwrap_or_default();
@@ -3485,17 +3507,20 @@ pub fn favourite_apply_profile(app: AppHandle, s: State<'_, App>, id: i64) -> Re
     apply_favourite_profile(&app, row.options.profile.as_ref())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn favourite_remove(app: AppHandle, s: State<'_, App>, id: i64) -> Result<()> {
     unlocked(&s)?;
     s.db.remove_favourite(id)?;
     crate::shortcuts::forget(&s, id);
-    crate::hotkeys::sync(&app);
+    let h = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let _ = crate::hotkeys::sync(&h);
+    });
     crate::tray::refresh(&app);
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn favourites_reorder(app: AppHandle, s: State<'_, App>, ids: Vec<i64>) -> Result<()> {
     unlocked(&s)?;
     not_too_many(&ids)?;
@@ -3550,24 +3575,39 @@ pub async fn join_candidates(app: AppHandle, s: State<'_, App>, account_id: i64)
             }
         })
         .collect();
-    for a in s.db.accounts()?.into_iter().filter(|a| a.id != account_id && a.status == AccountStatus::Valid) {
-        let c = match stored_cookie(&s, a.id) {
-            Ok(c) => c,
+    use futures_util::stream::{self, StreamExt};
+    let others: Vec<_> = s
+        .db
+        .accounts()?
+        .into_iter()
+        .filter(|a| a.id != account_id && a.status == AccountStatus::Valid)
+        .filter_map(|a| match stored_cookie(&s, a.id) {
+            Ok(c) => Some((a, c)),
             Err(e) => {
                 log::debug!("join candidates: cookie of account {} unusable: {e}", a.id);
-                continue;
+                None
             }
-        };
-        let Ok(rows) = s.api.presence(a.id, &c, &[a.user_id]).await else { continue };
-        let Some(p) = rows.into_iter().find(|p| p.user_id == a.user_id) else { continue };
-        out.retain(|f| f.user_id != a.user_id);
-        out.push(JoinCandidate {
-            user_id: a.user_id,
-            username: a.username,
-            display_name: a.display_name,
-            account_id: Some(a.id),
-            presence: presence_of(p),
-        });
+        })
+        .collect();
+    let api = &s.api;
+    let resolved: Vec<Option<JoinCandidate>> = stream::iter(others)
+        .map(|(a, c)| async move {
+            let rows = api.presence(a.id, &c, &[a.user_id]).await.ok()?;
+            let p = rows.into_iter().find(|p| p.user_id == a.user_id)?;
+            Some(JoinCandidate {
+                user_id: a.user_id,
+                username: a.username,
+                display_name: a.display_name,
+                account_id: Some(a.id),
+                presence: presence_of(p),
+            })
+        })
+        .buffer_unordered(8)
+        .collect()
+        .await;
+    for cand in resolved.into_iter().flatten() {
+        out.retain(|f| f.user_id != cand.user_id);
+        out.push(cand);
     }
     Ok(out)
 }
@@ -3666,7 +3706,7 @@ fn check_group_defaults(d: &GroupDefaults) -> Result<()> {
     }
     Ok(())
 }
-#[tauri::command]
+#[tauri::command(async)]
 pub fn group_save(app: AppHandle, s: State<'_, App>, input: GroupInput) -> Result<Group> {
     unlocked(&s)?;
     if let Some(d) = &input.defaults {
@@ -3677,7 +3717,7 @@ pub fn group_save(app: AppHandle, s: State<'_, App>, input: GroupInput) -> Resul
     Ok(g)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn group_remove(app: AppHandle, s: State<'_, App>, id: i64) -> Result<()> {
     unlocked(&s)?;
     s.db.remove_group(id)?;
@@ -3685,7 +3725,7 @@ pub fn group_remove(app: AppHandle, s: State<'_, App>, id: i64) -> Result<()> {
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn group_clear_overrides(app: AppHandle, s: State<'_, App>, id: i64) -> Result<u32> {
     unlocked(&s)?;
     let n = s.db.clear_group_overrides(id)?;
@@ -4521,6 +4561,7 @@ pub(crate) fn set_settings(app: &AppHandle, s: &App, patch: SettingsPatch) -> Re
     if let Some(a) = patch.auto_update { v.auto_update = a }
     if let Some(a) = patch.restart_fleet_for_updates { v.restart_fleet_for_updates = a }
     if let Some(l) = patch.launcher { v.launcher = l }
+    if let Some(t) = patch.aerozine_turbo { v.aerozine_turbo = t }
     let self_update = patch.self_update.filter(|&u| u != v.self_update);
     if let Some(u) = self_update { v.self_update = u }
     if let Some(p) = patch.discord_presence { v.discord_presence = p }
@@ -4673,7 +4714,7 @@ pub fn tuner_log(s: State<'_, App>, before_id: Option<i64>, limit: u32) -> Resul
         .collect())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn tuner_forget(app: AppHandle, s: State<'_, App>) -> Result<()> {
     s.tuner.forget(&s.db, now_ms())?;
     let _ = app.emit("tuner://changed", ());

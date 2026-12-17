@@ -1,14 +1,13 @@
-import { Activity, Component, createElement, lazy, startTransition, Suspense, use, useCallback, useEffect, useLayoutEffect, useRef, useState, ViewTransition, type ComponentProps, type ComponentType, type ReactNode, type ViewTransitionProps } from "react";
+import { Activity, Component, createElement, lazy, startTransition, Suspense, use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, ViewTransition, type ComponentProps, type ComponentType, type ReactNode, type ViewTransitionProps } from "react";
 import { createPortal } from "react-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { LoadFailed, toast, toastError } from "../ui/Toast";
-import { api, debugLog, events, type Favourite, type LaunchTarget, type SameServer, type Settings, type VaultStatus } from "../api";
+import { api, debugLog, events, type AccountSummary, type Favourite, type Instance, type LaunchTarget, type SameServer, type Settings, type VaultStatus } from "../api";
 import { prefetchView, qk, useAccounts, useGroups, useInstances, usePlatformCaps, useSetSettings } from "../data";
 import { viewTransitionsDisabled } from "./platform";
 import { t } from "../i18n";
-import { AddAccountDialog, type Tab as AddTab } from "../features/accounts/AddAccountDialog";
+import type { Tab as AddTab } from "../features/accounts/AddAccountDialog";
 import { SignInAgainHost } from "../features/accounts/SignInAgainDialog";
-import { AccountRail } from "../features/dashboard/AccountRail";
 import { DashboardView } from "../features/dashboard/DashboardView";
 import { useHomeTabs, useSectionOrder } from "../features/dashboard/homeLayout";
 import { favouriteAccountIds } from "../features/launch/Favourites";
@@ -20,9 +19,7 @@ import type { SettingsArea } from "../features/settings/areas";
 import { jumpTo } from "../features/settings/jumpTo";
 import { SeasonSnow } from "../features/season/Snow";
 import { useSplashPhase } from "../features/splash/phase";
-import { Onboarding, useOnboardingOpen } from "../features/onboarding/Onboarding";
-import { markSeenThisRun, onReplay, opensOnItsOwn, REPLAY_BUILD, seenThisRun } from "../features/onboarding/replay";
-import { Tour } from "../features/onboarding/Tour";
+import { markSeenThisRun, onReplay, opensOnItsOwn, REPLAY_BUILD, seenThisRun, useOnboardingOpen } from "../features/onboarding/replay";
 import { overlayOpen } from "../ui/a11y";
 import { whenIdle } from "../ui/idle";
 import { Island } from "../ui/island/Island";
@@ -65,6 +62,10 @@ const SettingsView = lazyView(() => import("../features/settings/SettingsView"),
 const SimpleView = lazyView(() => import("../features/simple/SimpleView"), (m) => m.SimpleView);
 const OfferDialog = lazy(() => import("../features/simple/OfferDialog"));
 const CommandPalette = lazy(() => import("./CommandPalette"));
+const Onboarding = lazy(() => import("../features/onboarding/Onboarding").then((m) => ({ default: m.Onboarding })));
+const Tour = lazy(() => import("../features/onboarding/Tour").then((m) => ({ default: m.Tour })));
+const AddAccountDialog = lazy(() => import("../features/accounts/AddAccountDialog").then((m) => ({ default: m.AddAccountDialog })));
+const AccountRail = lazy(() => import("../features/dashboard/AccountRail").then((m) => ({ default: m.AccountRail })));
 
 const LATER_FONTS: readonly (readonly [font: string, sample: string])[] = [
   ['1em "Geist Mono Variable"', "0"],
@@ -78,7 +79,9 @@ function ViewStage({ still, children, ...pour }: ViewTransitionProps & { still: 
   return still || viewTransitionsDisabled() ? children : <ViewTransition {...pour}>{children}</ViewTransition>;
 }
 
-const WARM_VIEWS: readonly View[] = ["launch", "servers", "browse", "monitor", "mods", "discord", "crashes", "debug"];
+const WARM_VIEWS: readonly View[] = ["launch", "servers", "monitor", "mods", "discord", "crashes", "debug"];
+const VIEW_ORDER: readonly View[] = ["dashboard", "accounts", "launch", "browse", "servers", "monitor", "mods", "discord", "crashes", "debug", "settings"];
+const MAX_KEPT_VIEWS = 6;
 
 let warmed = false;
 
@@ -95,8 +98,8 @@ class Quiet extends Component<{ children: ReactNode }, { failed: boolean }> {
   }
 }
 
-function WarmUp({ draw, mods }: { draw: (v: View) => ReactNode; mods: boolean }) {
-  const views = mods ? WARM_VIEWS : WARM_VIEWS.filter((v) => v !== "mods");
+function WarmUp({ draw, mods, skip }: { draw: (v: View) => ReactNode; mods: boolean; skip: readonly View[] }) {
+  const views = useMemo(() => WARM_VIEWS.filter((v) => (mods || v !== "mods") && !skip.includes(v)), [mods, skip]);
   const [at, setAt] = useState(() => (warmed ? views.length : -1));
   useEffect(() => {
     if (at >= views.length) {
@@ -121,12 +124,45 @@ function WarmUp({ draw, mods }: { draw: (v: View) => ReactNode; mods: boolean })
   ) : null;
 }
 
+function SimpleIsland({ tab, setTab, live }: { tab: SimpleTab; setTab: (t: SimpleTab) => void; live: ReactNode }) {
+  const instances = useInstances().data ?? [];
+  const runningCount = instances.filter(isRunning).length || undefined;
+  const simpleLeaf = (id: SimpleTab, icon: IslandLeaf["icon"], shortcut: View, count?: number): IslandLeaf => ({
+    id, icon, count, label: t(SIMPLE_NAME[id]), shortcut: shortcutFor(shortcut), current: tab === id, alwaysNamed: true, onSelect: () => setTab(id),
+  });
+  const simpleModel: IslandModel = {
+    label: t("app.sections"),
+    main: [],
+    mainOrder: { ids: [], onOrder: () => {} },
+    groups: [],
+    end: [simpleLeaf("play", "play", "launch"), simpleLeaf("running", "grid", "dashboard", runningCount), simpleLeaf("settings", "settings", "settings")],
+  };
+  return <Island key="false" model={simpleModel} live={live} />;
+}
+
+function SideAccountRail({ width, accounts, home, onHome, onOpen, onAdd }: {
+  width: number;
+  accounts: AccountSummary[];
+  home: ReturnType<typeof useHomeTabs>;
+  onHome: boolean;
+  onOpen: () => void;
+  onAdd: () => void;
+}) {
+  const instances = useInstances().data ?? [];
+  return (
+    <Suspense fallback={null}>
+      <AccountRail width={width} accounts={accounts} instances={instances} home={home} onHome={onHome} onOpen={onOpen} onAdd={onAdd} />
+    </Suspense>
+  );
+}
+
 const SIMPLE_NAME = { play: "app.nav.launch", running: "simple.running", settings: "app.nav.settings" } as const;
 const MAIN = ".stage main";
 let askSeq = 0;
 
 function focusIn(selector: string) {
-  const el = document.querySelector<HTMLElement>(selector);
+  const els = document.querySelectorAll<HTMLElement>(selector);
+  const el = [...els].find((node) => node.getClientRects().length > 0);
   if (!el) return false;
   if (el.matches("main")) el.setAttribute("tabindex", "-1");
   el.focus({ preventScroll: true });
@@ -147,8 +183,11 @@ export function Shell({ vault, settings, islandSlot, onLock }: { vault: VaultSta
   const qc = useQueryClient();
   const accounts = useAccounts();
   const groups = useGroups();
-  const instances = useInstances().data ?? [];
   const [view, setView] = useState<View>("dashboard");
+  const [keptViews, setKeptViews] = useState<View[]>(["dashboard"]);
+  const lruViews = useRef<View[]>(["dashboard"]);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const scrollMem = useRef(new Map<View, number[]>());
   const [still, setStill] = useState(motionIsOff);
   const motionOff = useMotionOff();
   const [area, setArea] = useState<SettingsArea | null>(null);
@@ -233,6 +272,13 @@ export function Shell({ vault, settings, islandSlot, onLock }: { vault: VaultSta
     }
     focusNext.current = opts.focus ? { view: next, to: opts.focus } : null;
     if (next === wanted.current) return;
+    const curStage = stageRef.current;
+    if (curStage && view !== "browse") {
+      const tops = [...curStage.querySelectorAll<HTMLElement>("main, .scroll")]
+        .filter((el) => el.getClientRects().length > 0)
+        .map((el) => el.scrollTop);
+      scrollMem.current.set(view, tops);
+    }
     wanted.current = next;
     markViewEntering();
     prefetchView(qc, next);
@@ -240,12 +286,27 @@ export function Shell({ vault, settings, islandSlot, onLock }: { vault: VaultSta
     const off = motionIsOff();
     startTransition(() => {
       setView(next);
+      if (next !== "browse") {
+        const lru = [...lruViews.current.filter((v) => v !== next), next];
+        const trimmed = lru.length > MAX_KEPT_VIEWS ? lru.slice(lru.length - MAX_KEPT_VIEWS) : lru;
+        lruViews.current = trimmed;
+        const stable = VIEW_ORDER.filter((v) => trimmed.includes(v));
+        setKeptViews((prev) => (prev.length === stable.length && prev.every((v, i) => v === stable[i]) ? prev : stable));
+      }
       setStill(off);
       if (next !== "settings") setArea(null);
     });
   };
 
   useLayoutEffect(() => {
+    const curStage = stageRef.current;
+    const saved = scrollMem.current.get(view);
+    if (curStage && saved?.length) {
+      const visible = [...curStage.querySelectorAll<HTMLElement>("main, .scroll")].filter((el) => el.getClientRects().length > 0);
+      visible.forEach((el, i) => {
+        if (i < saved.length) el.scrollTop = saved[i]!;
+      });
+    }
     const next = focusNext.current;
     if (next?.view !== view) return;
     focusNext.current = null;
@@ -331,7 +392,9 @@ export function Shell({ vault, settings, islandSlot, onLock }: { vault: VaultSta
     return () => document.removeEventListener("paste", onPaste);
   }, []);
 
-  // Alt is left alone: AltGr types characters.
+  const keyActions = useRef({ route, openAdd, advanced, go, simplePlay });
+  keyActions.current = { route, openAdd, advanced, go, simplePlay };
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (overlayOpen()) return;
@@ -346,27 +409,27 @@ export function Shell({ vault, settings, islandSlot, onLock }: { vault: VaultSta
       if (to) {
         e.preventDefault();
         if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-        route({ view: to }, { focus: MAIN });
+        keyActions.current.route({ view: to }, { focus: MAIN });
       } else if (e.code === "Digit9") {
         e.preventDefault();
         if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
         requestNavigation("settings", "performance");
       } else if (e.code === "KeyN") {
         e.preventDefault();
-        openAdd();
+        keyActions.current.openAdd();
       } else if (e.code === "KeyK") {
         e.preventDefault();
         setPalette(true);
       } else if (e.code === "KeyF") {
         e.preventDefault();
         if (focusIn(".stage main [data-find], #settings-search, #account-filter")) return;
-        if (advanced) go("accounts", { focus: "#account-filter" });
-        else simplePlay();
+        if (keyActions.current.advanced) keyActions.current.go("accounts", { focus: "#account-filter" });
+        else keyActions.current.simplePlay();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  });
+  }, []);
 
   const failed = accounts.error ?? groups.error;
   if (failed) return <LoadFailed error={failed} busy={accounts.isFetching || groups.isFetching} onRetry={() => { accounts.refetch(); groups.refetch(); }} />;
@@ -377,7 +440,8 @@ export function Shell({ vault, settings, islandSlot, onLock }: { vault: VaultSta
     setGroup(null);
   };
   const launchAs = (ids: number[]) => {
-    const live = new Set(instances.filter(isLive).map((i) => i.accountId));
+    const currentInstances = qc.getQueryData<Instance[]>(qk.instances) ?? [];
+    const live = new Set(currentInstances.filter(isLive).map((i) => i.accountId));
     const valid = ids.filter((id) => !live.has(id) && accounts.data?.some((a) => a.id === id && a.status === "valid"));
     if (valid.length < ids.length) toast(t("app.leftOut", { count: ids.length - valid.length }));
     if (!valid.length) return;
@@ -406,16 +470,6 @@ export function Shell({ vault, settings, islandSlot, onLock }: { vault: VaultSta
       count: s === "accounts" && accounts.data!.length > 0 ? accounts.data!.length : undefined,
       onSelect: () => (s === "servers" ? openServers() : s === "accounts" ? showAll() : go(v)),
     };
-  };
-  const simpleLeaf = (id: SimpleTab, icon: IslandLeaf["icon"], shortcut: View, count?: number): IslandLeaf => ({
-    id, icon, count, label: t(SIMPLE_NAME[id]), shortcut: shortcutFor(shortcut), current: tab === id, alwaysNamed: true, onSelect: () => setTab(id),
-  });
-  const simpleModel: IslandModel = {
-    label: t("app.sections"),
-    main: [],
-    mainOrder: { ids: [], onOrder: () => {} },
-    groups: [],
-    end: [simpleLeaf("play", "play", "launch"), simpleLeaf("running", "grid", "dashboard", instances.filter(isRunning).length || undefined), simpleLeaf("settings", "settings", "settings")],
   };
   const toolSections = caps.mods ? TOOL_SECTIONS : TOOL_SECTIONS.filter((s) => s !== "mods");
   const model: IslandModel = {
@@ -510,7 +564,11 @@ export function Shell({ vault, settings, islandSlot, onLock }: { vault: VaultSta
         phase !== "play" &&
         createPortal(
           <>
-            <Island key={String(advanced)} model={advanced ? model : simpleModel} live={<LiveActivities accounts={accounts.data} settings={settings} onPick={launchAs} />} />
+            {advanced ? (
+              <Island key="true" model={model} live={<LiveActivities accounts={accounts.data} settings={settings} onPick={launchAs} />} />
+            ) : (
+              <SimpleIsland tab={tab} setTab={setTab} live={<LiveActivities accounts={accounts.data} settings={settings} onPick={launchAs} />} />
+            )}
             <AdvancedToggle on={advanced} onChange={setAdvanced} />
           </>,
           islandSlot,
@@ -518,10 +576,9 @@ export function Shell({ vault, settings, islandSlot, onLock }: { vault: VaultSta
       <LaunchFlight />
       {side && (
         <>
-          <AccountRail
+          <SideAccountRail
             width={nav.width}
             accounts={accounts.data}
-            instances={instances}
             home={homeTabs}
             onHome={view === "dashboard"}
             onOpen={() => go("dashboard")}
@@ -530,62 +587,87 @@ export function Shell({ vault, settings, islandSlot, onLock }: { vault: VaultSta
           <Divider panel={nav} side="left" label={t("app.sidebarWidth")} />
         </>
       )}
-      <div className="stage">
+      <div ref={stageRef} className="stage">
         <Suspense fallback={null}>
-        <ViewStage key={advanced ? view : "simple"} still={still} enter={touring ? "none" : "view-in"} exit={touring || motionOff ? "none" : "view-out"} update="none" default="none">
           {advanced ? (
-            drawView(view)
+            <>
+              {keptViews.map((v) => (
+                <Activity key={v} mode={v === view ? "visible" : "hidden"}>
+                  <ViewStage still={still} enter={touring ? "none" : "view-in"} exit={touring || motionOff ? "none" : "view-out"} update="none" default="none">
+                    {drawView(v)}
+                  </ViewStage>
+                </Activity>
+              ))}
+              {view === "browse" && (
+                <ViewStage key="browse" still={still} enter={touring ? "none" : "view-in"} exit={touring || motionOff ? "none" : "view-out"} update="none" default="none">
+                  {drawView("browse")}
+                </ViewStage>
+              )}
+            </>
           ) : (
-            <SimpleView tab={tab} setTab={setTab} ask={simpleAsk} accounts={accounts.data} picked={picked} setPicked={setPicked} onAdd={() => openAdd()} onAdvanced={() => setAdvanced(true)} />
+            <ViewStage key="simple" still={still} enter={touring ? "none" : "view-in"} exit={touring || motionOff ? "none" : "view-out"} update="none" default="none">
+              <SimpleView tab={tab} setTab={setTab} ask={simpleAsk} accounts={accounts.data} picked={picked} setPicked={setPicked} onAdd={() => openAdd()} onAdvanced={() => setAdvanced(true)} />
+            </ViewStage>
           )}
-        </ViewStage>
         </Suspense>
       </div>
-      {advanced && <WarmUp draw={drawView} mods={caps.mods} />}
+      {advanced && <WarmUp draw={drawView} mods={caps.mods} skip={keptViews} />}
       {offer && (
         <Suspense fallback={null}>
           <OfferDialog request={offer.request} open={offer.open} onClose={() => setOffer({ ...offer, open: false })} onAdvanced={() => setAdvanced(true, offer.request)} />
         </Suspense>
       )}
 
-      <Onboarding
-        open={onboarding}
-        settings={settings}
-        accounts={accounts.data}
-        onAdd={openAdd}
-        onFinish={(tour) => {
-          setOnboarding(false);
-          if (!settings.onboarded) setSettings.mutate({ onboarded: true });
-          setTouring(tour);
-        }}
-      />
-      {touring && <Tour simple={!advanced} onClose={() => setTouring(false)} />}
+      {onboarding && (
+        <Suspense fallback={null}>
+          <Onboarding
+            open={onboarding}
+            settings={settings}
+            accounts={accounts.data}
+            onAdd={openAdd}
+            onFinish={(tour) => {
+              setOnboarding(false);
+              if (!settings.onboarded) setSettings.mutate({ onboarded: true });
+              setTouring(tour);
+            }}
+          />
+        </Suspense>
+      )}
+      {touring && (
+        <Suspense fallback={null}>
+          <Tour simple={!advanced} onClose={() => setTouring(false)} />
+        </Suspense>
+      )}
       {palette && (
         <Suspense fallback={null}>
           <CommandPalette accounts={accounts.data} onClose={() => setPalette(false)} onView={(view) => route({ view })} onPickFavourite={pickFavourite} onAdd={() => openAdd()} onLock={onLock} />
         </Suspense>
       )}
       <SignInAgainHost />
-      <AddAccountDialog
-        open={adding}
-        startOn={addOn}
-        firstRun={accounts.data.length === 0}
-        group={advanced && view === "accounts" ? group : null}
-        onClose={() => setAdding(false)}
-        onAdded={(a, into) => {
-          if (accounts.data.length === 0) {
-            setPicked([a.id]);
-            return;
-          }
-          if (!advanced) {
-            setPicked([...picked, a.id]);
-            return;
-          }
-          if (into !== null && into === group) go("accounts");
-          else showAll();
-          setSelected(a.id);
-        }}
-      />
+      {adding && (
+        <Suspense fallback={null}>
+          <AddAccountDialog
+            open={adding}
+            startOn={addOn}
+            firstRun={accounts.data.length === 0}
+            group={advanced && view === "accounts" ? group : null}
+            onClose={() => setAdding(false)}
+            onAdded={(a, into) => {
+              if (accounts.data.length === 0) {
+                setPicked([a.id]);
+                return;
+              }
+              if (!advanced) {
+                setPicked([...picked, a.id]);
+                return;
+              }
+              if (into !== null && into === group) go("accounts");
+              else showAll();
+              setSelected(a.id);
+            }}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

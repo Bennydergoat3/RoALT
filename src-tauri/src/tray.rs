@@ -84,8 +84,32 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
 pub fn refresh(app: &AppHandle) {
     let generation = next_generation();
     let app = app.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let view = view(&app);
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        if generation < GENERATION.load(Ordering::Acquire) {
+            return;
+        }
+        let Ok(view) = tauri::async_runtime::spawn_blocking({
+            let app = app.clone();
+            move || {
+                let view = view(&app);
+                let update_jl = shown().as_ref().is_none_or(|v| v.favourites != view.favourites || v.lang != view.lang);
+                if update_jl {
+                    crate::shortcuts::jump_list(&app, &view.favourites);
+                }
+                view
+            }
+        })
+        .await
+        else {
+            return;
+        };
+        if generation < GENERATION.load(Ordering::Acquire) {
+            return;
+        }
+        if shown().as_ref() == Some(&view) {
+            return;
+        }
         let handle = app.clone();
         let queued = app.run_on_main_thread(move || {
             if generation <= APPLIED.load(Ordering::Relaxed) {
@@ -94,9 +118,6 @@ pub fn refresh(app: &AppHandle) {
             APPLIED.store(generation, Ordering::Relaxed);
             if shown().as_ref().map(|v| v.trouble > 0) != Some(view.trouble > 0) {
                 badge(&handle, view.trouble > 0);
-            }
-            if shown().as_ref().is_none_or(|v| v.favourites != view.favourites || v.lang != view.lang) {
-                crate::shortcuts::jump_list(&handle, &view.favourites);
             }
             if shown().as_ref() == Some(&view) {
                 return;

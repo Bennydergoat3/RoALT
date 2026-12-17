@@ -1,5 +1,5 @@
 import "../settings.css";
-import { createContext, useContext, useId, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
+import { createContext, memo, useCallback, useContext, useId, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { motion } from "motion/react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { Settings, SettingsPatch } from "../../../api";
@@ -47,10 +47,10 @@ export function Scoped({ children }: { children: ReactNode }) {
   return useContext(SharedRows) ? children : <RowsScope>{children}</RowsScope>;
 }
 
-export function EntryRow({ id }: { id: string }) {
+export const EntryRow = memo(function EntryRow({ id }: { id: string }) {
   const Draw = useContext(Renderers)[id];
   return Draw ? <Draw /> : <SettingRow id={id} />;
-}
+});
 
 type RowProps = {
   id: string;
@@ -67,7 +67,7 @@ export function SettingRow(props: RowProps) {
   return useContext(SharedRows) ? <Row {...props} /> : <RowsScope><Row {...props} /></RowsScope>;
 }
 
-function Row({ id, name, children, title, status, detail, more, below }: RowProps) {
+const Row = memo(function Row({ id, name, children, title, status, detail, more, below }: RowProps) {
   const e = entry(id);
   const { ctx, save } = useShared();
   const qc = useQueryClient();
@@ -90,35 +90,38 @@ function Row({ id, name, children, title, status, detail, more, below }: RowProp
   const hint = e.hint && dyn(e.hint, ctx);
   const body = more ?? paragraphs(e, ctx).map((p) => <p key={p}>{p}</p>);
   const hasMore = more !== undefined || !!e.more;
-  const ids = { hint: `${uid}-hint`, more: `${uid}-more`, error: `${uid}-error` };
+  const ids = useMemo(() => ({ hint: `${uid}-hint`, more: `${uid}-more`, error: `${uid}-error` }), [uid]);
   const kids = childrenOf(id);
   const subs = kids.filter((k) => shown(k, ctx));
-  const toggle = () => setOpen((o) => !o);
+  const toggle = useCallback(() => setOpen((o) => !o), []);
 
-  const row: RowApi = {
-    entry: e,
-    ctx,
-    describedBy: [hint && ids.hint, error && ids.error].filter(Boolean).join(" ") || undefined,
-    write: (patch) => {
-      setError(null);
-      return save(patch).then(
-        (s) => {
-          for (const k of e.invalidates ?? []) qc.invalidateQueries({ queryKey: qk[k] });
-          return s;
-        },
-        (err) => void setError(errorText(err)),
-      );
-    },
-    fail: (err) => setError(errorText(err)),
-    setError,
-    setResult,
-    refocus: (selector = "button") =>
-      requestAnimationFrame(() => {
-        const el = ref.current;
-        const at = document.activeElement;
-        if (el && (!at || at === document.body || at.matches("main") || el.contains(at))) el.querySelector<HTMLElement>(`.set-control ${selector}`)?.focus();
-      }),
-  };
+  const row: RowApi = useMemo(
+    () => ({
+      entry: e,
+      ctx,
+      describedBy: [hint && ids.hint, error && ids.error].filter(Boolean).join(" ") || undefined,
+      write: (patch) => {
+        setError(null);
+        return save(patch).then(
+          (s) => {
+            for (const k of e.invalidates ?? []) qc.invalidateQueries({ queryKey: qk[k] });
+            return s;
+          },
+          (err) => void setError(errorText(err)),
+        );
+      },
+      fail: (err) => setError(errorText(err)),
+      setError,
+      setResult,
+      refocus: (selector = "button") =>
+        requestAnimationFrame(() => {
+          const el = ref.current;
+          const at = document.activeElement;
+          if (el && (!at || at === document.body || at.matches("main") || el.contains(at))) el.querySelector<HTMLElement>(`.set-control ${selector}`)?.focus();
+        }),
+    }),
+    [e, ctx, hint, error, ids, save, qc],
+  );
 
   const moreButton = hasMore && (
     <button
@@ -184,4 +187,4 @@ function Row({ id, name, children, title, status, detail, more, below }: RowProp
       </div>
     </RowContext>
   );
-}
+});

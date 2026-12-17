@@ -20,10 +20,10 @@
   :root[data-bg][data-theme="light"] :is(.titlebar .caption-btn, .titlebar .wc, .stage summary) svg {
     filter: drop-shadow(0 1px 2px rgb(255 255 255 / 0.85));
   }
-  :root[data-bg]:not([data-bg-live]):not(:has(.home-pic, .season-snow:not(.held))) :is([popover]:not([data-passive]), dialog, .toast) {
+  :root[data-bg]:not([data-bg-live]):not([data-has-home-pic]):not([data-has-snow]) :is([popover]:not([data-passive]), dialog, .toast) {
     backdrop-filter: blur(16px) saturate(1.2);
   }
-  :root[data-bg]:not([data-bg-live]):not(:has(.season-snow:not(.held))) .island {
+  :root[data-bg]:not([data-bg-live]):not([data-has-snow]) .island {
     backdrop-filter: blur(12px) saturate(1.2);
   }
 }

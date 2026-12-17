@@ -1,7 +1,7 @@
 import { Fragment, createElement, useEffect, useReducer, type ReactNode } from "react";
 import { getCachedCaps } from "../app/platform";
 import { readStored, writeStored } from "../ui/stored";
-import en from "./locales/en.json";
+import type en from "./locales/en.json";
 
 export const LANGUAGES = [
   ["en", "English"],
@@ -26,8 +26,8 @@ export const LANGUAGES = [
 export type Lang = (typeof LANGUAGES)[number][0];
 
 type Catalog = Record<string, string>;
-const loaders = import.meta.glob<Catalog>(["./locales/*.json", "!./locales/en.json"], { import: "default" });
-const catalogs: Partial<Record<Lang, Catalog>> = { en };
+const loaders = import.meta.glob<Catalog>("./locales/*.json", { import: "default" });
+const catalogs: Partial<Record<Lang, Catalog>> = {};
 const LANG_KEY = "roalt.lang";
 
 type PluralSuffix = "_one" | "_few" | "_many" | "_other";
@@ -60,21 +60,29 @@ function apply(next: Lang) {
   writeStored(LANG_KEY, lang);
 }
 
-async function load(next: Lang) {
-  try {
-    catalogs[next] ??= await loaders[`./locales/${next}.json`]();
-    return true;
-  } catch (e) {
-    console.error(`language ${next} failed to load: ${e}`);
-    return false;
-  }
+const inFlight: Partial<Record<Lang, Promise<boolean>>> = {};
+
+function load(next: Lang): Promise<boolean> {
+  if (catalogs[next]) return Promise.resolve(true);
+  return (inFlight[next] ??= loaders[`./locales/${next}.json`]()
+    .then((cat) => {
+      catalogs[next] = cat;
+      return true;
+    })
+    .catch((e) => {
+      delete inFlight[next];
+      console.error(`language ${next} failed to load: ${e}`);
+      return false;
+    }));
 }
 
 const lastLang = resolveLang(readStored(LANG_KEY) ?? undefined);
-const lastLangLoaded = load(lastLang);
+const enLoaded = load("en");
+const lastLangLoaded = lastLang === "en" ? enLoaded : load(lastLang);
 
 export async function loadLastLang() {
-  if (await lastLangLoaded) apply(lastLang);
+  const [, ok] = await Promise.all([enLoaded, lastLangLoaded]);
+  if (ok) apply(lastLang);
 }
 
 export function useLang(pref: string | undefined) {
@@ -102,9 +110,9 @@ function lookup(key: Key, p?: Params): string {
 }
 
 function find(key: Key, p?: Params): string {
-  const cat = catalogs[lang] ?? (en as Catalog);
+  const cat = catalogs[lang] ?? catalogs.en;
   const plural = typeof p?.count === "number" ? `${key}_${rules.select(p.count)}` : null;
-  return (plural && (cat[plural] ?? cat[`${key}_other`])) ?? cat[key] ?? (en as Catalog)[key] ?? (en as Catalog)[`${key}_other`] ?? key;
+  return (plural && (cat?.[plural] ?? cat?.[`${key}_other`])) ?? cat?.[key] ?? catalogs.en?.[key] ?? catalogs.en?.[`${key}_other`] ?? key;
 }
 
 const show = (name: string, v: string | number) => (name === "count" && typeof v === "number" ? numbers.format(v) : String(v));

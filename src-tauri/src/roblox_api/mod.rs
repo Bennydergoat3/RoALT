@@ -80,6 +80,11 @@ impl Client {
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(20))
+            .pool_max_idle_per_host(8)
+            .pool_idle_timeout(Duration::from_secs(90))
+            .tcp_nodelay(true)
+            .http2_keep_alive_interval(Duration::from_secs(30))
+            .http2_keep_alive_while_idle(true)
             .build()
             .map_err(|e| e.without_url().to_string())
             .inspect_err(|e| log::error!("Roblox http client unavailable: {e}"));
@@ -224,6 +229,10 @@ impl Client {
     pub async fn client_assertion(&self, account_id: i64, cookie: &Secret) -> Result<Value> {
         let url = endpoints::CLIENT_ASSERTION;
         self.get(url, url, account_id, Some(cookie)).await
+    }
+
+    pub async fn warm_csrf(&self, account_id: i64, cookie: &Secret) {
+        let _ = self.client_assertion(account_id, cookie).await;
     }
 
     /// Needs Referer/Origin www.roblox.com; the ticket is the `rbx-authentication-ticket` response header.

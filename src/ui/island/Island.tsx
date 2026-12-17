@@ -317,13 +317,6 @@ function Drops({ row, nav }: { row: RefObject<HTMLDivElement | null>; nav: RefOb
   useLiquid(rowOf, group, ".island-group", link("group"));
   return (
     <span ref={layer} className="island-drops" aria-hidden="true">
-      <svg width="0" height="0" className="absolute">
-        <filter id="island-goo">
-          <feGaussianBlur in="SourceGraphic" stdDeviation="4" result="b" />
-          <feColorMatrix in="b" mode="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 20 -9" result="g" />
-          <feComposite in="SourceGraphic" in2="g" operator="atop" />
-        </filter>
-      </svg>
       <HoverGhost row={row} />
       <span ref={group} className="island-group-drop lq-drop" />
       <span ref={drop} className="island-drop lq-drop" />

@@ -119,45 +119,65 @@ fn args_for(s: &App, account_id: i64) -> Result<Vec<String>> {
 
 pub async fn launch(s: &App, account_id: i64, target: &LaunchTarget, fps_cap: Option<u32>, pick: Option<TunerPick>) -> Result<LaunchInfo> {
     crate::qa::guard(&s.db)?;
-    let held = client_settings::LOCK.lock().await;
     let cookie = account_cookie(s, account_id)?;
-    let (exe, production, self_updates) = update::launch_client(s).await?;
     let args = args_for(s, account_id)?;
-    let (join, warning) = resolve(&s.api, account_id, &cookie, target).await?;
-    let (join, warning) = through_start_place(&s.api, account_id, &cookie, join, warning).await;
     let rules = s.db.game_rules()?;
     let global = s.db.settings()?;
+    let account = s.db.effective(account_id)?;
+    let own_cap = s.db.account(account_id)?.fps_cap;
+    let is_main = s.db.main_account()? == Some(account_id);
     let tuned = global.tuner.mode != TunerMode::Off;
+
+    let (client_res, resolve_res, assertion_res) = tokio::join!(
+        update::launch_client(s),
+        async {
+            let (join, warning) = resolve(&s.api, account_id, &cookie, target).await?;
+            Ok::<_, AppError>(through_start_place_cached(s, account_id, &cookie, join, warning).await)
+        },
+        async {
+            s.api
+                .client_assertion(account_id, &cookie)
+                .await
+                .inspect_err(|e| log::warn!("client assertion for account {account_id} failed, ticket fetched without it: {e}"))
+                .ok()
+        }
+    );
+    let (exe, production, self_updates) = client_res?;
+    let (join, warning) = resolve_res?;
+    let assertion = assertion_res;
+
     let universe_id = match join.place_id() {
         Some(place_id) if wants_universe(!rules.is_empty(), tuned, || s.tuner.has_picks(s)) => {
-            universe_of(&s.api, place_id).await.inspect_err(|e| log::info!("game of place {place_id} unknown, no game rule or Tuner pick: {e}")).ok().flatten()
+            universe_of_cached(s, place_id)
+                .await
+                .inspect_err(|e| log::info!("game of place {place_id} unknown, no game rule or Tuner pick: {e}"))
+                .ok()
+                .flatten()
         }
         _ => None,
     };
-    let account = s.db.effective(account_id)?;
     let bench = crate::bench::rule_for(join.place_id(), account_id);
     let rule = bench.as_ref().or_else(|| universe_id.and_then(|u| rules.get(&u)).map(|r| &r.profile));
     let settings = crate::performance::layered(&global, rule, account.profile.as_ref());
     let stored = universe_id.filter(|_| tuned).and_then(|u| s.tuner.launch_pick(s, u));
-    let pick = tuner_layer(pick, stored, account.full_quality || s.db.main_account()? == Some(account_id));
+    let pick = tuner_layer(pick, stored, account.full_quality || is_main);
     let gpu = picked_gpu(settings.gpu, pick.gpu.filter(|_| crate::instances::gpu::pair().is_some()));
-    let (exe, mods_skipped) = tokio::task::block_in_place(|| crate::mods::runtime::prepare(s, exe, self_updates, gpu));
+
+    // Run authentication ticket fetch concurrently with modpack/lane disk preparation.
+    let fresh_cookie = account_cookie(s, account_id)?;
+    let (ticket_res, (exe, mods_skipped)) = tokio::join!(
+        s.api.authentication_ticket(account_id, &fresh_cookie, assertion.as_ref()),
+        async { tokio::task::block_in_place(|| crate::mods::runtime::prepare(s, exe, self_updates, gpu)) }
+    );
+    let ticket = ticket_res?;
     let warning = match (warning, mods_skipped) {
         (w, None) => w,
         (None, Some(m)) => Some(tr!("Modpacks weren't applied: {why}", why = m)),
         (Some(w), Some(m)) => Some(format!("{w} {}", tr!("Modpacks weren't applied: {why}", why = m))),
     };
-    // Roblox can rotate the cookie in any answer, and the old one stops working.
-    let assertion = s
-        .api
-        .client_assertion(account_id, &account_cookie(s, account_id)?)
-        .await
-        .inspect_err(|e| log::warn!("client assertion for account {account_id} failed, ticket fetched without it: {e}"))
-        .ok();
-    let ticket = s.api.authentication_ticket(account_id, &account_cookie(s, account_id)?, assertion.as_ref()).await?;
+
     let (browser_tracker_id, started_at) = (uri::new_browser_tracker_id(), crate::commands::now_ms());
     let place = uri::PlaceLaunch { join: &join, browser_tracker_id, join_attempt_id: Uuid::new_v4() };
-    let own_cap = s.db.account(account_id)?.fps_cap;
     let (fps, fps_source) = fps_layers(
         [
             (FpsSource::Explicit, fps_cap),
@@ -171,18 +191,29 @@ pub async fn launch(s: &App, account_id: i64, target: &LaunchTarget, fps_cap: Op
     let (fps, fps_source) = picked_fps(fps, fps_source, pick.fps_cap);
     let full_quality = account.full_quality;
     let low_graphics = settings.low_graphics && !full_quality;
-    #[cfg(not(target_os = "linux"))]
-    let undo = client_settings::apply(&s.db, fps, low_graphics);
-    #[cfg(target_os = "linux")]
-    let undo: Option<client_settings::Undo> = None;
-    let (fps_in_force, fps_source) =
-        if fps > 0 && (undo.is_some() || cfg!(target_os = "linux")) { (Some(u16::try_from(fps).unwrap_or(u16::MAX)), fps_source) } else { (None, FpsSource::Roblox) };
     let lighter = (settings.lighter_rendering && !full_quality).then_some(&settings.render_flags);
     let custom = match settings.custom_flags_scope {
         FlagScope::Global => &settings.custom_flags,
         FlagScope::Account => &account.custom_flags,
     };
     let set = flags::launch_set(lighter, custom);
+
+    enum SettingsHold {
+        Shared(#[expect(dead_code)] tokio::sync::RwLockReadGuard<'static, ()>),
+        Exclusive(tokio::sync::RwLockWriteGuard<'static, ()>),
+    }
+    let may_mutate = (cfg!(not(target_os = "linux")) && (fps > 0 || low_graphics)) || (!set.is_empty() && !exe.bootstrapper);
+    let held = if may_mutate {
+        SettingsHold::Exclusive(client_settings::LOCK.write().await)
+    } else {
+        SettingsHold::Shared(client_settings::LOCK.read().await)
+    };
+    #[cfg(not(target_os = "linux"))]
+    let undo = client_settings::apply(&s.db, fps, low_graphics);
+    #[cfg(target_os = "linux")]
+    let undo: Option<client_settings::Undo> = None;
+    let (fps_in_force, fps_source) =
+        if fps > 0 && (undo.is_some() || cfg!(target_os = "linux")) { (Some(u16::try_from(fps).unwrap_or(u16::MAX)), fps_source) } else { (None, FpsSource::Roblox) };
     let flags = match (set.is_empty(), exe.bootstrapper) {
         (true, _) => None,
         (false, true) if cfg!(target_os = "linux") => None,
@@ -192,7 +223,12 @@ pub async fn launch(s: &App, account_id: i64, target: &LaunchTarget, fps_cap: Op
         }
         (false, false) => flags::apply(&exe.path, &set),
     };
-    let waiting = undo.is_some() || flags.is_some();
+    let mutated = undo.as_ref().is_some_and(|u| u.mutated) || flags.is_some();
+    let held = match held {
+        SettingsHold::Exclusive(w) if !mutated => SettingsHold::Shared(tokio::sync::RwLockWriteGuard::downgrade(w)),
+        other => other,
+    };
+    let waiting = cfg!(not(target_os = "linux")) && (mutated || !exe.bootstrapper);
     let put_back = move |undo: Option<client_settings::Undo>| {
         if let Some(undo) = undo {
             undo.put_back();
@@ -203,7 +239,19 @@ pub async fn launch(s: &App, account_id: i64, target: &LaunchTarget, fps_cap: Op
     };
     let since = std::time::SystemTime::now();
     #[cfg(not(target_os = "linux"))]
-    let started = client::start(&exe, &uri::player_uri(&ticket, started_at, &place, production), &args);
+    let started = {
+        let turbo_cfg = if global.launcher == crate::model::Launcher::Aerozine {
+            let mut cfg = if global.aerozine_turbo { aerozine::TurboConfig::turbo() } else { aerozine::TurboConfig::safe() };
+            if gpu != crate::model::Gpu::Auto || crate::mods::lanes::of(&exe.path).is_some() {
+                cfg.gpu_preference_high = false;
+            }
+            Some(cfg)
+        } else {
+            None
+        };
+        let eco_alt = account.client_limits.as_ref().is_some_and(|l| l.limits.eco);
+        client::start_with_turbo(&exe, &uri::player_uri(&ticket, started_at, &place, production), &args, turbo_cfg.as_ref(), eco_alt)
+    };
     #[cfg(target_os = "linux")]
     let (started, warning) = {
         let acc = s.db.account(account_id)?;
@@ -233,7 +281,7 @@ pub async fn launch(s: &App, account_id: i64, target: &LaunchTarget, fps_cap: Op
             let client = (!exe.bootstrapper).then_some((*pid, *pid_start));
             tauri::async_runtime::spawn(async move {
                 let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-                let keeping = undo.map(|undo| {
+                let keeping = undo.filter(|u| u.mutated).map(|undo| {
                     let stop = stop.clone();
                     tokio::task::spawn_blocking(move || undo.keep_until(&stop))
                 });
@@ -249,9 +297,13 @@ pub async fn launch(s: &App, account_id: i64, target: &LaunchTarget, fps_cap: Op
                 drop(held);
             });
         }
-        _ => put_back(undo),
+        _ => {
+            put_back(undo);
+            drop(held);
+        }
     }
     let (pid, pid_start) = started?;
+    crate::instances::process::invalidate_cache();
     update::note_started(s, &exe, production, pid, pid_start);
 
     log::info!(
@@ -392,6 +444,29 @@ async fn share_place(api: &Client, t: &ShareTarget) -> Result<i64> {
 static START_INSTEAD: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<i64, Option<i64>>>> =
     std::sync::LazyLock::new(Default::default);
 
+const PLACE_CACHE_TTL_MS: i64 = 7 * 24 * 3_600_000;
+
+async fn through_start_place_cached(
+    s: &App,
+    account_id: i64,
+    cookie: &Secret,
+    join: Join,
+    warning: Option<String>,
+) -> (Join, Option<String>) {
+    let (place_id, launch_data) = match &join {
+        Join::Game { place_id, launch_data } => (*place_id, launch_data.clone()),
+        Join::Job { place_id, .. } => (*place_id, None),
+        _ => return (join, warning),
+    };
+    let Some(start) = start_place_instead_with_db(Some(&s.db), &s.api, account_id, cookie, place_id).await else {
+        return (join, warning);
+    };
+    log::info!("place {place_id} refuses direct joins: account {account_id} goes through start place {start}");
+    let note = tr!("This game only lets players into that place through its start place, so the account starts there.");
+    (Join::Game { place_id: start, launch_data }, Some(warning.map_or_else(|| note.clone(), |w| format!("{w} {note}"))))
+}
+
+#[cfg(test)]
 pub(crate) async fn through_start_place(
     api: &Client,
     account_id: i64,
@@ -404,24 +479,43 @@ pub(crate) async fn through_start_place(
         Join::Job { place_id, .. } => (*place_id, None),
         _ => return (join, warning),
     };
-    let Some(start) = start_place_instead(api, account_id, cookie, place_id).await else { return (join, warning) };
+    let Some(start) = start_place_instead_with_db(None, api, account_id, cookie, place_id).await else { return (join, warning) };
     log::info!("place {place_id} refuses direct joins: account {account_id} goes through start place {start}");
     let note = tr!("This game only lets players into that place through its start place, so the account starts there.");
     (Join::Game { place_id: start, launch_data }, Some(warning.map_or_else(|| note.clone(), |w| format!("{w} {note}"))))
 }
 
-async fn start_place_instead(api: &Client, account_id: i64, cookie: &Secret, place_id: i64) -> Option<i64> {
+async fn start_place_instead_with_db(
+    db: Option<&crate::storage::Db>,
+    api: &Client,
+    account_id: i64,
+    cookie: &Secret,
+    place_id: i64,
+) -> Option<i64> {
     let cache = || START_INSTEAD.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some(known) = cache().get(&place_id) {
         return *known;
     }
+    if let Some(db) = db
+        && let Ok(Some((raw, _))) = db.cache_get(&format!("start:{place_id}"), PLACE_CACHE_TTL_MS, crate::commands::now_ms())
+        && let Ok(parsed) = serde_json::from_str::<Option<i64>>(&raw)
+    {
+        return *cache().entry(place_id).or_insert(parsed);
+    }
     let found = async {
-        let Some(universe_id) = universe_of(api, place_id).await? else { return Ok(None) };
+        let Some(universe_id) = universe_of_with_db(db, api, place_id).await? else { return Ok(None) };
         let start = root_place(api, universe_id).await?;
         Ok::<_, AppError>((start != place_id && api.join_refused(account_id, cookie, place_id).await?).then_some(start))
     };
     match found.await {
-        Ok(start) => *cache().entry(place_id).or_insert(start),
+        Ok(start) => {
+            if let Some(db) = db
+                && let Ok(json) = serde_json::to_string(&start)
+            {
+                let _ = db.cache_put(&format!("start:{place_id}"), &json, crate::commands::now_ms());
+            }
+            *cache().entry(place_id).or_insert(start)
+        }
         Err(e) => {
             log::info!("could not tell whether place {place_id} takes direct joins, launched as asked: {e}");
             None
@@ -436,14 +530,34 @@ pub(crate) fn known_universe(place_id: i64) -> Option<i64> {
     UNIVERSE_OF.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&place_id).copied().flatten()
 }
 
-pub(crate) async fn universe_of(api: &Client, place_id: i64) -> Result<Option<i64>> {
+async fn universe_of_cached(s: &App, place_id: i64) -> Result<Option<i64>> {
+    universe_of_with_db(Some(&s.db), &s.api, place_id).await
+}
+
+async fn universe_of_with_db(db: Option<&crate::storage::Db>, api: &Client, place_id: i64) -> Result<Option<i64>> {
     let cache = || UNIVERSE_OF.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some(known) = cache().get(&place_id) {
         return Ok(*known);
     }
+    if let Some(db) = db
+        && let Ok(Some((raw, _))) = db.cache_get(&format!("uof:{place_id}"), PLACE_CACHE_TTL_MS, crate::commands::now_ms())
+        && let Ok(parsed) = serde_json::from_str::<Option<i64>>(&raw)
+    {
+        cache().insert(place_id, parsed);
+        return Ok(parsed);
+    }
     let found = api.place_universe(place_id).await?;
     cache().insert(place_id, found);
+    if let Some(db) = db
+        && let Ok(json) = serde_json::to_string(&found)
+    {
+        let _ = db.cache_put(&format!("uof:{place_id}"), &json, crate::commands::now_ms());
+    }
     Ok(found)
+}
+
+pub(crate) async fn universe_of(api: &Client, place_id: i64) -> Result<Option<i64>> {
+    universe_of_with_db(None, api, place_id).await
 }
 
 pub(crate) async fn root_place(api: &Client, universe_id: i64) -> Result<i64> {

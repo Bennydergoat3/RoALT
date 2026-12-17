@@ -24,7 +24,7 @@ type RowActions = {
   focused: (id: number) => void;
 };
 
-const WINDOW_FROM = 120;
+const WINDOW_FROM = 30;
 const OVERSCAN = 12;
 
 export function AccountsTable({ rows, ordered, groupById, presence, compact, now, currentId, checked, all, some, live, isChecking, onTick, onTickAll, onOpen, onMenu, onLaunch, menuId, onReorder, emptyText, onClearFilters, cols, cellsOf, sort, onSort }: {
@@ -97,8 +97,12 @@ export function AccountsTable({ rows, ordered, groupById, presence, compact, now
   useLayoutEffect(() => {
     if (!windowed) return;
     const r = tbody.current?.querySelector<HTMLElement>("tr[data-id]");
-    if (r && r.offsetHeight) rowH.current = r.offsetHeight;
-  });
+    if (r && r.offsetHeight && r.offsetHeight !== rowH.current) {
+      rowH.current = r.offsetHeight;
+      const el = scroller.current;
+      if (el) setView({ top: el.scrollTop, height: el.clientHeight, rowH: rowH.current });
+    }
+  }, [windowed, compact, rows.length]);
   const rowEls = () => [...(tbody.current?.rows ?? [])].filter((r) => r.dataset.id);
 
   const [focusId, setFocusId] = useState<number | null>(null);
@@ -158,9 +162,8 @@ export function AccountsTable({ rows, ordered, groupById, presence, compact, now
       r.style.transition = "";
       r.style.transform = "";
     }
-  });
+  }, [rows, drag]);
 
-  // WAAPI: a CSS animation would restart whenever React moves the row.
   useLayoutEffect(() => {
     const fresh = rows.filter((a) => !seen.current.has(a.id));
     seen.current = new Set(rows.map((a) => a.id));
@@ -169,7 +172,7 @@ export function AccountsTable({ rows, ordered, groupById, presence, compact, now
       const r = tbody.current?.querySelector<HTMLElement>(`tr[data-id="${a.id}"]`);
       if (r) riseIn(r, i);
     });
-  });
+  }, [rows]);
 
   function gripDown(e: PointerEvent<HTMLButtonElement>, id: number) {
     const row = e.currentTarget.closest("tr");

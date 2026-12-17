@@ -46,9 +46,10 @@ sha2 = "0.10"
 base64 = "0.22"
 hex = "0.4"
 jpeg-encoder = { version = "0.6", features = ["simd"] }
-aerozine = { git = "https://github.com/inspectsoftware/Aerozine", tag = "v0.1.1" }
+aerozine = { git = "https://github.com/inspectsoftware/Aerozine", tag = "v0.2.0" }
 
 [target.'cfg(windows)'.dependencies]
+mimalloc = "0.1"
 windows = { version = "0.62", features = [
   "Win32_Foundation",
   "Win32_System_Console",
@@ -202,7 +203,7 @@ debug = false
 [profile.release]
 codegen-units = 1
 lto = true
-opt-level = "s"
+opt-level = 3
 panic = "unwind"
 strip = true
 

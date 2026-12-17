@@ -5,10 +5,9 @@ import { appReady, setSplashPhase, type SplashPhase } from "./phase";
 import { Flake, SnowCap, Snowfall } from "./Winter";
 import "./splash.css";
 
-const SETTLED_MS = 3000;
-const LATEST_LEAVE_MS = 5000;
-// WebView2 repaints behind the per-frame resize: a mark still showing would jitter as the window grows.
-const FADE_BEFORE_GROW_MS = 180;
+const SETTLED_MS = 0;
+const LATEST_LEAVE_MS = 1200;
+const FADE_BEFORE_GROW_MS = 0;
 const KEY = "roalt.splash";
 
 const TILE =

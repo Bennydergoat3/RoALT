@@ -82,34 +82,73 @@ export function installReactive() {
   );
 
   let leaning: HTMLElement | null = null;
+  let leanRect: { left: number; top: number; w: number; h: number; scale: number } | null = null;
+  let cardEl: HTMLElement | null = null;
+  let cardRect: { left: number; top: number; w: number; h: number; scale: number } | null = null;
+  const measure = (el: HTMLElement) => {
+    const r = el.getBoundingClientRect();
+    const w = el.offsetWidth || r.width || 1;
+    const h = el.offsetHeight || r.height || 1;
+    return { left: r.left, top: r.top, w, h, scale: el.offsetWidth ? r.width / el.offsetWidth : 1 };
+  };
   const unlean = () => {
     leaning?.style.removeProperty("--lx");
     leaning?.style.removeProperty("--ly");
     leaning = null;
+    leanRect = null;
   };
+  const invalidateRects = () => {
+    unlean();
+    cardEl = null;
+    cardRect = null;
+  };
+  window.addEventListener("resize", invalidateRects, { passive: true });
+  window.addEventListener("scroll", invalidateRects, { passive: true, capture: true });
   document.addEventListener(
     "pointermove",
     (e) => {
       if (!(e.target instanceof Element) || e.pointerType !== "mouse") return;
+      if (prefersReducedMotion()) {
+        if (leaning) unlean();
+        return;
+      }
       const btn = e.target.closest<HTMLElement>(LEAN);
       if (btn !== leaning) unlean();
-      if (btn && !prefersReducedMotion() && !btn.matches(":disabled, [aria-disabled=true]")) {
-        const p = local(btn, e);
-        btn.style.setProperty("--lx", `${((p.x / p.w - 0.5) * 2 * LEAN_X).toFixed(1)}px`);
-        btn.style.setProperty("--ly", `${((p.y / p.h - 0.5) * 2 * LEAN_Y).toFixed(1)}px`);
+      if (btn && !btn.matches(":disabled, [aria-disabled=true]")) {
+        if (!leanRect || leaning !== btn) leanRect = measure(btn);
+        const x = (e.clientX - leanRect.left) / leanRect.scale;
+        const y = (e.clientY - leanRect.top) / leanRect.scale;
+        btn.style.setProperty("--lx", `${((x / leanRect.w - 0.5) * 2 * LEAN_X).toFixed(1)}px`);
+        btn.style.setProperty("--ly", `${((y / leanRect.h - 0.5) * 2 * LEAN_Y).toFixed(1)}px`);
         leaning = btn;
       }
       const card = e.target.closest<HTMLElement>(".home-card");
-      if (card && !prefersReducedMotion()) {
-        const p = local(card, e);
-        card.style.setProperty("--mx", `${p.x - p.w / 2}px`);
-        card.style.setProperty("--my", `${p.y - p.h / 2}px`);
+      if (card) {
+        if (card !== cardEl || !cardRect) {
+          cardEl = card;
+          cardRect = measure(card);
+        }
+        const x = (e.clientX - cardRect.left) / cardRect.scale;
+        const y = (e.clientY - cardRect.top) / cardRect.scale;
+        card.style.setProperty("--mx", `${x - cardRect.w / 2}px`);
+        card.style.setProperty("--my", `${y - cardRect.h / 2}px`);
+      } else {
+        cardEl = null;
+        cardRect = null;
       }
     },
     { passive: true },
   );
-  document.addEventListener("pointerleave", unlean);
+  document.addEventListener("pointerleave", () => {
+    unlean();
+    cardEl = null;
+    cardRect = null;
+  });
   document.addEventListener("pointerout", (e) => {
     if (leaning && !(e.relatedTarget instanceof Node && leaning.contains(e.relatedTarget))) unlean();
+    if (cardEl && !(e.relatedTarget instanceof Node && cardEl.contains(e.relatedTarget))) {
+      cardEl = null;
+      cardRect = null;
+    }
   });
 }

@@ -178,8 +178,25 @@ mod win_impl {
         PathBuf::from(s.trim().trim_matches('"'))
     }
 
-    // Roblox's anti-cheat has flagged long-held process handles.
-    pub fn start(exe: &ClientExe, uri: &Secret, extra: &[String]) -> Result<(u32, u64)> {
+    pub fn start_with_turbo(
+        exe: &ClientExe,
+        uri: &Secret,
+        extra: &[String],
+        turbo: Option<&aerozine::TurboConfig>,
+        eco_alt: bool,
+    ) -> Result<(u32, u64)> {
+        if let Some(turbo) = turbo
+            && !exe.bootstrapper
+        {
+            let spawned = aerozine::spawn::launch(&exe.path, uri.expose(), extra, turbo, eco_alt)
+                .map_err(|why| AppError::Internal(tr!("Could not start Roblox: {why}", why = why)))?;
+            let started = if spawned.start_time > 0 {
+                spawned.start_time.saturating_sub(116_444_736_000_000_000) / 10_000_000
+            } else {
+                crate::instances::process::start_time(spawned.pid).unwrap_or(crate::instances::process::UNREAD_START)
+            };
+            return Ok((spawned.pid, started));
+        }
         let dir = exe.path.parent().ok_or_else(|| AppError::Internal(tr!("Roblox's folder is unknown.")))?;
         let mut cmd = Command::new(&exe.path);
         if exe.bootstrapper {
@@ -429,6 +446,16 @@ mod mac_impl {
         Ok((pid, started))
     }
 
+    pub fn start_with_turbo(
+        exe: &ClientExe,
+        uri: &Secret,
+        extra: &[String],
+        _turbo: Option<&aerozine::TurboConfig>,
+        _eco_alt: bool,
+    ) -> Result<(u32, u64)> {
+        start(exe, uri, extra)
+    }
+
     #[cfg(test)]
     mod tests {
         use super::*;
@@ -564,7 +591,7 @@ mod tests {
         let out = std::env::temp_dir().join(format!("roalt-test-{}.txt", uuid::Uuid::new_v4()));
         let arg = Secret::new(format!("/c cd > \"{}\" & ping -n", out.display()));
 
-        let (pid, started) = start(&exe, &arg, &["2".into(), "127.0.0.1".into(), ">nul".into()]).unwrap();
+        let (pid, started) = start_with_turbo(&exe, &arg, &["2".into(), "127.0.0.1".into(), ">nul".into()], None, false).unwrap();
         assert!(pid > 0 && started > 0);
         let deadline = Instant::now() + Duration::from_secs(10);
         let written = loop {
@@ -578,6 +605,6 @@ mod tests {
         assert!(written.trim().eq_ignore_ascii_case(&system.join("System32").to_string_lossy()), "{written}");
 
         let missing = ClientExe { path: system.join(r"System32\roalt-no-such.exe"), bootstrapper: false };
-        assert!(matches!(start(&missing, &arg, &[]), Err(AppError::Internal(_))));
+        assert!(matches!(start_with_turbo(&missing, &arg, &[], None, false), Err(AppError::Internal(_))));
     }
 }

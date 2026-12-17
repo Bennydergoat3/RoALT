@@ -31,6 +31,8 @@ export function SeasonSnow() {
   return <Snowfall moving={focused} />;
 }
 
+let snowCount = 0;
+
 function Snowfall({ moving }: { moving: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   const animations = useRef<Animation[]>([]);
@@ -46,6 +48,11 @@ function Snowfall({ moving }: { moving: boolean }) {
       if (moving) a.play();
       else a.pause();
     }
+    if (!moving) return;
+    if (++snowCount === 1) document.documentElement.dataset.hasSnow = "";
+    return () => {
+      if (--snowCount === 0) delete document.documentElement.dataset.hasSnow;
+    };
   }, [moving]);
 
   return (

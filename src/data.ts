@@ -170,7 +170,8 @@ export function useRunAccounts() {
 const favouritesQuery = queryOptions({ queryKey: qk.favourites, queryFn: api.favouritesList });
 export const useFavourites = () => useQuery({ ...favouritesQuery, select: useShown<Favourite>("favourites") });
 
-export const useInstances = () => useQuery({ queryKey: qk.instances, queryFn: api.instancesList, refetchInterval: 5_000 });
+export const useInstances = () =>
+  useQuery({ queryKey: qk.instances, queryFn: api.instancesList, refetchInterval: 5_000, refetchIntervalInBackground: false });
 const outageQuery = queryOptions({ queryKey: qk.outage, queryFn: api.relaunchOutage });
 export const useOutage = () => useQuery(outageQuery);
 const awayQuery = queryOptions({ queryKey: qk.away, queryFn: api.awayReport });
@@ -260,8 +261,18 @@ const bulkQuery = queryOptions({ queryKey: qk.bulk, queryFn: () => api.bulkCurre
 export const useBulk = () => useQuery(bulkQuery);
 
 const headshots = queryOptions({ queryKey: qk.headshots, queryFn: () => api.accountsHeadshots(), staleTime: 6 * 3_600_000 });
+const headshotMapCache = new WeakMap<Headshot[], Map<number, string>>();
+function headshotMap(list: Headshot[]): Map<number, string> {
+  let map = headshotMapCache.get(list);
+  if (!map) {
+    map = new Map();
+    for (const h of list) map.set(h.accountId, h.url);
+    headshotMapCache.set(list, map);
+  }
+  return map;
+}
 export const useHeadshot = (accountId: number) =>
-  useQuery({ ...headshots, select: useCallback((list: Headshot[]) => list.find((h) => h.accountId === accountId)?.url, [accountId]) }).data;
+  useQuery({ ...headshots, select: useCallback((list: Headshot[]) => headshotMap(list).get(accountId), [accountId]) }).data;
 
 let bgUrl: string | null = null;
 let bgStill: string | null = null;
