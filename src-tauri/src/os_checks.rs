@@ -34,6 +34,14 @@ const BALANCED: GUID = GUID::from_u128(0x381b4222_f694_41f0_9685_ff5bb260df2e);
 const UNDO_POWER: &str = "os_undo:power";
 #[cfg(windows)]
 const UNDO_DVR: &str = "os_undo:dvr";
+#[cfg(any(windows, test))]
+const RDS_POLICY: &str = r"SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services";
+#[cfg(any(windows, test))]
+const HARDWARE_FIRST: &str = "bEnumerateHWBeforeSW";
+#[cfg(any(windows, test))]
+const ABSENT: &str = "absent";
+#[cfg(windows)]
+const UNDO_REMOTE_GPU: &str = "os_undo:remote_gpu";
 
 #[cfg(any(windows, test))]
 #[derive(Debug, PartialEq, Eq)]
@@ -73,6 +81,33 @@ fn power_saver(scheme: &GUID) -> bool {
 #[cfg(any(windows, test))]
 fn step(undo: bool, saved: Option<String>, current: Option<String>, fixed: String) -> Option<(String, Option<String>)> {
     if undo { saved.map(|v| (v, None)) } else { Some((fixed, saved.or(current))) }
+}
+
+#[cfg(any(windows, test))]
+fn remote_gpu_script(value: &str) -> Option<String> {
+    let command = if value == ABSENT {
+        format!("delete 'HKLM\\{RDS_POLICY}' /v {HARDWARE_FIRST} /f")
+    } else {
+        format!("add 'HKLM\\{RDS_POLICY}' /v {HARDWARE_FIRST} /t REG_DWORD /d {} /f", value.parse::<u32>().ok()?)
+    };
+    Some(format!("reg.exe {command}; exit $LASTEXITCODE"))
+}
+
+#[cfg(windows)]
+fn fix_remote_gpu(s: &App, undo: bool) -> Result<()> {
+    let current = reg_dword(HKEY_LOCAL_MACHINE, RDS_POLICY, HARDWARE_FIRST).map_or_else(|| ABSENT.to_owned(), |v| v.to_string());
+    let Some((value, keep)) = step(undo, s.db.setting_value(UNDO_REMOTE_GPU)?, Some(current), "1".to_owned()) else { return Ok(()) };
+    let script = remote_gpu_script(&value).ok_or_else(|| AppError::Internal(format!("saved Remote Desktop GPU value {value:?} is not a number")))?;
+    crate::instances::qos::run_elevated(
+        &script,
+        crate::instances::qos::Refusals {
+            declined: tr!("Changing how Remote Desktop uses the graphics card needs admin rights; the prompt was declined."),
+            late: tr!("Windows didn't answer in time. Try again."),
+            refused: |code| tr!("Windows didn't change the Remote Desktop graphics policy (exit code {code}).", code = code),
+        },
+    )?;
+    log::info!("Remote Desktop hardware graphics policy set to {value}");
+    s.db.set_setting_value(UNDO_REMOTE_GPU, keep.as_deref())
 }
 
 #[cfg(windows)]
@@ -116,11 +151,17 @@ fn checks(s: &App) -> Result<Vec<OsCheck>> {
         _ => true,
     };
     let undo = |key| s.db.setting_value(key).map(|v| v.is_some());
-    Ok(vec![
+    let mut checks = vec![
         OsCheck { id: OsCheckId::Commit, ok: commit, params, undo: false },
         OsCheck { id: OsCheckId::PowerPlan, ok: !active_scheme().is_some_and(|g| power_saver(&g)), params: BTreeMap::new(), undo: undo(UNDO_POWER)? },
         OsCheck { id: OsCheckId::BackgroundRecording, ok: reg_dword(HKEY_CURRENT_USER, GAME_DVR, HISTORICAL_CAPTURE) != Some(1), params: BTreeMap::new(), undo: undo(UNDO_DVR)? },
-    ])
+    ];
+    let remote_gpu_undo = undo(UNDO_REMOTE_GPU)?;
+    if remote_gpu_undo || (crate::session::remote() && crate::instances::gpu::adapter().is_some()) {
+        let ok = reg_dword(HKEY_LOCAL_MACHINE, RDS_POLICY, HARDWARE_FIRST) == Some(1);
+        checks.push(OsCheck { id: OsCheckId::RemoteGpu, ok, params: BTreeMap::new(), undo: remote_gpu_undo });
+    }
+    Ok(checks)
 }
 
 #[cfg(target_os = "macos")]
@@ -195,6 +236,7 @@ fn fix(s: &App, id: OsCheckId, undo: bool) -> Result<()> {
             set_recording,
             tr!("Windows didn't change Game Bar's background recording. Change it in Settings › Gaming › Captures."),
         ),
+        OsCheckId::RemoteGpu => return fix_remote_gpu(s, undo),
         OsCheckId::Commit => return Ok(()),
     };
     let Some((value, keep)) = step(undo, s.db.setting_value(key)?, current, fixed) else { return Ok(()) };
@@ -284,6 +326,19 @@ mod tests {
         assert_eq!(again.1.as_deref(), Some("1"));
         assert_eq!(step(true, again.1, Some("0".into()), "0".into()), Some(("1".into(), None)));
         assert_eq!(step(true, None, Some("0".into()), "0".into()), None);
+    }
+
+    #[test]
+    fn the_remote_gpu_script_sets_or_removes_only_the_policy_value() {
+        assert_eq!(
+            remote_gpu_script("1").unwrap(),
+            r"reg.exe add 'HKLM\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services' /v bEnumerateHWBeforeSW /t REG_DWORD /d 1 /f; exit $LASTEXITCODE"
+        );
+        assert_eq!(
+            remote_gpu_script(ABSENT).unwrap(),
+            r"reg.exe delete 'HKLM\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services' /v bEnumerateHWBeforeSW /f; exit $LASTEXITCODE"
+        );
+        assert_eq!(remote_gpu_script("1; Remove-Item C:\\"), None);
     }
 
     #[cfg(windows)]

@@ -15,6 +15,7 @@ use crate::model::{AccountSummary, CrashKind, Instance, InstanceState, LaunchInf
 
 // Roblox's updater can relaunch a client under a new PID.
 const REBIND_MS: i64 = 120_000;
+const LOAD_FREE_MS: i64 = 300_000;
 const MAX_ENDED: usize = 30;
 const TELEPORT_MS: i64 = 60_000;
 const MIN_TIMED_GAP_MS: i64 = 180_000;
@@ -384,7 +385,7 @@ impl Entry {
     }
 
     fn loads(&self, now: i64) -> bool {
-        let may_take = if self.in_game_at.is_none() { REBIND_MS } else { TELEPORT_MS };
+        let may_take = if self.in_game_at.is_none() { LOAD_FREE_MS } else { TELEPORT_MS };
         self.loading_since.is_some_and(|t| now - t < may_take)
     }
 
@@ -1196,10 +1197,11 @@ impl Tracker {
         }
     }
 
-    pub fn throttle(&self, limit_mb: u32) -> (Vec<String>, bool) {
+    pub fn throttle(&self, limit_mb: u32, now: i64) -> (Vec<String>, bool) {
         let (mut held, mut changed) = (Vec::new(), false);
         for e in self.entries().iter_mut().filter(|e| e.inst.state != InstanceState::Exited) {
-            let t = !e.inst.held && mem_throttled(e.inst.throttled, e.mem_mb, limit_mb);
+            let first_load = e.in_game_at.is_none() && e.loads(now);
+            let t = !e.inst.held && !first_load && mem_throttled(e.inst.throttled, e.mem_mb, limit_mb);
             changed |= t != e.inst.throttled;
             e.inst.throttled = t;
             if t {
@@ -1258,7 +1260,7 @@ impl Tracker {
                     super::resize::set_clients(clients.iter().map(|c| c.1).collect());
                     super::frames::sync(v.frame_timing, &clients.iter().map(|c| c.1).collect::<Vec<_>>());
                     let was_held: Vec<String> = if v.mem_throttle.mb > 0 { s.tracker.list().into_iter().filter(|i| i.throttled).map(|i| i.id).collect() } else { Vec::new() };
-                    let (held, throttle_moved) = s.tracker.throttle(v.mem_throttle.mb);
+                    let (held, throttle_moved) = s.tracker.throttle(v.mem_throttle.mb, crate::commands::now_ms());
                     let tuned = super::tuner::tick(&s, &v, tick);
                     let (plan, bases) = if clients.is_empty() { Default::default() } else { super::limits::plan_now(&s, &v, &clients, &held) };
                     let capped = |id: &String| plan.iter().any(|p| p.0 == *id && p.3.cpu_cap.is_some());
@@ -2306,8 +2308,32 @@ mod tests {
         let later = start + 100_000;
         adopt(e, ProcInfo { pid: 901, start_time: 60 }, &mut Vec::new());
         settle(e, later);
-        assert!(e.runs_free(later + REBIND_MS - 1), "its whole load is free");
-        assert!(!e.runs_free(later + REBIND_MS));
+        assert!(e.runs_free(later + LOAD_FREE_MS - 1), "its whole load is free");
+        assert!(!e.runs_free(later + LOAD_FREE_MS));
+    }
+
+    #[test]
+    fn a_first_load_is_never_memory_throttled() {
+        let t = Tracker::new();
+        let start = now_ms();
+        let a = t.register(&LaunchInfo { pid_start: Some(50), ..info(900, start, false) }, target()).id;
+        let set = |f: &dyn Fn(&mut Entry)| f(t.entries().iter_mut().find(|e| e.inst.id == a).unwrap());
+        let settled = |now| set(&|e| _ = settle(e, now));
+        let throttled = |now| t.throttle(4_096, now).0;
+        set(&|e| e.mem_mb = 5_000);
+
+        settled(start);
+        assert!(throttled(start + LOAD_FREE_MS - 1).is_empty(), "loading: never throttled");
+        assert_eq!(throttled(start + LOAD_FREE_MS), std::slice::from_ref(&a), "stuck loading: throttled again");
+
+        set(&|e| e.facts.in_game = true);
+        settled(start + 200_000);
+        assert_eq!(throttled(start + 200_000), std::slice::from_ref(&a), "in a game: throttled");
+
+        let tp = start + 3_600_000;
+        set(&|e| e.facts.teleporting = true);
+        settled(tp);
+        assert_eq!(throttled(tp), std::slice::from_ref(&a), "a teleport keeps the throttle, so no new alert");
     }
 
     #[test]
@@ -2337,8 +2363,8 @@ mod tests {
         assert!(free(start).is_empty(), "not seen by a poll yet");
 
         settled(start);
-        assert_eq!(free(start + REBIND_MS - 1), std::slice::from_ref(&a));
-        assert!(free(start + REBIND_MS).is_empty(), "stuck loading: limited again");
+        assert_eq!(free(start + LOAD_FREE_MS - 1), std::slice::from_ref(&a));
+        assert!(free(start + LOAD_FREE_MS).is_empty(), "stuck loading: limited again");
         assert!(t.first_loading(start) && t.first_loading(start + REBIND_MS - 1), "a first load shields the others");
         assert!(!t.first_loading(start + REBIND_MS));
         set(&|e| e.inst.held = true);
@@ -3415,7 +3441,7 @@ mod tests {
             t.check_memory(&|_| 4_096,false, &|_, _| Some(5_000));
         }
         assert!(t.take_rejoins().is_empty(), "restarts wait for the batch");
-        assert_eq!(t.throttle(4_096).0, [id], "the throttle doesn't");
+        assert_eq!(t.throttle(4_096, start + 1_000 + LOAD_FREE_MS).0, [id], "the throttle doesn't");
     }
 
     #[test]

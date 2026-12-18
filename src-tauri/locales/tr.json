@@ -142,6 +142,8 @@
   "access denied": "erişim reddedildi",
   "The bandwidth limit must be 0 (none) or {min} to {max} kbit/s.": "Bant genişliği sınırı 0 (yok) veya {min} ile {max} kbit/s arasında olmalı.",
   "The bandwidth limit needs admin rights; the prompt was declined.": "Bant genişliği sınırı yönetici hakları gerektiriyor; istek reddedildi.",
+  "Changing how Remote Desktop uses the graphics card needs admin rights; the prompt was declined.": "Uzak Masaüstünün ekran kartını nasıl kullandığını değiştirmek yönetici izni gerektirir; istek reddedildi.",
+  "Windows didn't change the Remote Desktop graphics policy (exit code {code}).": "Windows, Uzak Masaüstü grafik ilkesini değiştirmedi (çıkış kodu {code}).",
   "Could not start PowerShell: {why}": "PowerShell başlatılamadı: {why}",
   "PowerShell didn't start.": "PowerShell başlamadı.",
   "Windows didn't answer in time; the limit may or may not be set. Apply again to be sure.": "Windows zamanında yanıt vermedi; sınır ayarlanmış olabilir de olmayabilir de. Emin olmak için tekrar uygulayın.",

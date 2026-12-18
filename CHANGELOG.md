@@ -3,6 +3,34 @@
 What changed in each RoALT release. Every release, patches included, is on
 [roalt.dev/changelog.html](https://roalt.dev/changelog.html).
 
+## 1.8.5 (2026-12-18)
+
+### New
+
+- **Aerozine Turbo mode (Windows).** On by default with the Aerozine launcher: Roblox updates
+  download in parallel, games launch directly, and connections are warmed up before you press
+  Play. Turn it off in Settings, under Launch through, to fall back to Roblox's own installer
+  and a standard launch.
+- **Remote Desktop.** A new Windows check finds when Roblox renders on the CPU over Remote
+  Desktop. **Fix** turns on the Windows policy that uses the graphics card (needs admin); it
+  applies from your next Remote Desktop sign-in. Disconnecting a Remote Desktop session now
+  counts as locking Windows: the vault locks if you chose that, and RoALT warns you that
+  anti-AFK can't press keys until you reconnect.
+
+### Changed
+
+- **Faster RoALT.** Quicker start, quicker tab switching, and several accounts launch in
+  parallel. Your vault database now saves changes faster.
+
+### Fixed
+
+- Clients that load slowly no longer get stuck on **Starting** or **Joining**. RoALT capped a
+  client's CPU while it was still loading, so heavy games could take 20 minutes or more to start.
+  A client's first load now runs without RoALT's CPU limits for up to 5 minutes, and the memory
+  throttle never slows it.
+- If you join a game on one of your accounts from another device, RoALT no longer rejoins it and
+  kicks you off. The card says **Not rejoined: signed in elsewhere**.
+
 ## 1.8.0 (2026-12-16)
 
 ### New

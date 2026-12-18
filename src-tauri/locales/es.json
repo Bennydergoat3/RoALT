@@ -149,6 +149,8 @@
   "access denied": "acceso denegado",
   "The bandwidth limit must be 0 (none) or {min} to {max} kbit/s.": "El límite de ancho de banda debe ser 0 (ninguno) o de {min} a {max} kbit/s.",
   "The bandwidth limit needs admin rights; the prompt was declined.": "El límite de ancho de banda requiere permisos de administrador; se rechazó la solicitud.",
+  "Changing how Remote Desktop uses the graphics card needs admin rights; the prompt was declined.": "Cambiar cómo Escritorio remoto usa la tarjeta gráfica requiere permisos de administrador; se rechazó la solicitud.",
+  "Windows didn't change the Remote Desktop graphics policy (exit code {code}).": "Windows no cambió la directiva gráfica de Escritorio remoto (código de salida {code}).",
   "Could not start PowerShell: {why}": "No se pudo iniciar PowerShell: {why}",
   "PowerShell didn't start.": "PowerShell no inició.",
   "Windows didn't answer in time; the limit may or may not be set. Apply again to be sure.": "Windows no respondió a tiempo; puede que el límite se haya aplicado o no. Vuelve a aplicarlo para asegurarte.",

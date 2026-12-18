@@ -149,6 +149,8 @@
   "access denied": "访问被拒绝",
   "The bandwidth limit must be 0 (none) or {min} to {max} kbit/s.": "带宽限制必须为 0（不限）或 {min} 到 {max} kbit/s。",
   "The bandwidth limit needs admin rights; the prompt was declined.": "带宽限制需要管理员权限，但提示被拒绝了。",
+  "Changing how Remote Desktop uses the graphics card needs admin rights; the prompt was declined.": "更改远程桌面使用显卡的方式需要管理员权限；请求被拒绝。",
+  "Windows didn't change the Remote Desktop graphics policy (exit code {code}).": "Windows 没有更改远程桌面的图形策略（退出代码 {code}）。",
   "Could not start PowerShell: {why}": "无法启动 PowerShell：{why}",
   "PowerShell didn't start.": "PowerShell 未启动。",
   "Windows didn't answer in time; the limit may or may not be set. Apply again to be sure.": "Windows 未及时响应，限制可能已设置也可能没有。请重新应用以确保生效。",

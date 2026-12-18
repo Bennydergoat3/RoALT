@@ -7,13 +7,14 @@ use tauri::{AppHandle, Manager};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 #[cfg(windows)]
 use windows::Win32::System::RemoteDesktop::{
-    NOTIFY_FOR_THIS_SESSION, WTS_CURRENT_SESSION, WTS_SESSIONSTATE_LOCK, WTSFreeMemory, WTSINFOEXW, WTSQuerySessionInformationW,
-    WTSRegisterSessionNotification, WTSSessionInfoEx,
+    NOTIFY_FOR_THIS_SESSION, WTS_CURRENT_SESSION, WTS_SESSIONSTATE_LOCK, WTSActive, WTSFreeMemory, WTSINFOEX_LEVEL1_W, WTSINFOEXW,
+    WTSQuerySessionInformationW, WTSRegisterSessionNotification, WTSSessionInfoEx,
 };
 #[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, MSG, PBT_APMRESUMEAUTOMATIC, PBT_APMSUSPEND, RegisterClassW, WINDOW_EX_STYLE, WINDOW_STYLE,
-    WM_POWERBROADCAST, WM_WTSSESSION_CHANGE, WNDCLASSW, WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
+    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, GetSystemMetrics, MSG, PBT_APMRESUMEAUTOMATIC, PBT_APMSUSPEND, RegisterClassW, SM_REMOTESESSION,
+    WINDOW_EX_STYLE, WINDOW_STYLE, WM_DISPLAYCHANGE, WM_POWERBROADCAST, WM_WTSSESSION_CHANGE, WNDCLASSW, WTS_CONSOLE_CONNECT, WTS_CONSOLE_DISCONNECT, WTS_REMOTE_CONNECT,
+    WTS_REMOTE_DISCONNECT, WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
 };
 #[cfg(windows)]
 use windows::core::{PWSTR, w};
@@ -28,6 +29,17 @@ static CLIENTS_AT_SUSPEND: AtomicUsize = AtomicUsize::new(0);
 
 pub fn locked() -> bool {
     LOCKED.load(Ordering::Relaxed)
+}
+
+#[cfg(windows)]
+pub fn remote() -> bool {
+    // SAFETY: reads one system metric.
+    unsafe { GetSystemMetrics(SM_REMOTESESSION) != 0 }
+}
+
+#[cfg(not(windows))]
+pub fn remote() -> bool {
+    false
 }
 
 #[cfg(windows)]
@@ -192,6 +204,7 @@ fn run() -> windows::core::Result<()> {
         let hwnd = CreateWindowExW(WINDOW_EX_STYLE(0), w!("roalt-session"), w!(""), WINDOW_STYLE(0), 0, 0, 0, 0, None, None, None, None)?;
         WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION)?;
         LOCKED.store(locked_now(), Ordering::Relaxed);
+        log::info!("session: remote {}, locked {}, connected {}", remote(), locked(), connected_now());
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {
             DispatchMessageW(&msg);
@@ -201,33 +214,90 @@ fn run() -> windows::core::Result<()> {
 }
 
 #[cfg(windows)]
-fn locked_now() -> bool {
+fn session_now<T>(read: impl FnOnce(&WTSINFOEX_LEVEL1_W) -> T) -> Option<T> {
     let mut buf = PWSTR::null();
     let mut len = 0;
     // SAFETY: Windows allocates `buf` (a WTSINFOEXW) for this call; it's read, then freed.
     unsafe {
         if WTSQuerySessionInformationW(None, WTS_CURRENT_SESSION, WTSSessionInfoEx, &mut buf, &mut len).is_err() || buf.is_null() {
-            return false;
+            return None;
         }
         let info = &*(buf.0 as *const WTSINFOEXW);
-        let locked = info.Level == 1 && info.Data.WTSInfoExLevel1.SessionFlags == WTS_SESSIONSTATE_LOCK as i32;
+        let value = (info.Level == 1).then(|| read(&info.Data.WTSInfoExLevel1));
         WTSFreeMemory(buf.0 as _);
-        locked
+        value
     }
+}
+
+#[cfg(windows)]
+fn locked_now() -> bool {
+    session_now(|i| i.SessionFlags == WTS_SESSIONSTATE_LOCK as i32).unwrap_or(false)
+}
+
+#[cfg(windows)]
+fn connected_now() -> bool {
+    session_now(|i| i.SessionState == WTSActive).unwrap_or(false)
 }
 
 #[cfg(windows)]
 unsafe extern "system" fn on_message(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     let what = w.0 as u32;
     match msg {
-        WM_WTSSESSION_CHANGE if what == WTS_SESSION_LOCK => on_lock(),
-        WM_WTSSESSION_CHANGE if what == WTS_SESSION_UNLOCK => on_unlock(),
+        WM_WTSSESSION_CHANGE => log::info!(
+            "session event {} for session {}: RoALT locked {}, Windows locked {}, connected {}, remote {}",
+            event_name(what),
+            l.0,
+            locked(),
+            locked_now(),
+            connected_now(),
+            remote()
+        ),
+        WM_DISPLAYCHANGE => log::info!("display changed to {}x{}", l.0 & 0xffff, (l.0 >> 16) & 0xffff),
+        _ => {}
+    }
+    match msg {
+        WM_WTSSESSION_CHANGE if what == WTS_SESSION_LOCK && !locked() => on_lock(),
+        WM_WTSSESSION_CHANGE if what == WTS_SESSION_UNLOCK && locked() => on_unlock(),
+        WM_WTSSESSION_CHANGE if disconnected(what) && !locked() && !connected_now() => {
+            log::info!("Windows session disconnected (Remote Desktop or a console switch)");
+            on_lock();
+        }
+        WM_WTSSESSION_CHANGE if connected(what) && locked() && !locked_now() => {
+            log::info!("Windows session connected again");
+            on_unlock();
+        }
         WM_POWERBROADCAST if what == PBT_APMSUSPEND => went_away(true),
         WM_POWERBROADCAST if what == PBT_APMRESUMEAUTOMATIC => woke(),
         _ => {}
     }
     // SAFETY: the default for every message (TRUE for a power broadcast).
     unsafe { DefWindowProcW(hwnd, msg, w, l) }
+}
+
+#[cfg(windows)]
+fn event_name(what: u32) -> String {
+    match what {
+        1 => "console connect".into(),
+        2 => "console disconnect".into(),
+        3 => "remote connect".into(),
+        4 => "remote disconnect".into(),
+        5 => "logon".into(),
+        6 => "logoff".into(),
+        7 => "lock".into(),
+        8 => "unlock".into(),
+        9 => "remote control".into(),
+        other => format!("code {other}"),
+    }
+}
+
+#[cfg(windows)]
+fn disconnected(what: u32) -> bool {
+    what == WTS_REMOTE_DISCONNECT || what == WTS_CONSOLE_DISCONNECT
+}
+
+#[cfg(windows)]
+fn connected(what: u32) -> bool {
+    what == WTS_REMOTE_CONNECT || what == WTS_CONSOLE_CONNECT
 }
 
 fn should_lock(mode: VaultMode, setting: bool, already: bool, held_open: bool) -> bool {

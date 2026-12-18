@@ -2694,7 +2694,7 @@ pub async fn instance_set_limits(app: AppHandle, s: State<'_, App>, id: String, 
             log::warn!("could not read settings for the limits of {id}; using defaults: {e}");
             Default::default()
         });
-        let held = s.tracker.throttle(v.mem_throttle.mb).0;
+        let held = s.tracker.throttle(v.mem_throttle.mb, now_ms()).0;
         let plan = crate::instances::limits::plan_now(&s, &v, &s.tracker.clients(), &held).0;
         match plan.into_iter().find(|c| c.0 == id) {
             Some((_, pid, t0, l)) => s.limiter.apply(&id, pid, t0, l).map_err(|e| (id, e)),
@@ -2731,7 +2731,7 @@ pub async fn instances_apply_limits(app: AppHandle, s: State<'_, App>, limits: L
     blocking(move || {
         let s = app2.state::<App>();
         let v = s.db.settings().unwrap_or_default();
-        let held = s.tracker.throttle(v.mem_throttle.mb).0;
+        let held = s.tracker.throttle(v.mem_throttle.mb, now_ms()).0;
         let plan = crate::instances::limits::plan_now(&s, &v, &s.tracker.clients(), &held).0;
         for (id, pid, t0, l) in plan {
             if let Err(e) = s.limiter.apply(&id, pid, t0, l) {
@@ -3352,9 +3352,11 @@ fn diagnostics_sources(s: &App) -> Result<crate::diagnostics::Sources> {
     let v = s.db.settings()?;
     let multi = s.multi.status(v.multi_instance, v.protect_shared_login);
     let head = format!(
-        "RoALT {} on {}\nMulti-instance: {}, lock held: {}{}\nPerformance: {}\n",
+        "RoALT {} on {}\nRemote Desktop session: {}, GPU: {}\nMulti-instance: {}, lock held: {}{}\nPerformance: {}\n",
         env!("CARGO_PKG_VERSION"),
         crate::platform::os_version_line(),
+        crate::session::remote(),
+        crate::instances::gpu::adapter().map_or_else(|| "none found".to_owned(), |(name, _)| name),
         v.multi_instance,
         multi.active,
         multi.message.map(|m| format!(" ({m}; blocked by {:?})", multi.blocked_by)).unwrap_or_default(),

@@ -47,6 +47,13 @@ fn age_limited(reason: &str) -> bool {
     AGE_MARKERS.iter().any(|m| words.contains(m))
 }
 
+const ELSEWHERE: [&str; 2] = ["joined a game from another device", "launched experience from different device"];
+
+fn signed_in_elsewhere(reason: &str) -> bool {
+    let lower = reason.to_lowercase();
+    ELSEWHERE.iter().any(|m| lower.contains(m))
+}
+
 fn entry_of(reason: &str) -> Option<Entry> {
     if reason == STUCK {
         return Some(Entry {
@@ -67,6 +74,9 @@ fn entry_of(reason: &str) -> Option<Entry> {
             what: tr!("this account's age group can't join this game"),
             todo: tr!("The game only lets in players of certain ages or with an age check, and this account doesn't qualify, so auto-rejoin leaves it. Play this game on an account that can join."),
         });
+    }
+    if signed_in_elsewhere(reason) {
+        return entry(273);
     }
     code_of(reason).and_then(entry)
 }
@@ -201,6 +211,22 @@ mod tests {
             assert!(!age_limited(line), "{line}");
         }
         assert_eq!(policy(Some("Sending disconnect with reason: 524")), Policy::ToPlace);
+    }
+
+    #[test]
+    fn the_another_device_kick_is_never_rejoined() {
+        for line in [
+            "Client has been disconnected with reason: This game has been disconnected because you have joined a game from another device",
+            "Client has been disconnected with reason: You have JOINED A GAME FROM ANOTHER DEVICE (273)",
+            "Lost connection with reason : Same account launched experience from different device. Reconnect if you prefer to use this device.",
+        ] {
+            assert_eq!(policy(Some(line)), Policy::Never, "{line}");
+            assert!(!same_server_ok(Some(line)) && !outage(Some(line)), "{line}");
+            assert_eq!(advice(line).map(|a| a.what), entry(273).map(|e| e.what), "{line}");
+        }
+        for line in ["Lost connection with reason : You have been kicked from the game", "Client has been disconnected with reason: Disconnected from game, please reconnect"] {
+            assert_eq!(policy(Some(line)), Policy::Rejoin, "{line}");
+        }
     }
 
     #[test]

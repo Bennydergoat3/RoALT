@@ -142,6 +142,8 @@
   "access denied": "доступ запрещён",
   "The bandwidth limit must be 0 (none) or {min} to {max} kbit/s.": "Ограничение трафика должно быть 0 (нет) или от {min} до {max} kbit/s.",
   "The bandwidth limit needs admin rights; the prompt was declined.": "Для ограничения трафика нужны права администратора; запрос был отклонён.",
+  "Changing how Remote Desktop uses the graphics card needs admin rights; the prompt was declined.": "Чтобы изменить, как удалённый рабочий стол использует видеокарту, нужны права администратора; запрос был отклонён.",
+  "Windows didn't change the Remote Desktop graphics policy (exit code {code}).": "Windows не изменила политику графики удалённого рабочего стола (код выхода {code}).",
   "Could not start PowerShell: {why}": "Не удалось запустить PowerShell: {why}",
   "PowerShell didn't start.": "PowerShell не запустился.",
   "Windows didn't answer in time; the limit may or may not be set. Apply again to be sure.": "Windows не ответила вовремя; ограничение могло и не установиться. Примените снова для надёжности.",

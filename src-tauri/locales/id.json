@@ -142,6 +142,8 @@
   "access denied": "akses ditolak",
   "The bandwidth limit must be 0 (none) or {min} to {max} kbit/s.": "Batas bandwidth harus 0 (tanpa batas) atau {min} sampai {max} kbit/s.",
   "The bandwidth limit needs admin rights; the prompt was declined.": "Batas bandwidth memerlukan hak admin; permintaannya ditolak.",
+  "Changing how Remote Desktop uses the graphics card needs admin rights; the prompt was declined.": "Mengubah cara Remote Desktop memakai kartu grafis perlu hak admin; permintaan ditolak.",
+  "Windows didn't change the Remote Desktop graphics policy (exit code {code}).": "Windows tidak mengubah kebijakan grafis Remote Desktop (kode keluar {code}).",
   "Could not start PowerShell: {why}": "Tidak dapat memulai PowerShell: {why}",
   "PowerShell didn't start.": "PowerShell tidak dimulai.",
   "Windows didn't answer in time; the limit may or may not be set. Apply again to be sure.": "Windows tidak menjawab tepat waktu; batas mungkin sudah atau belum diatur. Terapkan lagi untuk memastikan.",

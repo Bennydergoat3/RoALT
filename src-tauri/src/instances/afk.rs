@@ -150,6 +150,7 @@ fn tick(app: &AppHandle) -> Duration {
             window::unhide(c.pid, hwnd);
             sleep(RESTORED);
         }
+        let before = last_input();
         let r = press(hwnd);
         if minimized {
             window::hide(hwnd);
@@ -157,7 +158,12 @@ fn tick(app: &AppHandle) -> Duration {
         ours = last_input();
         match r {
             Pressed::Yes => {
-                log::info!("anti-AFK: pressed F13 in instance {} (minimized: {minimized})", c.id);
+                log::info!(
+                    "anti-AFK: pressed F13 in instance {} (minimized: {minimized}, Windows saw the input: {}, remote session: {})",
+                    c.id,
+                    ours != before,
+                    crate::session::remote()
+                );
                 s.tracker.mark_afk(&c.id, now_ms());
                 crate::activity::afk_pressed(app, &c.id, true);
             }

@@ -142,6 +142,8 @@
   "access denied": "pristup odbijen",
   "The bandwidth limit must be 0 (none) or {min} to {max} kbit/s.": "Ograničenje propusnosti mora biti 0 (bez) ili {min} do {max} kbit/s.",
   "The bandwidth limit needs admin rights; the prompt was declined.": "Ograničenje propusnosti traži administratorska prava; upit je odbijen.",
+  "Changing how Remote Desktop uses the graphics card needs admin rights; the prompt was declined.": "Promjena načina na koji Remote Desktop koristi grafičku karticu traži admin prava; zahtjev je odbijen.",
+  "Windows didn't change the Remote Desktop graphics policy (exit code {code}).": "Windows nije promijenio Remote Desktop pravilo za grafiku (izlazni kod {code}).",
   "Could not start PowerShell: {why}": "PowerShell se nije mogao pokrenuti: {why}",
   "PowerShell didn't start.": "PowerShell se nije pokrenuo.",
   "Windows didn't answer in time; the limit may or may not be set. Apply again to be sure.": "Windows nije odgovorio na vrijeme; ograničenje je možda postavljeno, a možda nije. Primijenite ponovo da budete sigurni.",

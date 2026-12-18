@@ -12,8 +12,8 @@ import { toastError } from "../../ui/Toast";
 import { useJumpTarget } from "../settings/jump";
 import { SettingSection } from "../settings/kit/SettingSection";
 
-const TITLE: Record<OsCheckId, Key> = { commit: "performance.os.commit", powerPlan: "performance.os.power", backgroundRecording: "performance.os.recording" };
-const WHY: Record<OsCheckId, Key> = { commit: "performance.os.commitWhy", powerPlan: "performance.os.powerWhy", backgroundRecording: "performance.os.recordingWhy" };
+const TITLE: Record<OsCheckId, Key> = { commit: "performance.os.commit", powerPlan: "performance.os.power", backgroundRecording: "performance.os.recording", remoteGpu: "performance.os.remoteGpu" };
+const WHY: Record<OsCheckId, Key> = { commit: "performance.os.commitWhy", powerPlan: "performance.os.powerWhy", backgroundRecording: "performance.os.recordingWhy", remoteGpu: "performance.os.remoteGpuWhy" };
 const gb = (n?: number) => fmtNum(n ?? 0, { maximumFractionDigits: 1 });
 
 export function OsChecksPanel({ block }: { block?: string }) {

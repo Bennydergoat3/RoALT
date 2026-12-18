@@ -2295,6 +2295,7 @@ pub enum OsCheckId {
     Commit,
     PowerPlan,
     BackgroundRecording,
+    RemoteGpu,
 }
 
 #[derive(Serialize, TS, Clone, Debug, PartialEq)]

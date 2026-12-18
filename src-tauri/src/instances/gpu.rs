@@ -198,7 +198,8 @@ pub fn adapter() -> Option<(String, f64)> {
 
 #[cfg(windows)]
 fn is_hardware(d: &windows::Win32::Graphics::Dxgi::DXGI_ADAPTER_DESC1) -> bool {
-    d.Flags & windows::Win32::Graphics::Dxgi::DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 == 0
+    const MICROSOFT: u32 = 0x1414;
+    d.Flags & windows::Win32::Graphics::Dxgi::DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 == 0 && d.VendorId != MICROSOFT
 }
 
 #[cfg(windows)]

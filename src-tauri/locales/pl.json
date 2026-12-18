@@ -142,6 +142,8 @@
   "access denied": "odmowa dostępu",
   "The bandwidth limit must be 0 (none) or {min} to {max} kbit/s.": "Limit przepustowości musi wynosić 0 (brak) lub od {min} do {max} kbit/s.",
   "The bandwidth limit needs admin rights; the prompt was declined.": "Limit przepustowości wymaga uprawnień administratora; monit został odrzucony.",
+  "Changing how Remote Desktop uses the graphics card needs admin rights; the prompt was declined.": "Zmiana sposobu, w jaki Pulpit zdalny używa karty graficznej, wymaga uprawnień administratora; monit został odrzucony.",
+  "Windows didn't change the Remote Desktop graphics policy (exit code {code}).": "Windows nie zmienił zasady grafiki Pulpitu zdalnego (kod wyjścia {code}).",
   "Could not start PowerShell: {why}": "Nie udało się uruchomić PowerShell: {why}",
   "PowerShell didn't start.": "PowerShell się nie uruchomił.",
   "Windows didn't answer in time; the limit may or may not be set. Apply again to be sure.": "Windows nie odpowiedział na czas; limit mógł zostać ustawiony lub nie. Zastosuj ponownie, aby mieć pewność.",
