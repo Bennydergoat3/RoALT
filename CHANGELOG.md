@@ -3,6 +3,15 @@
 What changed in each RoALT release. Every release, patches included, is on
 [roalt.dev/changelog.html](https://roalt.dev/changelog.html).
 
+## 1.8.6 (2026-12-20)
+
+### Fixed
+
+- Efficiency mode and CPU priority work again on Windows setups that turn power throttling off,
+  such as some tuned or modified Windows builds. RoALT kept logging **Could not limit Roblox:
+  Incorrect function** and skipped the client's lower CPU, graphics and disk priority. If Windows
+  won't put a client in Efficiency mode, RoALT now still lowers its priority.
+
 ## 1.8.5 (2026-12-18)
 
 ### New

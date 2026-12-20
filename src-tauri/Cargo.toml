@@ -1,6 +1,6 @@
 [package]
 name = "roalt"
-version = "1.8.5"
+version = "1.8.6"
 description = "Local-only Roblox account manager"
 authors = ["inspectsoftware"]
 license = "MIT"

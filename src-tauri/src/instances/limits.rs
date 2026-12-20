@@ -1064,7 +1064,9 @@ fn set_tier(pid: u32, t0: u64, tier: Tier) -> Result<()> {
         Tier::Normal => both(0),
         Tier::Boost => throttling(PROCESS_POWER_THROTTLING_EXECUTION_SPEED, 0),
     };
-    done.map_err(|e| failed(pid, e))?;
+    if let Err(e) = done {
+        log::debug!("process {pid}: power throttling not set: {e}");
+    }
     let (class, gpu, io) = match tier {
         Tier::Eco => (BELOW_NORMAL_PRIORITY_CLASS, GPU_BELOW_NORMAL, IO_LOW),
         Tier::Normal => (NORMAL_PRIORITY_CLASS, GPU_NORMAL, IO_NORMAL),
